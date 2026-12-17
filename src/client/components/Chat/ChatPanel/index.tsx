@@ -13,6 +13,7 @@ import { Composer, Root, Spacer } from "./layoutStyles";
 import { MessageList } from "./MessageList";
 import { PanelEditChips } from "./PanelEditChips";
 import { PendingAttachmentChips } from "./PendingAttachmentChips";
+import { QueuedMessageChips } from "./QueuedMessageChips";
 import { RunNotice } from "./RunNotice";
 import { useChatScroll } from "./useChatScroll";
 import { useComposerText } from "./useComposerText";
@@ -31,6 +32,9 @@ export function ChatPanel() {
   const serverRunActive = useChatStore((s) => s.serverRunActive);
   const stop = useChatStore((s) => s.stop);
   const send = useChatStore((s) => s.send);
+  const queueMessage = useChatStore((s) => s.queueMessage);
+  const unqueueMessage = useChatStore((s) => s.unqueueMessage);
+  const queuedMessages = useChatStore((s) => s.queuedMessages);
   const pendingAttachments = useChatStore((s) => s.pendingAttachments);
   const pendingPanelEdits = useChatStore((s) => s.pendingPanelEdits);
   // Both halves of the chip come from the same payload fetch, so a stale name
@@ -101,18 +105,27 @@ export function ChatPanel() {
 
   const anyUploading = pendingAttachments.some((p) => p.status === "uploading");
   const anyUploaded = pendingAttachments.some((p) => p.status === "uploaded");
-  const busy = streaming || anyUploading;
+  // A run is going, whether or not this tab is reading its stream. What's typed
+  // now is queued into it (Hank reads it at his next step) rather than sent as a
+  // message of its own — so only typed text, which is all a run can take.
+  const runGoing = streaming || serverRunActive;
   // Panel changes are sendable on their own — that's how the user hands a batch
   // of them to Hank without typing anything, on any of the three surfaces.
   const canSend =
     canChat &&
-    !busy &&
-    (Boolean(text.trim()) || anyUploaded || pendingPanelTotal > 0);
+    !anyUploading &&
+    (runGoing
+      ? Boolean(text.trim())
+      : Boolean(text.trim()) || anyUploaded || pendingPanelTotal > 0);
 
   function submit() {
     if (!canSend) return;
     const t = text.trim();
     setText("");
+    if (runGoing) {
+      void queueMessage(t);
+      return;
+    }
     // Sending implies "I want to see the response" — snap back even if the
     // user had scrolled up while composing.
     pinnedToBottomRef.current = true;
@@ -177,6 +190,10 @@ export function ChatPanel() {
         <PendingAttachmentChips
           pendingAttachments={pendingAttachments}
           removePending={removePending}
+        />
+        <QueuedMessageChips
+          queuedMessages={queuedMessages}
+          unqueueMessage={unqueueMessage}
         />
         <ComposerInputBar
           fileRef={fileRef}

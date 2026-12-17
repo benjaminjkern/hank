@@ -91,6 +91,22 @@ export type MessageView = Omit<
   segments: Segment[];
 };
 
+// A message typed while Hank is working. It's handed to the session's live run
+// (POST /api/chat/queue), which writes it into the conversation the next time
+// it's between steps and announces that on the stream — the announcement is
+// what moves it out of the composer and into the chat.
+type QueuedMessage = {
+  // Ours, echoed back by the announcement.
+  queueId: string;
+  text: string;
+  //   sending — on its way to the run.
+  //   queued  — the run holds it, and will write it as row `messageId`.
+  //   held    — no run will take it, so it goes out as a message of its own
+  //             once nothing is running.
+  status: "sending" | "queued" | "held";
+  messageId: string | null;
+};
+
 type PendingAttachment = {
   tempId: string;
   fileName: string;
@@ -150,13 +166,17 @@ type State = {
   // turn and nothing ever showed the finished result (the "it removed those
   // UI elements and gave no indicator" bug; a refresh was the only fix).
   serverRunActive: boolean;
-  // A send() requested while a turn is already streaming — queued instead of
-  // dropped, and flushed automatically when the current turn ends. This is what
-  // makes a pipeline-widget button click (or a fast second message) land mid-
-  // stream instead of silently no-op'ing — the bug where pressing Revive /
-  // Keep / a picker did nothing for seconds (worse on the slower DeepSeek path)
-  // and only a refresh unstuck it. One slot, last-write-wins.
-  queuedSend: { text: string } | null;
+  // A send() some button made — a widget click, a panel's "Looks good" —
+  // while a turn is streaming, held until it ends and then sent as a message of
+  // its own. These can't join the run in progress the way typed messages do
+  // (queuedMessages): a click is answered deterministically at the head of a
+  // run (answerWidget), so it has to open one. Without the hold, pressing
+  // Revive / Keep / a picker mid-stream did nothing and only a refresh unstuck
+  // it. One slot, last-write-wins.
+  deferredSend: { text: string } | null;
+  // Messages typed while a run is going, oldest first, shown above the composer
+  // until the run takes them. See queueMessage.
+  queuedMessages: QueuedMessage[];
   // Stop state. A single Stop press aborts the whole run server-side via POST
   // /api/chat/stop; the server persists whatever streamed and emits the terminal
   // stopped+done events, which the client reads normally. `stopController` is the
@@ -249,6 +269,11 @@ type Actions = {
   reconcileFromServer: () => void;
   loadOlderMessages: () => Promise<void>;
   send: (text: string) => Promise<void>;
+  // The composer's send while a run is going: put the message in front of Hank
+  // at his next step instead of after the whole run.
+  queueMessage: (text: string) => Promise<void>;
+  // Take a queued message back into the composer, if the run hasn't taken it.
+  unqueueMessage: (queueId: string) => Promise<void>;
   // Single-press stop: POST /api/chat/stop → the server aborts the run and emits
   // the terminal stopped+done. Falls back to aborting the local fetch only if the
   // POST fails. No-op when not streaming.
@@ -342,7 +367,8 @@ const initial: State = {
   streaming: false,
   streamInterrupted: false,
   serverRunActive: false,
-  queuedSend: null,
+  deferredSend: null,
+  queuedMessages: [],
   stopController: null,
   viewedCompany: null,
   viewedJob: null,
@@ -404,7 +430,7 @@ let turnEpoch = 0;
 // refetchSession arms this poll loop whenever a run is active with no live
 // local stream: each tick refetches, so newly persisted progress paints as it
 // lands, and the tick that sees `runActive` flip false runs the end-of-turn
-// refresh + flushes any queued send (e.g. a widget click that bounced with
+// refresh + flushes any deferred send (e.g. a widget click that bounced with
 // ALREADY_STREAMING). Without this the client had no way to learn the drained
 // run existed or finished — the "processing UI vanished with no indicator, had
 // to refresh" bug.
@@ -452,18 +478,47 @@ function runActivePollTick() {
 
 // The drained run finished: the refetchSession that detected the flip already
 // pulled the final messages/focus; mirror the rest of a normal end-of-turn —
-// refresh dashboard + viewed entities, then flush a queued send so a widget
-// submission that bounced off the busy session finally fires.
+// refresh dashboard + viewed entities, then send whatever was waiting for the
+// run to end, so a widget submission that bounced off the busy session finally
+// fires.
 function onServerRunFinished() {
   cancelPendingViewedStateRefresh();
   const s = useChatStore.getState();
   void s.refetchDashboard();
   void s.refreshViewedEntities();
-  const queued = s.queuedSend;
-  if (queued && !s.streaming) {
-    useChatStore.setState({ queuedSend: null });
-    void s.send(queued.text);
+  flushAfterRun();
+}
+
+// ── After a run ──────────────────────────────────────────────────────────
+// What waits for a run to end goes out once nothing is running: a deferred
+// click first — it answers something on screen now — then every typed message
+// no run took, as one message. Whatever is left waits for the end of the run
+// this starts.
+function flushAfterRun() {
+  const s = useChatStore.getState();
+  if (s.streaming || s.serverRunActive) return;
+  if (s.deferredSend) {
+    useChatStore.setState({ deferredSend: null });
+    void s.send(s.deferredSend.text);
+    return;
   }
+  const held = s.queuedMessages.filter((m) => m.status === "held");
+  if (held.length === 0) return;
+  useChatStore.setState({
+    queuedMessages: s.queuedMessages.filter((m) => m.status !== "held"),
+  });
+  void s.send(held.map((m) => m.text).join("\n\n"));
+}
+
+// Stop means nothing else runs, so nothing waiting goes out on its own: hand it
+// all back to the composer to send or drop.
+function returnQueuedMessagesToComposer() {
+  const texts = useChatStore.getState().queuedMessages.map((m) => m.text);
+  if (texts.length === 0) return;
+  useChatStore.setState({
+    queuedMessages: [],
+    restoreComposerText: texts.join("\n\n"),
+  });
 }
 
 export const useChatStore = create<State & Actions>((set, get) => ({
@@ -500,11 +555,30 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       // turn is already excluded by the epoch check above.)
       const wasRunActive = get().serverRunActive;
       const runActive = data.runActive === true && !get().streaming;
+      // No run left on the server and none starting here: nothing will deliver
+      // what's still queued.
+      const nothingRunning = data.runActive !== true && !get().streaming;
+
+      // A queued message whose row is in the transcript was delivered — the way
+      // a client that missed the announcement (a dropped stream, a drained run
+      // it never read) finds out. One still waiting with no run left never will
+      // be, so it goes out on its own (flushAfterRun, below).
+      const persisted = new Set(data.messages.map((m) => m.id));
+      const queuedMessages = get()
+        .queuedMessages.filter(
+          (m) => !(m.messageId && persisted.has(m.messageId)),
+        )
+        .map((m) =>
+          nothingRunning && m.status === "queued"
+            ? { ...m, status: "held" as const }
+            : m,
+        );
 
       const next: Partial<State> = {
         messages: data.messages,
         hasMoreMessages: data.hasMore,
         serverRunActive: runActive,
+        queuedMessages,
         // We just pulled the canonical state — any "connection dropped"
         // notice is now resolved.
         streamInterrupted: false,
@@ -520,9 +594,10 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       // isn't reading (dropped stream / refresh / ALREADY_STREAMING bounce) —
       // start polling so newly persisted progress paints and completion is
       // noticed. Finish: the run we were tracking just ended — do the same
-      // refresh a normal end-of-turn does and flush any queued send.
+      // refresh a normal end-of-turn does and flush any deferred send.
       if (runActive && !wasRunActive) armRunActivePoll();
       else if (!runActive && wasRunActive) onServerRunFinished();
+      if (nothingRunning) flushAfterRun();
     } catch {
       // ignore
     }
@@ -1159,6 +1234,8 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         // Any run being tracked belonged to the old session; the poll tick
         // sees the flag false and stops on its own.
         serverRunActive: false,
+        // So did anything queued for it.
+        queuedMessages: [],
         viewedCompany: null,
         viewedJob: null,
         viewedOpportunity: null,
@@ -1187,12 +1264,13 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     // side effects fire. The /api/chat server route also returns 403, but
     // catching it here keeps the chat history clean of error bubbles.
     if (get().impersonateSessionId) return;
-    // A turn is already streaming — don't silently drop this send. Queue it and
-    // flush when the current turn finishes (see the finally below). This is what
-    // makes a widget-button click land mid-stream instead of no-op'ing. Last
-    // write wins (one slot) — a rapid second message replaces the first queued.
+    // A turn is already streaming — don't silently drop this send. Hold it and
+    // send it when the current turn finishes (see the finally below). This is
+    // what makes a widget-button click land mid-stream instead of no-op'ing.
+    // Last write wins (one slot). Typed messages never come here mid-run: the
+    // composer queues them into the run instead (queueMessage).
     if (get().streaming) {
-      set({ queuedSend: { text } });
+      set({ deferredSend: { text } });
       return;
     }
     const pending = get().pendingAttachments;
@@ -1304,12 +1382,16 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     // server-side regardless of what the live stream delivered.
     let abnormalEnd = false;
     // Set when the server refused this send because the previous run is still
-    // draining (ALREADY_STREAMING). The finally hands the queued send to the
+    // draining (ALREADY_STREAMING). The finally hands the deferred send to the
     // drain poll (see armRunActivePoll) instead of retrying on a timer — a
     // timed re-flush of a re-queued widget marker turns into a refuse→requeue→
     // resend loop against the still-draining run (which can hold the session
     // for minutes).
     let rejectedAlreadyStreaming = false;
+    // The user pressed Stop on this turn — the server said `stopped`, or Stop's
+    // fallback aborted the fetch. Either way nothing waiting may go out on its
+    // own (see returnQueuedMessagesToComposer).
+    let stoppedByUser = false;
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -1361,6 +1443,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         ) {
           sawTerminal = true;
         }
+        if (ev.type === "stopped") stoppedByUser = true;
         if (ev.type === "tool_use_start") {
           lastToolName = ev.name;
           // Freeze the board the moment a commit starts, whichever path
@@ -1390,7 +1473,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
               (m) => m.id !== userId && m.id !== assistantId,
             ),
             ...(isWidgetMarker
-              ? { queuedSend: { text } }
+              ? { deferredSend: { text } }
               : { restoreComposerText: trimmed }),
           }));
           continue;
@@ -1416,6 +1499,9 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       // stoppedByUser=true). Pull the canonical state instead of echoing
       // an [error: AbortError] string into the bubble.
       if (err instanceof DOMException && err.name === "AbortError") {
+        // Only Stop aborts this fetch (its fallback for a run that never sent
+        // the terminal).
+        stoppedByUser = true;
         try {
           await get().refetchSession();
         } catch {
@@ -1453,35 +1539,101 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       // backgrounded stream's real (persisted) progress replaces the partial
       // optimistic bubble — no manual refresh needed.
       if (abnormalEnd) get().reconcileFromServer();
-      // Flush a send queued while this turn was streaming (e.g. a widget button
-      // the user clicked mid-stream). streaming is now false, so this re-enters
-      // send() normally. Done after the reconcile so the queued submission runs
-      // against fresh state. If this turn was refused with ALREADY_STREAMING,
-      // don't blind-retry on a timer (that loops refuse→requeue→resend for as
-      // long as the run drains — minutes). Refetch instead: the response's
-      // `runActive` arms the drain poll + "Hank is still working" notice, and
-      // the poll's completion path flushes the queued send when the run ends.
-      // If the run already finished by the time the refetch lands (runActive
-      // false, poll never armed), flush here.
-      if (rejectedAlreadyStreaming) {
-        void get()
-          .refetchSession()
-          .then(() => {
-            const st = get();
-            if (st.queuedSend && !st.streaming && !st.serverRunActive) {
-              const queued = st.queuedSend;
-              set({ queuedSend: null });
-              void st.send(queued.text);
-            }
-          });
-      } else {
-        const queued = get().queuedSend;
-        if (queued) {
-          set({ queuedSend: null });
-          void get().send(queued.text);
-        }
+      if (stoppedByUser) returnQueuedMessagesToComposer();
+      // Whatever waited on this run — a deferred click, typed messages the run
+      // never took — goes out once a refetch says nothing is running
+      // (refetchSession → flushAfterRun), and not off what this stream showed: a
+      // message the run delivered after the stream dropped is visible only in
+      // the transcript. The reconcile above is that refetch for a dropped stream.
+      // A refused send (ALREADY_STREAMING) goes the same way, and its refetch's
+      // `runActive` arms the drain poll + "Hank is still working" notice, whose
+      // completion path sends it when the run ends — never a blind retry on a
+      // timer, which loops refuse→requeue→resend for as long as the run drains.
+      const st = get();
+      if (
+        !abnormalEnd &&
+        (rejectedAlreadyStreaming ||
+          st.deferredSend !== null ||
+          st.queuedMessages.length > 0)
+      ) {
+        void st.refetchSession();
       }
     }
+  },
+
+  async queueMessage(text: string) {
+    if (get().impersonateSessionId) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const queueId = crypto.randomUUID();
+    set((s) => ({
+      queuedMessages: [
+        ...s.queuedMessages,
+        { queueId, text: trimmed, status: "sending", messageId: null },
+      ],
+    }));
+    let messageId: string | null = null;
+    try {
+      const res = await fetch("/api/chat/queue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          queueId,
+          message: trimmed,
+          // Where the panel is NOW, which is what "this one" means in it.
+          panelPath:
+            typeof window !== "undefined"
+              ? window.location.pathname
+              : undefined,
+        }),
+      });
+      const body = res.ok
+        ? ((await res.json().catch(() => null)) as {
+            queued?: boolean;
+            messageId?: string;
+          } | null)
+        : null;
+      if (body?.queued && body.messageId) messageId = body.messageId;
+    } catch {
+      // Nothing took it: it goes out as a message of its own.
+    }
+    // Already gone if the run delivered it before this answer came back (the
+    // announcement found it by queueId) or Stop handed it back.
+    set((s) => ({
+      queuedMessages: s.queuedMessages.map((m) =>
+        m.queueId !== queueId
+          ? m
+          : messageId
+            ? { ...m, status: "queued" as const, messageId }
+            : { ...m, status: "held" as const },
+      ),
+    }));
+    // The run it was meant for may have ended while this was on its way; a
+    // refetch says whether anything is still running, and sends it if not.
+    if (!get().streaming) void get().refetchSession();
+  },
+
+  async unqueueMessage(queueId: string) {
+    const item = get().queuedMessages.find((m) => m.queueId === queueId);
+    if (!item || item.status === "sending") return;
+    if (item.status === "queued" && item.messageId) {
+      const res = await fetch(
+        `/api/chat/queue?messageId=${encodeURIComponent(item.messageId)}`,
+        { method: "DELETE" },
+      ).catch(() => null);
+      const body = res?.ok
+        ? ((await res.json().catch(() => null)) as {
+            withdrawn?: boolean;
+          } | null)
+        : null;
+      // Too late — the run already took it, and its delivery moves it into the
+      // chat.
+      if (!body?.withdrawn) return;
+    }
+    set((s) => ({
+      queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId),
+      restoreComposerText: item.text,
+    }));
   },
 
   async stop() {
@@ -1782,6 +1934,28 @@ function applyEvent(
             },
       );
       return ev.messageId;
+    case "queued_message_delivered":
+      // The run wrote a message the user queued into the conversation, here:
+      // the bubble leaves the composer and lands after what streamed so far, and
+      // the next row's `message_start` opens below it.
+      set((s) => ({
+        queuedMessages: s.queuedMessages.filter(
+          (m) => m.queueId !== ev.queueId,
+        ),
+        messages: s.messages.some((m) => m.id === ev.messageId)
+          ? s.messages
+          : [
+              ...s.messages,
+              {
+                id: ev.messageId,
+                role: "user",
+                segments: [{ kind: "text", text: ev.text }],
+              },
+            ],
+      }));
+      // Any unsent panel marks rode in with it — the composer's chips settle.
+      scheduleViewedStateRefresh();
+      break;
     case "text":
       appendAssistantText(set, assistantId, ev.text, ev.parentToolUseId);
       break;

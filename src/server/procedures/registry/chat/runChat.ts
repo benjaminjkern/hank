@@ -7,7 +7,9 @@
 //      send brings up what's next.
 //   3. Run steps. Each one ends by naming what runs next (`next`) or by leaving
 //      the user something to answer — and the loop stops there. Nothing runs
-//      that a step, a click, or one of Hank's handoffs didn't name.
+//      that a step, a click, or one of Hank's handoffs didn't name — or that the
+//      user didn't: a message they sent while this ran names Hank, so a chain
+//      that would end with one still waiting runs him instead.
 //   4. After the last step, file away any stretch of work that ended, or one that
 //      just got long.
 //
@@ -17,8 +19,9 @@
 // branch below is a decision about companies, roles, and profiles.
 
 import { statusEvent } from "@/server/contracts";
-import type { Segment, StepArgs, StepOutcome } from "@/server/contracts";
+import type { Entry, Segment, StepArgs, StepOutcome } from "@/server/contracts";
 import { flipDueInterviewsToDebrief } from "@/server/entities/jobs/flipDueInterviews";
+import { hasQueuedMessages } from "@/server/platform/agent/activeRuns";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { transcriptSizeSinceSummary } from "@/server/procedures/registry/compactSession";
 import { runWrapSegment } from "@/server/procedures/registry/wrapSegment";
@@ -86,7 +89,9 @@ export const runChat = procedure(
     while (true) {
       if (outcome.ended) ended.add(outcome.ended);
       if (outcome.stopped) return;
-      const next = outcome.next;
+      const next: Entry | undefined =
+        outcome.next ??
+        (hasQueuedMessages(step.sessionId) ? { kind: "hank" } : undefined);
       if (!next || stepsRun >= MAX_STEPS) break;
       if (outOfTime(step.deadlineAt)) {
         await step.say(

@@ -40,7 +40,7 @@ import {
   clearActiveRun,
   claimSessionForNewRun,
   registerActiveRun,
-} from "@/server/platform/agent/stopRegistry";
+} from "@/server/platform/agent/activeRuns";
 import { classifyLlmError } from "@/server/platform/llm/classifyLlmError";
 import {
   NoAnthropicKeyError,

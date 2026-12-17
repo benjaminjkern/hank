@@ -21,6 +21,9 @@ export async function appendUserMessage(
     // Run-tree capture (admin /admin/runs): stamp the run this message belongs
     // to so the viewer groups the whole run. Omitted on paths with no run.
     runId?: string;
+    // A pre-minted row id — a queued message's, which the client already knows
+    // the row by.
+    id?: string;
     // Blocks to persist AHEAD of the typed text and the attachments — what the
     // user did on screen between their last message and this one. The caller
     // builds them because what a panel edit IS is domain knowledge; this
@@ -71,6 +74,7 @@ export async function appendUserMessage(
 
   const message = await prisma.chatMessage.create({
     data: {
+      ...(opts.id ? { id: opts.id } : {}),
       sessionId,
       role: Role.USER,
       content: blocks as unknown as Prisma.InputJsonValue,

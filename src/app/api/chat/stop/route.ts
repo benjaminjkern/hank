@@ -8,7 +8,7 @@
 
 import { getOrCreateActiveSession } from "@/server/agent/session";
 import { rejectImpersonatedWrite } from "@/server/platform/admin/viewerScope";
-import { getActiveRun } from "@/server/platform/agent/stopRegistry";
+import { getActiveRun } from "@/server/platform/agent/activeRuns";
 import { getCurrentUser } from "@/server/platform/auth/currentUser";
 
 export const dynamic = "force-dynamic";

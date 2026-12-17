@@ -7,6 +7,11 @@
 // Ending his loop on a handoff is also the guard against a free post-action
 // turn, where he'd narrate (and invent) a surface the procedure hasn't drawn yet.
 //
+// Every turn opens by delivering anything the user sent while he was working,
+// so a message typed mid-task is in front of him on his next call. One that
+// arrives while he's writing his final reply keeps the loop going for one more
+// turn: it's theirs to have answered, and he's the one who answers it.
+//
 // This lives in procedures/ rather than agent/runtime/ because it makes product
 // calls: which prompt body to run (profile intake is a derived per-turn switch,
 // not a mode) and what's on screen. `runtime/` streams and persists a turn and
@@ -29,8 +34,11 @@ import type {
   StepOutcome,
 } from "@/server/contracts";
 import { isProfileObviouslyEnriched } from "@/server/entities/profile/profileInventory";
+import { hasQueuedMessages } from "@/server/platform/agent/activeRuns";
 import { loadRecentClientErrors } from "@/server/platform/clientEvents/recent";
 import { procedure } from "@/server/procedures/lib/procedure";
+
+import { deliverQueuedMessages } from "./deliverQueuedMessages";
 
 // Cap on agent turns within one step. Headroom for the CRUD-heavy case
 // (create_job × N + log_event × N).
@@ -55,11 +63,19 @@ export const runHankTurns = procedure(
     // The first company a tool ended wins; N closes in one step is still one
     // wrap-up, which the chat loop runs once for the whole message anyway.
     let ended: Segment | undefined;
+    // Where the user's panel is. A message they sent mid-run says where it was
+    // when they sent it, which is the newer answer.
+    let panelPath = args.panelPath;
+    // Each agent turn reads the rows the previous one wrote — its tool results,
+    // and any message delivered between them.
+    /* eslint-disable no-await-in-loop */
     for (let loop = 0; loop < MAX_AGENT_LOOPS; loop++) {
-      // eslint-disable-next-line no-await-in-loop -- each agent turn reads the tool results the previous one produced
+      const delivered = await deliverQueuedMessages(args);
+      panelPath = delivered.panelPath ?? panelPath;
       const turn = await runHankTurn({
         ...args,
-        buildSystem: (info) => buildTurnSystem(args, profileIntake, info),
+        buildSystem: (info) =>
+          buildTurnSystem({ ...args, panelPath }, profileIntake, info),
         turnIndex: loop,
         ...(args.nudge && loop === 0 ? { openingNudge: args.nudge } : {}),
       });
@@ -70,8 +86,9 @@ export const runHankTurns = procedure(
         next = turn.queued;
         break;
       }
-      if (!turn.agentCalledTool) break;
+      if (!turn.agentCalledTool && !hasQueuedMessages(args.sessionId)) break;
     }
+    /* eslint-enable no-await-in-loop */
 
     return { ...(next ? { next } : {}), ...(ended ? { ended } : {}) };
   },
