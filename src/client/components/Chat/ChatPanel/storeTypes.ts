@@ -6,3 +6,4 @@ type ChatStoreState = ReturnType<typeof useChatStore.getState>;
 
 export type PendingAttachment = ChatStoreState["pendingAttachments"][number];
 export type ActivePanel = ChatStoreState["activePanel"];
+export type QueuedMessage = ChatStoreState["queuedMessages"][number];

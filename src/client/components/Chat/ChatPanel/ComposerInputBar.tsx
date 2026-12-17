@@ -18,8 +18,10 @@ import {
 import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
 
 // The input row itself: attach, the autosizing textarea (with the hopping Hank
-// while streaming), and Send / Stop. Every piece of state it shows is owned by
-// ChatPanel and passed in.
+// while streaming), and Send / Stop. While Hank works the textarea stays live
+// and Send sits beside Stop once there's something to send — what's sent then
+// is queued into the run (ChatPanel decides). Every piece of state it shows is
+// owned by ChatPanel and passed in.
 export function ComposerInputBar({
   fileRef,
   onFile,
@@ -88,14 +90,14 @@ export function ComposerInputBar({
               readOnly
                 ? "Read-only — viewing another user's session"
                 : streaming
-                  ? "Hank is thinking…"
+                  ? "Hank's working — add a message…"
                   : anyUploading
                     ? "Uploading…"
                     : hasPendingAttachments
                       ? "Optionally add a message, then Send…"
                       : "Message Hank…"
             }
-            disabled={streaming || !canChat}
+            disabled={!canChat}
             $thinking={streaming}
             rows={1}
             style={{
@@ -115,7 +117,26 @@ export function ComposerInputBar({
             </HopHank>
           )}
         </InputWrap>
-        {streaming ? (
+        {(!streaming || canSend) && (
+          <Send
+            onClick={submit}
+            $disabled={!canSend}
+            aria-label="Send"
+            title={streaming ? "Send — Hank reads it at his next step" : "Send"}
+          >
+            <SendIcon viewBox="0 0 16 16" aria-hidden>
+              <path
+                d="M8 13 V3 M3.5 7.5 L8 3 L12.5 7.5"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </SendIcon>
+          </Send>
+        )}
+        {streaming && (
           <StopButton
             onClick={() => void stop()}
             aria-label="Stop"
@@ -132,24 +153,6 @@ export function ComposerInputBar({
               />
             </StopIcon>
           </StopButton>
-        ) : (
-          <Send
-            onClick={submit}
-            $disabled={!canSend}
-            aria-label="Send"
-            title="Send"
-          >
-            <SendIcon viewBox="0 0 16 16" aria-hidden>
-              <path
-                d="M8 13 V3 M3.5 7.5 L8 3 L12.5 7.5"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            </SendIcon>
-          </Send>
         )}
       </InputPod>
     </InputBar>

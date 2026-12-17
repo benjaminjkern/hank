@@ -66,6 +66,16 @@ export type StreamEventOf<TUi, TWidgetKind extends string> =
   // purpose, since a Hank turn announces up to three rows and releases them
   // together.
   | { type: "message_end" }
+  // A message the user sent while this run was going (POST /api/chat/queue) has
+  // just been written into the transcript as user row `messageId`, here — after
+  // everything said so far and before everything said next. `queueId` is the
+  // sending client's own id for it; `text` lets any other tab paint it too.
+  | {
+      type: "queued_message_delivered";
+      queueId: string;
+      messageId: string;
+      text: string;
+    }
   | { type: "text"; text: string; parentToolUseId?: string }
   | {
       type: "tool_use_start";

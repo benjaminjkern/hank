@@ -60,6 +60,15 @@ export function recordTranscript(
       claimed = false;
       return;
     }
+    if (ev.type === "queued_message_delivered") {
+      // The user's row was written by whoever delivered it, after the row this
+      // group was filling. Content from here on belongs below it, so it opens a
+      // row of its own rather than landing above the message on a refetch.
+      rowId = null;
+      blocks = [];
+      await downstream(ev);
+      return;
+    }
     const block = claimed ? null : contentBlockFor(ev);
     if (block === null) {
       await downstream(ev);

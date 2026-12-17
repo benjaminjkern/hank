@@ -23,6 +23,15 @@ const STOPPED_REPLY_RESUME_NOTE =
   "continue or pick up where you left off, resume from where that reply was cut " +
   "rather than starting over. Otherwise just handle their new message.]";
 
+// Prefixed to a user row the run delivered between steps (POST /api/chat/queue):
+// without it the message reads as a fresh request sitting after his tool
+// results, and he either drops the work in hand or answers past it.
+const QUEUED_MESSAGE_NOTE =
+  "[System note: they sent this while you were still working on their " +
+  "previous message, and it reached you between steps. Take it into account " +
+  "now: if it changes what you're doing, change course; if not, acknowledge " +
+  "it and carry on with what you were in the middle of.]";
+
 export async function loadSessionMessages(
   sessionId: string,
 ): Promise<{ messages: Anthropic.MessageParam[]; endsAwaitingUser: boolean }> {
@@ -94,8 +103,15 @@ export async function loadSessionMessages(
   // the ORIGINAL Prisma role, before provenance re-roling, so the terminal guard
   // below reads the raw rows rather than the re-roled history — see endsAwaitingUser.
   let tailIsAssistantNoTool = false;
+  // Every run whose rows have appeared so far. A run opens with the user's own
+  // message, so a USER row from a run already under way was sent mid-run and
+  // delivered between steps — the one other way a user row is written.
+  const runsUnderWay = new Set<string>();
   rows.forEach((r) => {
     const rawBlocks = r.content as unknown as Anthropic.ContentBlockParam[];
+    const sentMidRun =
+      r.role === Role.USER && r.runId !== null && runsUnderWay.has(r.runId);
+    if (r.runId !== null) runsUnderWay.add(r.runId);
 
     // Pipeline-internal blocks (status narration + widget payloads the
     // deterministic layer put on screen) are things the user SAW — the agent did
@@ -168,6 +184,9 @@ export async function loadSessionMessages(
         return b;
       });
     if (blocks.length === 0) return;
+    if (sentMidRun) {
+      blocks.unshift({ type: "text", text: QUEUED_MESSAGE_NOTE });
+    }
     // A user turn following a stopped reply gets the interruption note prefixed.
     if (resumeNotePending && r.role === Role.USER) {
       blocks.unshift({ type: "text", text: STOPPED_REPLY_RESUME_NOTE });

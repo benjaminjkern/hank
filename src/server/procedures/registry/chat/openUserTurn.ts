@@ -11,6 +11,11 @@
 // It also answers the routing question the caller needs and nothing else can:
 // whether this send opened a turn at all. An empty composer is a real message
 // when the user's panel marks ARE the message, and no message at all otherwise.
+//
+// A message the user queued while a run was going enters the transcript through
+// here too (deliverQueuedMessages) — under the row id it was queued with, and
+// carrying whatever panel marks went unrelayed in the meantime, exactly as it
+// would have if they'd waited and sent it.
 
 import { appendUserMessage } from "@/server/agent/session";
 import { buildPanelEditBlocks } from "@/server/panels/editRelay";
@@ -26,7 +31,17 @@ export type OpenedUserTurn = {
   carriedPanelEdits: boolean;
 };
 
-export async function openUserTurn(args: ChatArgs): Promise<OpenedUserTurn> {
+type OpenUserTurnArgs = Pick<
+  ChatArgs,
+  "userId" | "sessionId" | "runId" | "userMessage" | "attachmentIds"
+> & {
+  // The row id to write under, when the caller already handed one out.
+  messageId?: string;
+};
+
+export async function openUserTurn(
+  args: OpenUserTurnArgs,
+): Promise<OpenedUserTurn> {
   const leadingBlocks = await panelEditBlocks(args.userId);
   if (
     !args.userMessage &&
@@ -39,7 +54,7 @@ export async function openUserTurn(args: ChatArgs): Promise<OpenedUserTurn> {
     args.sessionId,
     args.userMessage,
     args.attachmentIds,
-    { runId: args.runId, leadingBlocks },
+    { runId: args.runId, id: args.messageId, leadingBlocks },
   );
   return { opened: true, carriedPanelEdits: leadingBlocks.length > 0 };
 }
