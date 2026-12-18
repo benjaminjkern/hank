@@ -125,7 +125,7 @@ export const runChat = procedure(
     // 4. File away what this message finished — after everything it said is on
     // screen, because it's slow (two LLM passes) and the user has nothing to wait
     // for. Once per message, however many companies ended. Say what the wait is,
-    // in the user's language (never the mechanism: no "notes", no "summary").
+    // in the user's language (never the mechanism: no "summary").
     const subject = wrapSubject(ended);
     if (subject) {
       await step.say(
