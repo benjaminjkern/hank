@@ -5,6 +5,7 @@ import styled from "styled-components";
 import { Button } from "@/client/components/ui/Button";
 import { Card } from "@/client/components/ui/Card";
 import { eased } from "@/client/components/ui/interaction";
+import { MarkdownProse } from "@/client/components/ui/MarkdownProse";
 import { StatusPill } from "@/client/components/ui/Pill";
 import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import { statusLabel } from "@/shared/statusColors";
@@ -20,7 +21,7 @@ import {
 import { Caret } from "../shared/Caret";
 
 import { artifactCountMeta, reuseMeta } from "./artifactMeta";
-import { EmptyHint, Prose } from "./styles";
+import { EmptyHint } from "./styles";
 
 // One job's drafted artifacts, collapsible. This page is a REUSE LIBRARY, not a
 // second editor: its question is "which of these may Hank draw on next time",
@@ -120,7 +121,7 @@ export function JobArtifactBlock({
                   </SubControls>
                 )}
               </SubHead>
-              <Prose>{artifact.coverLetter}</Prose>
+              <ArtifactText markdown={artifact.coverLetter ?? ""} />
             </ArtifactSub>
           )}
 
@@ -141,7 +142,7 @@ export function JobArtifactBlock({
                   )}
                 </SubHead>
                 {qa.answer.trim() ? (
-                  <Prose>{qa.answer}</Prose>
+                  <ArtifactText markdown={qa.answer} />
                 ) : (
                   <EmptyHint>No answer yet.</EmptyHint>
                 )}
@@ -243,6 +244,12 @@ const ArtifactSub = styled.div`
     padding-top: 0;
     border-top: none;
   }
+`;
+
+// The same 13px the raw text was shown at; the prose rules scale from it.
+const ArtifactText = styled(MarkdownProse)`
+  font-size: 13px;
+  line-height: 1.55;
 `;
 
 const SubHead = styled.div`

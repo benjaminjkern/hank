@@ -7,7 +7,7 @@
 // Hank passed over is one the user can still answer, and one they can't see is
 // one they can't fill in. But the two kinds don't get the same treatment: the
 // form's stock fields (`verdict === "skip"`, nothing written) are named in a
-// collapsed tail with no editor, because handing someone a textarea for their
+// collapsed tail with no editor, because handing someone an editor for their
 // own LinkedIn URL buries the two questions that need real writing. Editing
 // persists on blur and never wakes Hank; the change rides their next message
 // (or the Send-my-changes button), which is also what re-baselines the
@@ -18,9 +18,11 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { Button, ButtonLink, IconButton } from "@/client/components/ui/Button";
-import { TextArea, TextInput } from "@/client/components/ui/Field";
+import { TextInput } from "@/client/components/ui/Field";
+import { MarkdownEditor } from "@/client/components/ui/MarkdownEditor";
 import { wasStockItem } from "@/shared/applicationItem";
 import { tint } from "@/shared/theme";
+import { markdownToPlainText } from "@/shared/utils/markdownTree";
 import type {
   ApplicationItem,
   ApplicationItemStatus,
@@ -130,15 +132,6 @@ const SubLabel = styled.div`
   font-size: 11px;
   color: ${({ theme }) => theme.colors.textSubtle};
   line-height: 1.5;
-`;
-
-// Tall enough to write a real cover letter in, and it grows with the text —
-// the small fixed boxes were the reason drafts felt like form fields rather
-// than something you'd actually work on.
-const Editor = styled(TextArea)<{ $tall: boolean }>`
-  min-height: ${({ $tall }) => ($tall ? "320px" : "120px")};
-  font-size: 14px;
-  line-height: 1.65;
 `;
 
 const ItemFoot = styled.div`
@@ -649,10 +642,13 @@ function ApplicationItemCard({
   // to paste into the real form, which says "reuse this later" as clearly as
   // editing does. A dirty box saves first — that write flips the flag on its
   // own, so there's nothing left to ask for.
+  //
+  // What lands on the clipboard is the words, not the markdown: a form field
+  // would show `**` as two asterisks.
   async function copy() {
     const text_ = text;
     try {
-      await navigator.clipboard.writeText(text_);
+      await navigator.clipboard.writeText(markdownToPlainText(text_));
     } catch {
       setSaveState("error");
       return;
@@ -764,14 +760,18 @@ function ApplicationItemCard({
         </Finding>
       ))}
 
-      <Editor
-        $tall={item.kind === "cover_letter"}
+      {/* Tall enough to write a real cover letter in, and it grows with the
+          text — a small fixed box makes a draft feel like a form field rather
+          than something you'd actually work on. */}
+      <MarkdownEditor
+        label={item.label}
         value={text}
         readOnly={readOnly}
         placeholder={PLACEHOLDER[item.status]}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          if (text !== savedRef.current) void persist({ text });
+        minHeight={item.kind === "cover_letter" ? 320 : 120}
+        onChange={setText}
+        onBlur={(written) => {
+          if (written !== savedRef.current) void persist({ text: written });
         }}
       />
 
