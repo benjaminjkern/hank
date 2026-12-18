@@ -802,6 +802,9 @@ model ChatSession {
   userId                  String
   summary                 String? // running summary of compacted messages (model-side only)
   summarizedUpToMessageId String? // id of the last ChatMessage included in summary
+  // id of the last ChatMessage whose long blocks replay as stubs because the
+  // replay grew long (agent/session/snip.ts). Only ever moves forward.
+  snippedUpToMessageId    String?
   // Set by compactSession on success; the loop reads it to surface a post-compaction
   // hint. compactionDeferredCount counts loop iterations where compaction was
   // overdue but not run (systemPrompt escalates on it; compactSession resets).
