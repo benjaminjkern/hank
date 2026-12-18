@@ -3,10 +3,9 @@ import { redirect } from "next/navigation";
 import { signIn, auth } from "@/server/platform/auth/config";
 import { signInLocally } from "@/server/platform/auth/localSignIn";
 import {
-  allowUserApiKeys,
   authMode,
+  inviteOnly,
   oauthProviders,
-  serverKeyByDefault,
 } from "@/server/platform/deployment";
 
 import { SignInPanel } from "./SignInPanel";
@@ -50,10 +49,9 @@ export default async function SignInPage({
       error={params.error}
       mode={authMode}
       providers={oauthProviders}
-      // No server key by default and no bring-your-own means a new account can
-      // do nothing until an admin approves it — say so before they sign in,
-      // not after.
-      inviteOnly={!serverKeyByDefault && !allowUserApiKeys}
+      // A new account can do nothing until an admin lets it in — say so
+      // before they sign in, not after.
+      inviteOnly={inviteOnly}
       googleAction={googleAction}
       githubAction={githubAction}
       localAction={localAction}

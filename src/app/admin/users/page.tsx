@@ -2,7 +2,11 @@ import { headers } from "next/headers";
 
 import { prisma } from "@/server/db/prisma";
 import { requireAdmin } from "@/server/platform/auth/requireAdmin";
-import { feedbackCallUrl, serverKeyAccess } from "@/server/platform/deployment";
+import {
+  feedbackCallUrl,
+  serverKeyAccess,
+  waitingForServerKeySince,
+} from "@/server/platform/deployment";
 import {
   loadServerKeySpendByUser,
   TRIAL_BUDGET_USD,
@@ -37,6 +41,7 @@ export default async function AdminUsersPage() {
         isAdmin: true,
         canUseServerKey: true,
         accessRequestedAt: true,
+        serverKeyGrantedAt: true,
         termsAcceptedVersion: true,
         serverKeyBudgetUsd: true,
         inviteEmailedAt: true,
@@ -72,7 +77,7 @@ export default async function AdminUsersPage() {
       name: r.name,
       isAdmin: r.isAdmin,
       canUseServerKey: r.canUseServerKey,
-      accessRequestedAt: r.accessRequestedAt?.toISOString() ?? null,
+      waitingSince: waitingForServerKeySince(r)?.toISOString() ?? null,
       termsPending: serverKeyAccess(r) === "terms_pending",
       budgetUsd: r.serverKeyBudgetUsd,
       spentUsd,

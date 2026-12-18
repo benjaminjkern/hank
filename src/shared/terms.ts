@@ -10,6 +10,6 @@ export const TERMS_VERSION = "2026-12-18";
 export const TERMS_POINTS: readonly string[] = [
   "It's early. Things will break, and they may change without much notice.",
   "Trying it is free, up to a usage limit.",
-  "What happens here is used to make Hank better. The person running it can read your conversations, and does. Your résumé and messages are stored on this server and processed by two AI providers, DeepSeek and Anthropic.",
+  "What happens here is used to make Hank better. We can read your conversations, and do. Your résumé and messages are stored on this server and processed by two AI providers, DeepSeek and Anthropic.",
   "You can ask for your data to be deleted at any time, and it will be.",
 ];

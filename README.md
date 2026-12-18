@@ -38,8 +38,8 @@ you steer from the conversation.
 
 ## Try it
 
-**Hosted:** [hank.so](https://hank.so) is in **private beta**. Sign in and hit
-_Request access_ to join the waitlist — you'll be let in as spots open.
+**Hosted:** [hank.so](https://hank.so) is in **private beta**. Sign in to join
+the waitlist — you'll be let in as spots open.
 
 **Self-hosted:** one API key and you're running — see
 [Quick start](#quick-start). Your own instance, your own database, your data

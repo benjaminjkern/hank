@@ -25,14 +25,16 @@ import { TextInput } from "@/client/components/ui/Field";
 // route). On a successful save the chat session is refetched (so the server-side
 // hasKey flags flip too) and the blocker is cleared, which unmounts this overlay.
 //
-// Whenever the user doesn't already have the server key, asking an admin for
-// it is the PRIMARY way out and bringing your own is the disclosed fallback —
-// most people blocked here have no API key and no intention of getting one, so
-// leading with "paste a key" is a dead end for them. Which controls appear:
+// Where an account could bring its own key but doesn't have the server's,
+// asking an admin for the server's is the PRIMARY way out and pasting a key is
+// the disclosed fallback — most people blocked here have no API key and no
+// intention of getting one, so leading with "paste a key" is a dead end for
+// them. Which controls appear:
 //
-//   no server access                → Request access (+ "use your own" if allowed)
+//   no server access, own keys off  → none: signing up was the ask, so they're waiting
+//   no server access, own keys on   → Request access, with "use your own" beneath it
 //   has server access, own keys on  → the paste form (their key, or the server's, failed)
-//   has server access, own keys off → nothing actionable; the instance's key is broken
+//   has server access, own keys off → none; the instance's key is broken
 //
 // The two reasons that aren't a key fault go elsewhere: `terms_pending` is the
 // TermsGate, and `budget_spent` puts up no modal at all — the chat panel shows
@@ -76,6 +78,46 @@ type KeyFaultReason = Exclude<
   ApiKeyBlockerReason,
   "terms_pending" | "budget_spent"
 >;
+
+const WAITLIST_COPY: Copy = {
+  title: "You're on the waitlist",
+  body: (
+    <>
+      Hank is in private beta, and we&apos;re letting people in a few at a time.
+      We&apos;ll email you when you&apos;re in — there&apos;s nothing else you
+      need to do.
+    </>
+  ),
+};
+
+const SERVER_KEY_FAULTY_COPY: Copy = {
+  title: "Hank is temporarily unavailable",
+  body: (
+    <>
+      The API key this instance runs on isn&apos;t working right now — it may
+      have been revoked or run out of credit. Nothing to do on your end; we need
+      to sort it out.
+    </>
+  ),
+};
+
+// `rejectedKeyProvider` names the provider whose saved key was found and
+// turned down rather than simply absent — otherwise "request access" reads as
+// if nothing was tried.
+function requestAccessCopy(rejectedKeyProvider: string | null): Copy {
+  return {
+    title: "Request access to get started",
+    body: (
+      <>
+        {rejectedKeyProvider
+          ? `Your saved ${rejectedKeyProvider} key was rejected. `
+          : ""}
+        Hank is invite-only right now. Request access to join the waitlist, and
+        you&apos;ll be able to start the moment you&apos;re let in.
+      </>
+    ),
+  };
+}
 
 function copyFor(reason: KeyFaultReason): Copy {
   switch (reason) {
@@ -194,7 +236,6 @@ export function ApiKeyBlockerModal({
 
   if (!reason || reason === "budget_spent") return null;
   if (reason === "terms_pending") return <TermsGate />;
-  const { title, body } = copyFor(reason);
   // Which provider this block belongs to. The three deepseek reasons save the
   // DeepSeek key (the primary chat credential); the three Anthropic reasons
   // (vision, surfaced via the résumé route) save the Anthropic key. Both are
@@ -205,17 +246,24 @@ export function ApiKeyBlockerModal({
     reason === "deepseek_no_credit";
   const providerLabel = isDeepseek ? "DeepSeek" : "Anthropic";
 
-  // Asking an admin for the server key is the primary way out of this modal
-  // whenever the user doesn't already have it — regardless of which reason
-  // fired, and regardless of whether they could also paste their own. Bringing
-  // a key is the fallback for people who have one.
-  const canRequestAccess = !hasServerKeyAccess;
-  // A saved key was found and rejected rather than simply absent, so say so —
-  // otherwise "your account needs access" reads as if nothing was tried.
-  const ownKeyRejected = reason !== "missing" && reason !== "missing_deepseek";
+  // No server key and no way to bring one: the account is waiting to be let
+  // in, and signing up already asked.
+  const waitlisted = !hasServerKeyAccess && !allowUserApiKeys;
+  // Asking an admin for the server key is the primary way out for an account
+  // that could also paste its own — whichever reason fired. Bringing a key is
+  // the fallback for people who have one.
+  const canRequestAccess = !hasServerKeyAccess && allowUserApiKeys;
   // Nothing the user can do: they already have the server key, it's the one
   // that failed, and this instance won't take a personal one.
-  const serverKeyFaulty = !canRequestAccess && !allowUserApiKeys;
+  const serverKeyFaulty = hasServerKeyAccess && !allowUserApiKeys;
+  const ownKeyRejected = reason !== "missing" && reason !== "missing_deepseek";
+  const { title, body } = waitlisted
+    ? WAITLIST_COPY
+    : serverKeyFaulty
+      ? SERVER_KEY_FAULTY_COPY
+      : canRequestAccess
+        ? requestAccessCopy(ownKeyRejected ? providerLabel : null)
+        : copyFor(reason);
 
   async function onRequestAccess() {
     setError(null);
@@ -251,33 +299,8 @@ export function ApiKeyBlockerModal({
       aria-labelledby="api-key-modal-title"
     >
       <DialogCard>
-        <DialogTitle id="api-key-modal-title">
-          {canRequestAccess
-            ? "Request access to get started"
-            : serverKeyFaulty
-              ? "Hank is temporarily unavailable"
-              : title}
-        </DialogTitle>
-        <DialogBody>
-          {canRequestAccess ? (
-            <>
-              {ownKeyRejected
-                ? `Your saved ${providerLabel} key was rejected. `
-                : ""}
-              Hank is invite-only right now. Request access to join the
-              waitlist, and you&apos;ll be able to start the moment you&apos;re
-              let in.
-            </>
-          ) : serverKeyFaulty ? (
-            <>
-              The API key this instance runs on isn&apos;t working right now —
-              it may have been revoked or run out of credit. Nothing to do on
-              your end; the person running this instance needs to sort it out.
-            </>
-          ) : (
-            body
-          )}
-        </DialogBody>
+        <DialogTitle id="api-key-modal-title">{title}</DialogTitle>
+        <DialogBody>{body}</DialogBody>
 
         {canRequestAccess ? (
           requestState === "idle" ? (
