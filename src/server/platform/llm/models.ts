@@ -13,7 +13,7 @@
 // DeepSeek serves its models through an *Anthropic-compatible* Messages
 // endpoint, so the same `@anthropic-ai/sdk` client talks to both (see
 // deepseek.ts). It rejects image/document content blocks, which is why the two
-// vision sub-agents name a Claude model.
+// vision sub-agents (read_pdf, logo_verifier) name a Claude model.
 
 export type LlmProvider = "anthropic" | "deepseek";
 
@@ -21,9 +21,11 @@ export const MODELS = {
   // The product tiers. pro is the capable one; flash is ~3x cheaper.
   "deepseek-v4-pro": "deepseek",
   "deepseek-v4-flash": "deepseek",
-  // Vision only — resume parsing and logo verification send content blocks
-  // DeepSeek's endpoint can't accept.
-  "claude-sonnet-4-6": "anthropic",
+  // Vision: PDF reading and logo verification send content blocks DeepSeek's
+  // endpoint can't accept. (parse_resume is text-only but still pinned to
+  // Sonnet; see its MODEL comment.) Request shapes some of these reject are
+  // normalized in anthropic.ts.
+  "claude-sonnet-5-5": "anthropic",
   "claude-haiku-4-5": "anthropic",
 } as const satisfies Record<string, LlmProvider>;
 

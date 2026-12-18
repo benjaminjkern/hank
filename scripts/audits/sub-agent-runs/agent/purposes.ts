@@ -22,7 +22,9 @@ export const OPERATION_PURPOSE: Record<string, string> = {
   shortlist_reject_summary:
     "After the user rejects shortlist picks, synthesize grounded per-job skip notes + decide whether any of it warrants a memory write.",
   parse_resume:
-    "Parse an uploaded resume (PDF/text) into structured fields, faithfully — no embellishment, no invented experience, no contact-info leakage.",
+    "Fold a résumé's text into the user's background note: a full transcription merged with what's already there, faithfully — no embellishment, no invented experience, no contact-info leakage, nothing from the existing note lost.",
+  read_pdf:
+    "Transcribe one uploaded PDF into markdown: every word in reading order, structure kept, nothing summarized, corrected, or invented, no preamble.",
   memory_consolidation:
     "At compaction, write durable multi-path memory updates from the transcript (profile.md, companies/{slug}.md, …). Specific + warranted, no trivial writes.",
   application_drafting:

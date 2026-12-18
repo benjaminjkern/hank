@@ -1,6 +1,6 @@
 // Turn an uploaded résumé into the user's background: read what the background
-// already says → parse the document and merge the two → persist the file and the
-// merged note.
+// already says → read the file (a PDF through read_pdf) → merge the two →
+// persist the file and the merged note.
 //
 // Two entries, because a résumé arrives two ways. `runAttachResumeToProfile` is
 // the agent's (`attach_resume_to_profile`, resolving a prior chat attachment);
@@ -16,10 +16,8 @@ import { getAttachment } from "@/server/platform/storage/attachments";
 import { DOCX_MIME } from "@/server/platform/storage/docx";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
-import {
-  parseResumeSubAgent,
-  type ParseResumeInput,
-} from "@/server/subagents/registry/parseResume";
+import { parseResumeSubAgent } from "@/server/subagents/registry/parseResume";
+import { readPdfSubAgent } from "@/server/subagents/registry/readPdf";
 
 // Failures carry only what happened plus the data a message needs — the caller
 // owns how it reads. `kind` (rather than a bare error string) because the three
@@ -29,6 +27,11 @@ type AttachResumeToProfileResult =
   | { ok: false; kind: "not_found" }
   | { ok: false; kind: "invalid_media"; fileName: string; mediaKind: string }
   | { ok: false; kind: "unparseable"; fileName: string; error: string };
+
+// A résumé arrives as PDF bytes or as text already extracted from a Word doc.
+// A PDF is read first; from there both take the same merge.
+export type ResumeSource =
+  { kind: "pdf"; bytes: Uint8Array } | { kind: "text"; text: string };
 
 export type MergeResumeResult =
   // `merged` distinguishes a first upload from one folded into an existing
@@ -42,20 +45,29 @@ export async function mergeResumeIntoBackground(
     // What gets stored as the file. For a .docx that's the extracted text, not
     // the original document — see the Resume model's header.
     storeBytes: Uint8Array;
-    source: ParseResumeInput["source"];
+    source: ResumeSource;
   },
 ): Promise<MergeResumeResult> {
+  let text: string;
+  if (args.source.kind === "pdf") {
+    const read = await runSubAgent(
+      readPdfSubAgent,
+      { fileName: args.fileName, bytes: args.source.bytes },
+      args,
+    );
+    if (!read.ok) return { ok: false, error: read.error };
+    text = read.output;
+  } else {
+    text = args.source.text;
+  }
+
   // The raw note, not readResumeBackground's prompt-facing fallback: the parser
   // branches on "is there a background yet", and "(no resume on file)" is not one.
   const existingBackground = await readMemory(args.userId, RESUME_PATH);
 
   const parsed = await runSubAgent(
     parseResumeSubAgent,
-    {
-      fileName: args.fileName,
-      existingBackground,
-      source: args.source,
-    },
+    { fileName: args.fileName, existingBackground, text },
     args,
   );
   // Nothing to save if it didn't parse — surface it rather than writing a Resume

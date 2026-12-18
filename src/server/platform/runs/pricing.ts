@@ -1,7 +1,7 @@
-// Anthropic pricing as of 2026-05; DeepSeek as of 2026-06-18. Token rates are
-// $/M; web search is $/1k. Match by substring on the model id stored on each
-// TokenUsage row so future `claude-sonnet-4-7` etc. fall through to the correct
-// tier without code changes. Shared between `pnpm usage` (scripts/cost/usage.ts)
+// Anthropic pricing as of 2026-05, the Claude 5.5 rows as of 2026-11; DeepSeek
+// as of 2026-06-18. Token rates are $/M; web search is $/1k. Match by substring
+// on the model id stored on each TokenUsage row, first match wins: an exact id
+// row precedes its family's generic row, which prices that family's older ids. Shared between `pnpm usage` (scripts/cost/usage.ts)
 // and the /admin/usage dashboard so the CLI and the webpage agree on every dollar.
 //
 // DeepSeek caching (confirmed empirically 2026-06-18):
@@ -33,12 +33,32 @@ const PRICES: Array<{ match: string; price: Price }> = [
     },
   },
   {
+    match: "claude-opus-5-5",
+    price: {
+      input: 4,
+      cacheCreate: 5,
+      cacheRead: 0.2,
+      output: 20,
+      webSearch: 10,
+    },
+  },
+  {
     match: "opus",
     price: {
       input: 15,
       cacheCreate: 18.75,
       cacheRead: 1.5,
       output: 75,
+      webSearch: 10,
+    },
+  },
+  {
+    match: "claude-sonnet-5-5",
+    price: {
+      input: 2,
+      cacheCreate: 2.5,
+      cacheRead: 0.1,
+      output: 10,
       webSearch: 10,
     },
   },

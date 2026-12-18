@@ -1,6 +1,6 @@
 # Session audit rubric
 
-The `pnpm audit:sessions` script ([scripts/audits/sessions/audit.ts](audit.ts)) ships this rubric to Opus 4.8 along with the session data. The auditor uses it to decide what counts as a finding, how to frame it, and what severity to pick. Keep this file tight — it sits in the cached prefix of every audit prompt, so prose bloat costs $$ over time.
+The `pnpm audit:sessions` script ([scripts/audits/sessions/audit.ts](audit.ts)) ships this rubric to Opus 5.5 along with the session data. The auditor uses it to decide what counts as a finding, how to frame it, and what severity to pick. Keep this file tight — it sits in the cached prefix of every audit prompt, so prose bloat costs $$ over time.
 
 ## What counts as a finding
 

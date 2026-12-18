@@ -1,7 +1,7 @@
-// The persona agent: an Opus 4.8 model role-playing one user, driving a real
+// The persona agent: an Opus 5.5 model role-playing one user, driving a real
 // multi-turn conversation with the live Hank pipeline. It only ever sees the
 // text reconstruction of what a user would see (see perception.ts). Each turn
-// it is forced to call persona_turn; at the end, persona_wrapup.
+// it is asked to call persona_turn; at the end, persona_wrapup.
 
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -24,10 +24,11 @@ import type { RenderedWidget } from "../driver/widgetRender";
 import type { SpendAccountant } from "../lib/spend";
 import type { Persona } from "../personas/types";
 
-const MODEL = "claude-opus-4-8";
+export const PERSONA_MODEL = "claude-opus-5-5";
 // Generous so a verbose 'thoughts' field plus the action/assessment/halt
-// fields never truncate mid-JSON (which would drop required fields).
-const MAX_TOKENS = 4096;
+// fields never truncate mid-JSON (which would drop required fields). Opus 5.5
+// always thinks, and that thinking counts against this cap too.
+const MAX_TOKENS = 16000;
 
 export type TurnRecord = {
   turn: number;
@@ -125,7 +126,7 @@ export async function runPersona(args: {
   onTurn?: (rec: TurnRecord) => void;
 }): Promise<PersonaRunResult> {
   const { persona, userId, sessionId, maxTurns, spend, signal } = args;
-  // Persona (Opus 4.8) runs on the API key or the Claude subscription (Agent
+  // Persona (Opus 5.5) runs on the API key or the Claude subscription (Agent
   // SDK) per graderBackend(). Only the API path needs an Anthropic key; the
   // subscription path authenticates via CLAUDE_CODE_OAUTH_TOKEN. Note this does
   // NOT affect Hank-under-test — driveTurn()'s runUserMessage calls still use
@@ -188,7 +189,7 @@ export async function runPersona(args: {
     try {
       turnMsg = await client.messages.create(
         {
-          model: MODEL,
+          model: PERSONA_MODEL,
           max_tokens: MAX_TOKENS,
           system,
           tools: [personaTurnTool],
@@ -209,12 +210,12 @@ export async function runPersona(args: {
       await recordUsage({
         userId,
         operation: "qa_audit_persona",
-        model: MODEL,
+        model: PERSONA_MODEL,
         usage: turnMsg.usage,
         sessionId,
         notes: `turn=${turnNo}`,
       });
-      spend.addPersonaUsage(MODEL, turnMsg.usage);
+      spend.addPersonaUsage(PERSONA_MODEL, turnMsg.usage);
     }
 
     const rawInput = extractToolInput<Partial<PersonaTurnInput>>(
@@ -424,7 +425,7 @@ export async function runPersona(args: {
       }
       const wrapMsg = await client.messages.create(
         {
-          model: MODEL,
+          model: PERSONA_MODEL,
           max_tokens: MAX_TOKENS,
           system,
           tools: [personaWrapupTool],
@@ -437,12 +438,12 @@ export async function runPersona(args: {
         await recordUsage({
           userId,
           operation: "qa_audit_persona",
-          model: MODEL,
+          model: PERSONA_MODEL,
           usage: wrapMsg.usage,
           sessionId,
           notes: "wrapup",
         });
-        spend.addPersonaUsage(MODEL, wrapMsg.usage);
+        spend.addPersonaUsage(PERSONA_MODEL, wrapMsg.usage);
       }
       result.wrapup = extractToolInput<PersonaWrapupInput>(
         wrapMsg,

@@ -51,7 +51,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // two LLM-callsite shapes both audited here: judgement (tool-loop) and transform
 // (single forced call). Transforms are audited too — an LLM call's output should
 // hold up to what a more capable model would produce for the same task, which is
-// exactly what the Opus 4.8 judge checks. Order is rough cost-ascending (cheap
+// exactly what the Opus 5.5 judge checks. Order is rough cost-ascending (cheap
 // Haiku ones first, web_search-heavy ones last) so failures surface early.
 const AUDIT_SCRIPTS: Array<{
   name: string;

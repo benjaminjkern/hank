@@ -4,10 +4,12 @@ import type {
   SubAgentOutputSchema,
 } from "@/server/subagents/lib/types";
 
-// Anthropic, not DeepSeek: this sends the résumé as a document content block,
-// which DeepSeek's Anthropic-compatible endpoint rejects. Don't "optimize" it
-// onto a DeepSeek model — the request 400s.
-const MODEL: LlmModel = "claude-sonnet-4-6";
+// Audit history: passed scripts/regression/sub-agents/parse-resume.ts on
+// claude-sonnet-4-6; not yet re-run on sonnet-5-5. It reads no file — the résumé
+// arrives as text (readPdf's transcription of a PDF, mammoth's extraction of a
+// .docx) — so nothing ties it to Anthropic, and a DeepSeek model is an option
+// once that harness passes on one.
+const MODEL: LlmModel = "claude-sonnet-5-5";
 // Room for a full transcription of a long résumé MERGED with an existing
 // background note — the output is the whole note, not this document's share.
 const MAX_TOKENS = 16384;
@@ -40,20 +42,19 @@ const COMMIT_BACKGROUND_SCHEMA: SubAgentOutputSchema = {
   },
 };
 
-// A résumé arrives either as PDF bytes (sent as a document block) or as text
-// already extracted from a Word doc — same parse, different content block.
+// `text` is the résumé already read — this sub-agent never sees the file.
 // `existingBackground` is the current resume.md: empty on a first upload (a
 // straight transcription), otherwise what this document merges into.
 export type ParseResumeInput = {
   fileName: string;
   existingBackground: string | null;
-  source: { kind: "pdf"; bytes: Uint8Array } | { kind: "text"; text: string };
+  text: string;
 };
 
-const TRANSCRIBE_INSTRUCTIONS = `Convert this résumé into markdown and emit it via commit_background.
+const TRANSCRIBE_INSTRUCTIONS = `Turn this résumé into the user's background note, in markdown, and emit it via commit_background.
 
-- **Complete.** Every role, employer, date range, title, bullet, project, achievement, technology, certification and education entry on the page appears in the output. This is a transcription, NOT a summary — don't condense bullets, don't drop the short roles, don't collapse a five-bullet role into one sentence.
-- **Faithful.** Nothing that isn't on the page: no inferred seniority, no invented metrics, no filled-in gaps.
+- **Complete.** Every role, employer, date range, title, bullet, project, achievement, technology, certification and education entry in the résumé appears in the output. This is a transcription, NOT a summary — don't condense bullets, don't drop the short roles, don't collapse a five-bullet role into one sentence.
+- **Faithful.** Nothing that isn't in the résumé: no inferred seniority, no invented metrics, no filled-in gaps.
 - **Facts only.** Skip the letterhead — name, address, phone, email, portfolio links. A résumé's own "Objective"/"Summary" blurb is self-marketing rather than a fact about the background; leave it out.
 - **Structured.** \`## Roles\` / \`## Education\` / \`## Skills\` / \`## Projects\` sections, a \`### Title — Employer (dates)\` heading per role, bullets underneath.`;
 
@@ -97,35 +98,12 @@ export const parseResumeSubAgent: SubAgentDef<
     guidance:
       "List every role, project and education entry in the document, in order. If an existing background is shown, walk IT the same way and mark which entries this document also covers (same role → merge) and which it doesn't (carry forward untouched), plus any direct conflict and which way you're resolving it. With no existing background say so in one line and move on — a first upload is a straight transcription.",
   },
-  // No system prompt: the instructions ride with the document itself.
+  // No system prompt: the instructions ride with the résumé itself.
   userContent: (input) =>
-    input.source.kind === "pdf"
-      ? [
-          {
-            type: "document",
-            source: {
-              type: "base64",
-              media_type: "application/pdf",
-              data: Buffer.from(input.source.bytes).toString("base64"),
-            },
-          },
-          {
-            type: "text",
-            text: `${instructionsFor(input)}\n\nThe résumé is ${input.fileName}, attached above.`,
-          },
-        ]
-      : [
-          {
-            type: "text",
-            text: `${instructionsFor(input)}\n\nRésumé text extracted from ${input.fileName} (originally a Word document):\n\n<resume>\n${input.source.text}\n</resume>`,
-          },
-        ],
+    `${instructionsFor(input)}\n\nThe résumé is ${input.fileName}:\n\n<resume>\n${input.text}\n</resume>`,
   outputSchema: COMMIT_BACKGROUND_SCHEMA,
   usageNotes: (input) => input.fileName,
-  caption: (input) =>
-    input.source.kind === "pdf"
-      ? `Reading PDF resume (${input.source.bytes.byteLength.toLocaleString()} bytes)…`
-      : `Reading resume text (${input.source.text.length.toLocaleString()} chars)…`,
+  caption: (input) => `Adding ${input.fileName} to your background…`,
   // Reject a merge that came back a fraction of what it's about to overwrite —
   // structurally wrong, so it never reaches the caller as a success.
   parse(output, input) {

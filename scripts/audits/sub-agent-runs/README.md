@@ -9,7 +9,7 @@ sees.
 
 For each sub-agent it does two things per real run:
 
-1. **Weird-output check** — Opus 4.8 judges whether the actual response was
+1. **Weird-output check** — Opus 5.5 judges whether the actual response was
    wrong / off-target / hallucinated / inconsistent / leaking internal
    vocabulary. Files an AdminNote (`category=tool_misbehavior`,
    `dedupKey=subagent_runtime:weird_output:<operation>:<shape>`).
@@ -42,8 +42,10 @@ check compares real runs against the **actual** static fixtures, not a copy.
 
 ## Coverage
 
-All 14 active judgement/transform sub-agents have a static audit AND are
-captured. The two audit-less operation names (`whats_next`, `eval_fit`) have no
+Every active judgement/transform sub-agent is captured, and all but `read_pdf`
+have a static audit. `read_pdf` has none yet: its judge would need to see the
+PDF, and the subscription grader backend flattens every message to text. So the
+auditor treats each real `read_pdf` run as a coverage gap. The two audit-less operation names (`whats_next`, `eval_fit`) have no
 active LLM call site (removed in the pipeline overhaul) so produce no rows; if
 either is re-wired the auditor treats it as zero-coverage until a static audit
 exists. The main streaming agent (`chat`) is intentionally not captured — it's
@@ -56,7 +58,7 @@ pnpm audit:sub-agent-runs                       # audit all new runs since the c
 pnpm audit:sub-agent-runs --dry-run             # zero-spend, zero-write, no cursor advance
 pnpm audit:sub-agent-runs --only shortlist_jobs # one operation
 pnpm audit:sub-agent-runs --since-iso 2026-06-20T00:00:00Z   # ignore cursor, start from a date
-pnpm audit:sub-agent-runs --chunk-size 8 --model claude-sonnet-4-6
+pnpm audit:sub-agent-runs --chunk-size 8 --model claude-sonnet-5-5
 
 # One-time bootstrap seed (only application_decider is reconstructable):
 pnpm audit:sub-agent-runs:backfill              # dry-run
@@ -80,7 +82,7 @@ timestamp would skip un-audited runs):
 ```json
 {
   "lastAuditAt": "…",
-  "lastAuditModel": "claude-opus-4-8",
+  "lastAuditModel": "claude-opus-5-5",
   "lastAuditFindings": 0,
   "perOperation": {
     "shortlist_jobs": { "lastRunId": "…", "lastRunCreatedAt": "…" }

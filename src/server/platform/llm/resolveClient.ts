@@ -1,5 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
-
+import { createAnthropicClient } from "./anthropic";
 import { createDeepseekClient } from "./deepseek";
 import { MODELS, type LlmModel } from "./models";
 import {
@@ -10,6 +9,8 @@ import {
   resolveDeepseekApiKey,
   NoDeepseekKeyError,
 } from "./resolveDeepseekKey";
+
+import type Anthropic from "@anthropic-ai/sdk";
 
 // Single factory for the LLM client every runtime call site uses. It answers
 // exactly one question — which key pays for the model you named — and hands
@@ -42,7 +43,7 @@ export async function resolveLlmClient(
 
   const { key: apiKey, billedToServer } =
     await resolveAnthropicApiKeyWithSource(userId);
-  return { client: new Anthropic({ apiKey }), model, billedToServer };
+  return { client: createAnthropicClient(apiKey), model, billedToServer };
 }
 
 export { NoAnthropicKeyError, NoDeepseekKeyError };

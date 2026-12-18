@@ -33,7 +33,7 @@ import { CHUNK_TOOLS, WRAP_UP_TOOLS } from "./schemas";
 
 import type { AuditTurn } from "../driver/replay";
 
-export const DEFAULT_MODEL = "claude-opus-4-8";
+export const DEFAULT_MODEL = "claude-opus-5-5";
 export const DEFAULT_CHUNK_SIZE = 50;
 // Bumped from 8192 → 16384 after the first real-data 228-turn run hit
 // `stop_reason=max_tokens` on chunk 1 (31 findings + a 2.5KB forwardSummary

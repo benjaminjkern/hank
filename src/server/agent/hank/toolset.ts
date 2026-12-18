@@ -58,6 +58,7 @@ import { logOpportunityEventsTool } from "@/server/tools/registry/logOpportunity
 import { markJobAppliedTool } from "@/server/tools/registry/markJobApplied";
 import { pauseCompanyTool } from "@/server/tools/registry/pauseCompany";
 import { readApplicationDraftsTool } from "@/server/tools/registry/readApplicationDrafts";
+import { readAttachmentTool } from "@/server/tools/registry/readAttachment";
 import { readJobDescriptionTool } from "@/server/tools/registry/readJobDescription";
 import { readMemoryTool } from "@/server/tools/registry/readMemory";
 import { recommendCompanyForDeletionTool } from "@/server/tools/registry/recommendCompanyForDeletion";
@@ -97,6 +98,9 @@ const HANK_TOOLS: AnyToolDef[] = [
   // Profile shape changes that can happen from any flow (mid-walkthrough "here's
   // my updated resume" etc.).
   attachResumeToProfileTool as AnyToolDef,
+  // The text of any other file the user attaches. His model can't take a PDF,
+  // so this is the only way he sees what one says.
+  readAttachmentTool as AnyToolDef,
   // Hand the baton to the deterministic layer for a named company — it runs that
   // company's arm (read the board → scan → shortlist). handoff.
   companyWalkthroughTool as AnyToolDef,

@@ -24,7 +24,8 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 | `profile_enrichment_check` | haiku-4-5       | 0–1 per `runWhatsNext` — rung-0 verdict gate; pre-gate skips most calls |
 | `compact_summary`          | haiku-4-5       | 1 per compaction (summary pass) |
 | `memory_consolidation`     | sonnet-4-6      | 1 per wrap — tool loop; runs BEFORE compaction, from `runConsolidateSessionMemory` |
-| `parse_resume`             | sonnet-4-6      | 1 per resume upload (vision → Anthropic) |
+| `read_pdf`                 | sonnet-5-5      | 1 per PDF read: each PDF résumé upload, each `read_attachment` on a PDF (vision → Anthropic) |
+| `parse_resume`             | sonnet-5-5      | 1 per resume upload (text only; Anthropic until re-audited on DeepSeek) |
 | `logo_verifier`            | haiku-4-5       | 1 per company enriched (vision → Anthropic) |
 | `shortlist_jobs`           | deepseek-v4-flash | 1 per round — transform (no tools). Was a judgement tool loop, and every captured prod run spent ≥1 extra turn re-sending a ~15k-token context; front-loading what it read cut the round to a single call |
 | `application_decider`      | deepseek-v4-flash | 1 per job — draft/skip/ask_user verdict; cached on `JobInteraction.draftDecision`; gates `application_drafting`. Transform (no tools): it decides whether a usable prior EXISTS, so it's shown a catalog of past work rather than the bodies — reading those is `application_drafting`'s job |
@@ -38,7 +39,7 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 
 **Legacy operations** — old `TokenUsage` rows only, no live emitter: `prescan_deep`, `whats_next`, `eval_fit`, `scrape_html`, `users_distill`, `rescan`, `company_hunter` (alias of `company_basic_info`). The `UsageOperation` union in [track.ts](../src/server/platform/runs/usage.ts) keeps them so old rows still price. Harness-side keys (`qa_audit_persona`, `session_audit`, `subagent_runtime_audit`) are dev spend, not product.
 
-**Model column caveat (post-DeepSeek migration):** except the two **vision** rows (`parse_resume`, `logo_verifier`, which run on the named Anthropic model), every operation runs on **DeepSeek** — `deepseek-v4-pro` or `-flash` per the `MODEL: LlmModel` each sub-agent declares in its own file. Any `sonnet-4-6` / `haiku-4-5` name on another row is the historical Anthropic tier that op used to run on, before the model became a single declared id; `recordUsage` records what actually ran, so `pnpm usage` prices correctly regardless. See [llm-providers.md](llm-providers.md).
+**Model column caveat (post-DeepSeek migration):** except the two **vision** rows (`read_pdf`, `logo_verifier`) and `parse_resume`, which run on the named Anthropic model, every operation runs on **DeepSeek** — `deepseek-v4-pro` or `-flash` per the `MODEL: LlmModel` each sub-agent declares in its own file. Any `sonnet-4-6` / `haiku-4-5` name on another row is the historical Anthropic tier that op used to run on, before the model became a single declared id; `recordUsage` records what actually ran, so `pnpm usage` prices correctly regardless. See [llm-providers.md](llm-providers.md).
 
 Two reading notes: **tool-loop sub-agents fire N rows per call** (one `TokenUsage` row per turn, disambiguated by `turn=N` in `notes` — sum all of them); **a session wrap is two sequential calls** (`memory_consolidation`, then `compact_summary`). It fires at deterministic boundaries (`runWrapSegment` when a company ends, `runCommitProfile`), not from a token threshold.
 
@@ -63,7 +64,9 @@ When a spike shows up: (1) check the token-type breakdown — high `cache_create
 
 | Model      | input   | cache_create | cache_read | output  |
 | ---------- | ------- | ------------ | ---------- | ------- |
+| Opus 5.5   | $4 / M  | $5 / M       | $0.20 / M  | $20 / M |
 | Opus 4.7   | $15 / M | $18.75 / M   | $1.50 / M  | $75 / M |
+| Sonnet 5.5 | $2 / M  | $2.50 / M    | $0.10 / M  | $10 / M |
 | Sonnet 4.6 | $3 / M  | $3.75 / M    | $0.30 / M  | $15 / M |
 | Haiku 4.5  | $1 / M  | $1.25 / M    | $0.10 / M  | $5 / M  |
 

@@ -1,12 +1,14 @@
 // Grader-LLM backend selector for the audit harnesses (session-audit auditor,
 // qa-audit persona, sub-agent judge). These three "grader" agents run on Opus
-// 4.8 and are the ONLY calls this module touches — the product code they drive
+// 5.5 and are the ONLY calls this module touches — the product code they drive
 // (Hank-under-test via runUserMessage/resolveLlmClient, the sub-agent-under-test)
 // stays on the Anthropic API key.
 //
 // Two backends, one shape:
 //   - "api"          → a real `new Anthropic({ apiKey })`, billed to the API key
-//                      (pay-as-you-go). Forced tool_choice, exact usage, unchanged.
+//                      (pay-as-you-go), exact usage. Opus 5.5 rejects a forced
+//                      tool_choice, so a forced call goes out as "auto" with the
+//                      tool named in the system prompt (withUnforcedToolChoice).
 //   - "subscription" → the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`)
 //                      authenticated by a CLAUDE_CODE_OAUTH_TOKEN, billed to the
 //                      developer's Claude subscription. No per-token dollar cost.
@@ -60,7 +62,7 @@ function announceOnce(backend: GraderBackend): void {
   announced = true;
   if (backend === "subscription") {
     console.log(
-      "[grader] backend=subscription (Opus 4.8 grader calls billed to your Claude subscription via the Agent SDK)",
+      "[grader] backend=subscription (Opus 5.5 grader calls billed to your Claude subscription via the Agent SDK)",
     );
   } else {
     console.log(
@@ -82,7 +84,82 @@ export function getGraderClient(fallback: GraderClient | null): GraderClient {
       "grader backend is 'api' but no Anthropic client was provided (need ANTHROPIC_API_KEY, or set CLAUDE_CODE_OAUTH_TOKEN to bill the subscription)",
     );
   }
-  return fallback;
+  return withUnforcedToolChoice(fallback);
+}
+
+// ────────────────────────────── api backend ──────────────────────────────
+
+// The graders are written against a forced tool_choice, which Opus 5.5 400s on.
+// So a forced call goes out as "auto" with the tool named in the system prompt,
+// and when the reply calls no tool it gets one nudge. A reply that still calls
+// none is returned as-is, so the caller's existing "did not return <tool>" path
+// fires. Usage is summed across both calls so cost reports stay honest.
+function withUnforcedToolChoice(client: GraderClient): GraderClient {
+  return {
+    messages: {
+      async create(body, options) {
+        const choice = body.tool_choice;
+        if (choice?.type !== "tool" && choice?.type !== "any") {
+          return await client.messages.create(body, options);
+        }
+        const wanted = choice.type === "tool" ? choice.name : null;
+        const instruction = wanted
+          ? `Respond by calling the ${wanted} tool.`
+          : "Respond by calling one of your tools.";
+        const unforced: Anthropic.MessageCreateParamsNonStreaming = {
+          ...body,
+          tool_choice: { type: "auto" },
+          system: appendToSystem(body.system, instruction),
+        };
+        const first = await client.messages.create(unforced, options);
+        if (callsTool(first, wanted)) return first;
+
+        const second = await client.messages.create(
+          {
+            ...unforced,
+            messages: [
+              ...body.messages,
+              { role: "assistant", content: first.content },
+              {
+                role: "user",
+                content: `You did not call ${wanted ?? "a tool"}. ${instruction}`,
+              },
+            ],
+          },
+          options,
+        );
+        return { ...second, usage: sumUsage(first.usage, second.usage) };
+      },
+    },
+  };
+}
+
+function appendToSystem(
+  system: Anthropic.MessageCreateParamsNonStreaming["system"],
+  line: string,
+): Anthropic.MessageCreateParamsNonStreaming["system"] {
+  if (!system) return line;
+  if (typeof system === "string") return `${system}\n\n${line}`;
+  return [...system, { type: "text", text: line }];
+}
+
+function callsTool(message: Anthropic.Message, name: string | null): boolean {
+  return message.content.some(
+    (b) => b.type === "tool_use" && (name === null || b.name === name),
+  );
+}
+
+function sumUsage(a: Anthropic.Usage, b: Anthropic.Usage): Anthropic.Usage {
+  return {
+    ...b,
+    input_tokens: a.input_tokens + b.input_tokens,
+    output_tokens: a.output_tokens + b.output_tokens,
+    cache_creation_input_tokens:
+      (a.cache_creation_input_tokens ?? 0) +
+      (b.cache_creation_input_tokens ?? 0),
+    cache_read_input_tokens:
+      (a.cache_read_input_tokens ?? 0) + (b.cache_read_input_tokens ?? 0),
+  };
 }
 
 // ────────────────────────── subscription backend ──────────────────────────
