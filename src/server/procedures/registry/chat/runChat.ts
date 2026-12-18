@@ -10,20 +10,24 @@
 //      that a step, a click, or one of Hank's handoffs didn't name — or that the
 //      user didn't: a message they sent while this ran names Hank, so a chain
 //      that would end with one still waiting runs him instead.
-//   4. After the last step, file away any stretch of work that ended, or one that
-//      just got long.
+//   4. After the last step, file away any stretch of work that ended. Otherwise,
+//      if the conversation has got long, snip its old long blocks down to stubs,
+//      and file it away only if it's still long after that.
 //
 // The run itself — the concurrency claim, the AbortController, the runId, and
 // what a thrown run MEANS — belongs to runtime/runUserMessage.ts, which wraps
 // this. That file is true of any message regardless of what it says; every
 // branch below is a decision about companies, roles, and profiles.
 
+import {
+  replayedTranscriptChars,
+  snipUpToLatestMessage,
+} from "@/server/agent/session";
 import { statusEvent } from "@/server/contracts";
 import type { Entry, Segment, StepArgs, StepOutcome } from "@/server/contracts";
 import { flipDueInterviewsToDebrief } from "@/server/entities/jobs/flipDueInterviews";
 import { hasQueuedMessages } from "@/server/platform/agent/activeRuns";
 import { procedure } from "@/server/procedures/lib/procedure";
-import { transcriptSizeSinceSummary } from "@/server/procedures/registry/compactSession";
 import { runWrapSegment } from "@/server/procedures/registry/wrapSegment";
 import { answerWidget } from "@/server/widgets/answerWidget";
 import { nowMs } from "@/shared/utils/now";
@@ -39,10 +43,18 @@ const MAX_STEPS = 8;
 // The step that's already running reads `deadlineAt` itself and bails resumably.
 const MIN_STEP_BUDGET_MS = 60_000;
 
-// Transcript since the last summary, in characters of stored message JSON, past
-// which the message ends with a wrap-up even though nothing ended — a long
-// free-chat stretch, or one huge walkthrough, would otherwise never compact.
-// Roughly 75k tokens: room for the system prompt inside the model's window.
+// Both measured on the history Hank's next turn will read (replayedTranscriptChars),
+// never on the stored rows, which also hold thinking and widget payloads he
+// isn't sent.
+//
+// Past this, everything said so far replays with its long blocks snipped to
+// stubs. Lossless (read_snipped gets any of it back) and cheap (no model call),
+// so it goes first.
+const SNIP_AT_CHARS = 150_000;
+// Past this, even after snipping, the message ends with a wrap-up although
+// nothing ended — a long free-chat stretch, or one huge walkthrough, would
+// otherwise never compact. Roughly 75k tokens: room for the system prompt
+// inside the model's window.
 const LONG_STRETCH_CHARS = 300_000;
 
 export type ChatArgs = StepArgs & {
@@ -125,13 +137,27 @@ export const runChat = procedure(
       );
       await runWrapSegment({ ...step, subject });
     } else if (
-      (await transcriptSizeSinceSummary(step.sessionId)) > LONG_STRETCH_CHARS
+      (await settleLongTranscript(step.sessionId)) > LONG_STRETCH_CHARS
     ) {
       await step.say(statusEvent("Tidying up my notes on all that…"));
       await runWrapSegment({ ...step, subject: "long_stretch" });
     }
   },
 );
+
+// Snips the conversation if it has got long, and returns how long it is after
+// that. The snip line is only stored when moving it shortens the replay, so a
+// message with nothing new to snip leaves the cached history alone.
+async function settleLongTranscript(sessionId: string): Promise<number> {
+  const size = await replayedTranscriptChars(sessionId);
+  if (size <= SNIP_AT_CHARS) return size;
+  const snipped = await replayedTranscriptChars(sessionId, {
+    snipThroughLatest: true,
+  });
+  if (snipped >= size) return size;
+  await snipUpToLatestMessage(sessionId);
+  return snipped;
+}
 
 function outOfTime(deadlineAt: number | undefined): boolean {
   return deadlineAt !== undefined && deadlineAt - nowMs() < MIN_STEP_BUDGET_MS;

@@ -7,6 +7,11 @@ import {
   isRetiredWidgetKind,
   renderWidgetText,
 } from "@/client/components/Chat/widgets/registry";
+import {
+  snipCutoff,
+  snipForReplay,
+  type ToolCallRef,
+} from "@/server/agent/session/snip";
 import { buildProvenanceMessage } from "@/server/agent/session/uiProvenance";
 import { prisma } from "@/server/db/prisma";
 import type { Prisma } from "@/server/generated/prisma/client";
@@ -34,10 +39,17 @@ const QUEUED_MESSAGE_NOTE =
 
 export async function loadSessionMessages(
   sessionId: string,
+  // Replay as if everything so far were snipped — how runChat asks what a
+  // size-triggered snip would leave before it commits to one.
+  opts: { snipThroughLatest?: boolean } = {},
 ): Promise<{ messages: Anthropic.MessageParam[]; endsAwaitingUser: boolean }> {
   const session = await prisma.chatSession.findUnique({
     where: { id: sessionId },
-    select: { summarizedUpToMessageId: true, summary: true },
+    select: {
+      summarizedUpToMessageId: true,
+      summary: true,
+      snippedUpToMessageId: true,
+    },
   });
 
   let createdAtFilter: Prisma.DateTimeFilter | undefined;
@@ -71,6 +83,13 @@ export async function loadSessionMessages(
     startIdx++;
   }
   const rows = rawRows.slice(startIdx);
+
+  // Rows at or before this instant replay their long blocks as stubs (snip.ts).
+  const snippedThrough = opts.snipThroughLatest
+    ? (rawRows.at(-1)?.createdAt ?? null)
+    : snipCutoff(rawRows, session?.snippedUpToMessageId ?? null);
+  // Each tool call seen so far, so a snipped result can name what produced it.
+  const toolCalls = new Map<string, ToolCallRef>();
 
   // Every user turn's document/image blocks — the newest included — are swapped
   // for a short `[attached: name]` placeholder. Hank's model can't take a file
@@ -149,40 +168,38 @@ export async function loadSessionMessages(
       }
     }
 
+    if (r.role === Role.ASSISTANT) {
+      for (const b of rawBlocks) {
+        if (b.type === "tool_use") {
+          toolCalls.set(b.id, { name: b.name, input: b.input });
+        }
+      }
+    }
+    const snipsHere =
+      r.role !== Role.ASSISTANT &&
+      snippedThrough !== null &&
+      r.createdAt <= snippedThrough;
+
     // What's left is the agent's own channel. Filtered into a fresh array, so
-    // the resume-note unshift below doesn't mutate the source.
+    // the resume-note unshift below doesn't mutate the source. Each block keeps
+    // its index in the stored row: that's what a snip id points at.
     const blocks = rawBlocks
+      .map((b, blockIndex) => ({ b, blockIndex }))
       .filter(
-        (b) => !PIPELINE_BLOCK_TYPES.has((b as { type?: string }).type ?? ""),
+        ({ b }) =>
+          !PIPELINE_BLOCK_TYPES.has((b as { type?: string }).type ?? ""),
       )
-      .map((b) => {
-        // Board-edit relays persist structured (chip data for the client) with
-        // the model prose pre-rendered at write time — swap to a plain text
-        // block so an unknown type never reaches the API.
-        if ((b as { type?: string }).type === "panel_edits") {
-          return {
-            type: "text",
-            text: (b as { text?: string }).text ?? "",
-          } as Anthropic.ContentBlockParam;
-        }
-        // Text blocks lose the markup neither side may learn to emit, in both
-        // directions: a user's widget submission is stored with its hidden
-        // marker (the model gets only the label they saw themselves clicking),
-        // and a deterministic-layer line on the assistant channel can carry a
-        // <focus-ref/> chip (the model gets its bare label — same rule as the
-        // pipeline_status provenance above, which is where the OTHER half of
-        // these chips live).
-        if ((b as { type?: string }).type === "text") {
-          const text = (b as { text?: string }).text ?? "";
-          return {
-            type: "text",
-            text:
-              r.role === Role.USER
-                ? stripWidgetMarker(text)
-                : stripFocusRefTokens(text),
-          } as Anthropic.ContentBlockParam;
-        }
-        return b;
+      .map(({ b, blockIndex }) => {
+        const block = replayBlock(b, r.role);
+        if (!snipsHere) return block;
+        return snipForReplay(block, {
+          messageId: r.id,
+          blockIndex,
+          toolCall:
+            block.type === "tool_result"
+              ? toolCalls.get(block.tool_use_id)
+              : undefined,
+        });
       });
     if (blocks.length === 0) return;
     if (sentMidRun) {
@@ -259,6 +276,53 @@ export async function loadSessionMessages(
     messages[messages.length - 1]?.role === "assistant";
 
   return { messages, endsAwaitingUser };
+}
+
+// One stored block on the agent's own channel, in the form the model is sent.
+function replayBlock(
+  b: Anthropic.ContentBlockParam,
+  role: Role,
+): Anthropic.ContentBlockParam {
+  // Board-edit relays persist structured (chip data for the client) with
+  // the model prose pre-rendered at write time — swap to a plain text
+  // block so an unknown type never reaches the API.
+  if ((b as { type?: string }).type === "panel_edits") {
+    return {
+      type: "text",
+      text: (b as { text?: string }).text ?? "",
+    } as Anthropic.ContentBlockParam;
+  }
+  // Text blocks lose the markup neither side may learn to emit, in both
+  // directions: a user's widget submission is stored with its hidden
+  // marker (the model gets only the label they saw themselves clicking),
+  // and a deterministic-layer line on the assistant channel can carry a
+  // <focus-ref/> chip (the model gets its bare label — same rule as the
+  // pipeline_status provenance above, which is where the OTHER half of
+  // these chips live).
+  if ((b as { type?: string }).type === "text") {
+    const text = (b as { text?: string }).text ?? "";
+    return {
+      type: "text",
+      text:
+        role === Role.USER
+          ? stripWidgetMarker(text)
+          : stripFocusRefTokens(text),
+    } as Anthropic.ContentBlockParam;
+  }
+  return b;
+}
+
+// What the next fresh turn's history costs, in characters of the messages
+// array the model is sent: thinking stripped, widgets rendered to their notes,
+// snipped blocks as their stubs, the compaction recap included. The one
+// measure of how long a conversation has got, so the size-triggered snip and
+// the long-stretch wrap answer to what the model actually reads.
+export async function replayedTranscriptChars(
+  sessionId: string,
+  opts: { snipThroughLatest?: boolean } = {},
+): Promise<number> {
+  const { messages } = await loadSessionMessages(sessionId, opts);
+  return JSON.stringify(messages).length;
 }
 
 // The main agent now runs with extended thinking on (agentRunner.ts), so

@@ -61,6 +61,7 @@ import { readApplicationDraftsTool } from "@/server/tools/registry/readApplicati
 import { readAttachmentTool } from "@/server/tools/registry/readAttachment";
 import { readJobDescriptionTool } from "@/server/tools/registry/readJobDescription";
 import { readMemoryTool } from "@/server/tools/registry/readMemory";
+import { readSnippedTool } from "@/server/tools/registry/readSnipped";
 import { recommendCompanyForDeletionTool } from "@/server/tools/registry/recommendCompanyForDeletion";
 import { recommendJobForDeletionTool } from "@/server/tools/registry/recommendJobForDeletion";
 import { reviewApplicationTool } from "@/server/tools/registry/reviewApplication";
@@ -93,6 +94,9 @@ const HANK_TOOLS: AnyToolDef[] = [
   // Reads
   readMemoryTool as AnyToolDef,
   listMemoriesTool as AnyToolDef,
+  // Long blocks from earlier in the conversation replay as "[Snipped …]" stubs
+  // (agent/session/snip.ts); this reads one back in full.
+  readSnippedTool as AnyToolDef,
   // Memory writes (path-gated)
   writeMemoryTool as AnyToolDef,
   // Profile shape changes that can happen from any flow (mid-walkthrough "here's

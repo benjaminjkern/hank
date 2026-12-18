@@ -3,7 +3,8 @@
 // agent/runtime/ — the runner drives a turn, it doesn't own the transcript.
 
 export { getOrCreateActiveSession, endActiveSessions } from "./chatSession";
-export { loadSessionMessages } from "./loadTranscript";
+export { loadSessionMessages, replayedTranscriptChars } from "./loadTranscript";
+export { readSnippedText, snipUpToLatestMessage } from "./snip";
 export { serializeTranscript, type StoredMessage } from "./serializeTranscript";
 export {
   appendUserMessage,
