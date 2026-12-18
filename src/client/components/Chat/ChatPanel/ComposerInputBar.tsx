@@ -1,5 +1,8 @@
+import { useState } from "react";
+
 import { HankLogo } from "../../HankLogo";
 
+import { ComposerMirror } from "./ComposerMirror";
 import { HOP_HANK_ANIMATIONS, HopHank } from "./HopHank";
 import {
   IconButton,
@@ -21,7 +24,8 @@ import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
 // while streaming), and Send / Stop. While Hank works the textarea stays live
 // and Send sits beside Stop once there's something to send — what's sent then
 // is queued into the run (ChatPanel decides). Every piece of state it shows is
-// owned by ChatPanel and passed in.
+// owned by ChatPanel and passed in, except whether an IME is mid-composition,
+// which only the textarea and its mirror care about.
 export function ComposerInputBar({
   fileRef,
   onFile,
@@ -59,6 +63,10 @@ export function ComposerInputBar({
   animTick: number;
   pickNextAnim: () => void;
 }) {
+  const [composing, setComposing] = useState(false);
+  // The hopping Hank sits over the start of the field while he works; the
+  // text, and the mirror that draws it, both make room for him.
+  const textPadding = { paddingLeft: streaming ? 38 : undefined };
   return (
     <InputBar>
       <input
@@ -81,11 +89,20 @@ export function ComposerInputBar({
           📎
         </IconButton>
         <InputWrap>
+          <ComposerMirror
+            text={text}
+            inputRef={inputRef}
+            style={textPadding}
+            composing={composing}
+            disabled={!canChat}
+          />
           <Input
             ref={inputRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
             placeholder={
               readOnly
                 ? "Read-only — viewing another user's session"
@@ -99,11 +116,12 @@ export function ComposerInputBar({
             }
             disabled={!canChat}
             $thinking={streaming}
+            $composing={composing}
             rows={1}
             style={{
               minHeight: INPUT_MIN_HEIGHT,
               maxHeight: INPUT_MAX_HEIGHT,
-              paddingLeft: streaming ? 38 : undefined,
+              ...textPadding,
             }}
           />
           {streaming && (

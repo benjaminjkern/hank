@@ -1,4 +1,4 @@
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 
 import { tint } from "@/shared/theme";
 
@@ -94,22 +94,53 @@ export const InputWrap = styled.div`
   display: flex;
 `;
 
-// Lives inside InputPod, so it has no chrome of its own (no bg, no border, no
-// radius). Padding controls the click-target height instead of the visual
-// bounds. `$thinking` shimmer now rides on the pod via a CSS variable so the
-// effect covers the whole rounded surface rather than just the textarea slot.
-export const Input = styled.textarea<{ $thinking: boolean }>`
-  flex: 1;
-  background: transparent;
-  border: none;
-  color: ${({ theme }) => theme.colors.text};
+// The textarea and the ComposerMirror under it must lay text out identically —
+// same font, padding, wrapping and scrollbar gutter — or the caret drifts off
+// the text the mirror draws. Both take their layout from here and nowhere else.
+// (The mirror also carries `data-field-mirror`, which puts it under the same
+// narrow-viewport font-size override globals.css applies to form fields.)
+const composerTextLayout = css`
   padding: ${({ theme }) => `${theme.space.xs} ${theme.space.sm}`};
   font-size: 14px;
   font-family: inherit;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  scrollbar-gutter: stable;
+`;
+
+// Lives inside InputPod, so it has no chrome of its own (no bg, no border, no
+// radius). Padding controls the click-target height instead of the visual
+// bounds. Its own text is transparent: it keeps the caret, the selection and
+// the spellcheck, and ComposerMirror draws the words. While an IME is
+// composing it shows its own text again, since the composition underline is
+// drawn in the text's color.
+export const Input = styled.textarea<{
+  $thinking: boolean;
+  $composing: boolean;
+}>`
+  ${composerTextLayout}
+  position: relative;
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: ${({ theme, $composing }) =>
+    $composing ? theme.colors.text : "transparent"};
+  caret-color: ${({ theme }) => theme.colors.text};
   resize: none;
   outline: none;
-  line-height: 1.5;
   overflow-y: auto;
+
+  &::selection {
+    color: ${({ theme }) => theme.colors.text};
+    background: ${({ theme }) => tint(theme.colors.accent, 30)};
+  }
+  /* iOS paints a disabled field's text with -webkit-text-fill-color, which
+     plain color can't override. */
+  &:disabled {
+    -webkit-text-fill-color: transparent;
+    opacity: 1;
+  }
 
   &::placeholder {
     color: ${({ theme }) => theme.colors.textSubtle};
@@ -127,6 +158,67 @@ export const Input = styled.textarea<{ $thinking: boolean }>`
     }
   `
       : ""}
+`;
+
+// The text the composer shows, drawn under the transparent textarea with its
+// formatting. Nothing here may change a glyph's width — formatting is color
+// and background only — and a bullet is the typed `-` made invisible with a
+// "•" laid over the same box.
+export const Mirror = styled.div<{ $composing: boolean; $disabled: boolean }>`
+  ${composerTextLayout}
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: ${({ theme, $disabled }) =>
+    $disabled ? theme.colors.textSubtle : theme.colors.text};
+
+  [data-mark] {
+    color: ${({ theme }) => theme.colors.textSubtle};
+  }
+  [data-code] {
+    background: ${({ theme }) => tint(theme.colors.text, 10)};
+    border-radius: ${({ theme }) => theme.radius.sm};
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  /* A fenced block is one box the width of the field, so its wash runs to the
+     edge on every line. vertical-align: top keeps its line box exactly its
+     own height. */
+  [data-block] {
+    display: inline-block;
+    width: 100%;
+    vertical-align: top;
+    background: ${({ theme }) => tint(theme.colors.text, 7)};
+    box-shadow: 0 0 0 3px ${({ theme }) => tint(theme.colors.text, 7)};
+    border-radius: ${({ theme }) => theme.radius.sm};
+  }
+  [data-bullet] {
+    position: relative;
+    color: transparent;
+  }
+  /* line-height: normal sits the • on the span's own baseline; the field's
+     1.5 would drop it by half the leading. */
+  [data-bullet]::before {
+    content: "•";
+    position: absolute;
+    inset: 0;
+    line-height: normal;
+    text-align: center;
+    color: ${({ theme }) => theme.colors.text};
+  }
+
+  ${({ $composing }) =>
+    $composing &&
+    css`
+      &,
+      & * {
+        color: transparent;
+      }
+      [data-bullet]::before {
+        content: none;
+      }
+    `}
 `;
 
 export const Send = styled.button<{ $disabled: boolean }>`
