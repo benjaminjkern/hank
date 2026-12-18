@@ -3,12 +3,14 @@
 import { useRef, useState } from "react";
 import styled from "styled-components";
 
+import { Button, ButtonLink } from "@/client/components/ui/Button";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import { withImpersonate } from "@/shared/impersonation";
 
 import { ConfirmRemoveButton } from "../shared/applicationArtifacts";
 
 import { InlineEditableDoc } from "./InlineEditableDoc";
-import { CardHint, CardPad, InlineButton } from "./styles";
+import { CardHint, CardPad } from "./styles";
 
 import type { DocumentsPayload, SaveTone } from "./types";
 
@@ -95,7 +97,8 @@ export function ResumeBody({
           job listed on two of them still appears once.
         </CardHint>
         {!readOnly && (
-          <InlineButton
+          <Button
+            $size="sm"
             onClick={() => fileRef.current?.click()}
             disabled={uploadTone === "saving"}
             style={{ flexShrink: 0 }}
@@ -105,7 +108,7 @@ export function ResumeBody({
               : resumes.length
                 ? "Add another"
                 : "Upload"}
-          </InlineButton>
+          </Button>
         )}
       </ReplaceRow>
 
@@ -135,7 +138,7 @@ export function ResumeBody({
           <RowButtons>
             {resumes.map((r) => (
               <ResumeFileRow key={r.id}>
-                <LinkButton
+                <FileLink
                   href={withImpersonate(
                     `/api/documents/resume/file?id=${encodeURIComponent(r.id)}`,
                     impersonate,
@@ -143,7 +146,7 @@ export function ResumeBody({
                   download={r.fileName}
                 >
                   {r.fileName}
-                </LinkButton>
+                </FileLink>
                 {!readOnly && (
                   <ConfirmRemoveButton
                     // Always confirm: this row is the only copy of the file.
@@ -180,15 +183,10 @@ const ReplaceRow = styled.div`
 const NotesDivider = styled.div`
   margin-top: ${({ theme }) => theme.space.lg};
   padding-top: ${({ theme }) => theme.space.lg};
-  border-top: 1px dashed ${({ theme }) => theme.colors.border};
+  border-top: 1px solid ${({ theme }) => theme.colors.border};
 `;
 
-const SummaryLabel = styled.div`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+const SummaryLabel = styled(SectionLabel)`
   margin-bottom: 4px;
 `;
 
@@ -208,15 +206,4 @@ const ResumeFileRow = styled.div`
   min-width: 0;
 `;
 
-const LinkButton = styled.a`
-  font-size: 12px;
-  color: ${({ theme }) => theme.colors.text};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  text-decoration: none;
-  &:hover {
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
-`;
+const FileLink = styled(ButtonLink).attrs({ $size: "sm" })``;

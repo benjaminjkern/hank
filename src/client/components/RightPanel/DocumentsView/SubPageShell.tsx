@@ -32,8 +32,9 @@ export function SubPageShell({
 }
 
 const SubTitle = styled.h3`
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: ${({ theme }) => theme.colors.text};
   margin: ${({ theme }) => `${theme.space.xs} 0 0 0`};
 `;

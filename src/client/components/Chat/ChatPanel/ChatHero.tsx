@@ -19,8 +19,9 @@ const HeroLogoWrap = styled.div`
 `;
 
 const HeroTitle = styled.div`
-  font-size: 28px;
-  font-weight: 600;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: ${({ theme }) => theme.colors.text};
   line-height: 1.25;
 `;

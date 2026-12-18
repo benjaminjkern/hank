@@ -21,6 +21,8 @@
 import { useState, type ReactNode } from "react";
 import styled from "styled-components";
 
+import { IconButton } from "@/client/components/ui/Button";
+
 type Props = {
   title: ReactNode;
   // Right-aligned header content (e.g. shortlist's "3/5 selected" meta).
@@ -54,14 +56,14 @@ export function WidgetShell({
     return (
       <MinimizedCard>
         <MinimizedLabel>{minimizedSummary ?? title}</MinimizedLabel>
-        <IconButton
+        <ToggleButton
           type="button"
           onClick={() => setMinimized(false)}
           aria-label="Expand"
           title="Expand"
         >
           +
-        </IconButton>
+        </ToggleButton>
       </MinimizedCard>
     );
   }
@@ -74,7 +76,7 @@ export function WidgetShell({
           <HeaderRight>
             {headerExtra}
             {minimizable && (
-              <IconButton
+              <ToggleButton
                 type="button"
                 onClick={() => setMinimized(true)}
                 disabled={disabled}
@@ -82,7 +84,7 @@ export function WidgetShell({
                 title="Minimize"
               >
                 −
-              </IconButton>
+              </ToggleButton>
             )}
           </HeaderRight>
         )}
@@ -107,8 +109,8 @@ const Card = styled.div`
   flex-direction: column;
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
+  border-radius: ${({ theme }) => theme.radius.lg};
+  box-shadow: ${({ theme }) => theme.shadow.md};
   overflow: hidden;
 `;
 
@@ -122,11 +124,11 @@ const MinimizedCard = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 10px 10px 14px;
+  padding: 8px 8px 8px 16px;
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
+  border-radius: 999px;
+  box-shadow: ${({ theme }) => theme.shadow.md};
 `;
 
 const MinimizedLabel = styled.div`
@@ -147,7 +149,7 @@ const HeaderRow = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px 10px;
+  padding: 14px 14px 10px 18px;
 `;
 
 // The only scrolling region. `overscroll-behavior: contain` keeps a trackpad
@@ -158,7 +160,7 @@ const Body = styled.div`
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 16px 4px;
+  padding: 0 18px 4px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -170,11 +172,11 @@ const Footer = styled.div`
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 16px 14px;
+  padding: 12px 18px 16px;
 `;
 
 const Title = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
 `;
@@ -185,25 +187,7 @@ const HeaderRight = styled.div`
   gap: 8px;
 `;
 
-const IconButton = styled.button`
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme }) => theme.colors.text};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 6px;
-  font-size: 16px;
-  line-height: 1;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  &:not(:disabled):hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
+// The −/+ glyphs are text, so they need a size of their own.
+const ToggleButton = styled(IconButton)`
+  font-size: 18px;
 `;

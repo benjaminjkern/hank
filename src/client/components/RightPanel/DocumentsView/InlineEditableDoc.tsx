@@ -3,6 +3,8 @@
 import { useState } from "react";
 import styled from "styled-components";
 
+import { TextArea } from "@/client/components/ui/Field";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import type { EditableDocKind } from "@/shared/editableDocs";
 
 import { CardHint, EmptyHint, Prose } from "./styles";
@@ -95,7 +97,7 @@ export function InlineEditableDoc({
         <SaveNote $tone={tone}>{saveToneLabel(tone)}</SaveNote>
       </FieldHead>
       {hint && <CardHint>{hint}</CardHint>}
-      <TextArea
+      <DocEditor
         value={draft}
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
@@ -118,35 +120,14 @@ const FieldHead = styled.div`
   min-height: 14px;
 `;
 
-const FieldLabel = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-`;
+const FieldLabel = styled(SectionLabel)``;
 
-const TextArea = styled.textarea`
-  width: 100%;
+const DocEditor = styled(TextArea)`
   min-height: 200px;
-  resize: vertical;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.55;
-  color: ${({ theme }) => theme.colors.text};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  padding: ${({ theme }) => theme.space.md};
-  &:focus {
-    outline: none;
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
 `;
 
 const SaveNote = styled.span<{ $tone: SaveTone }>`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
   color: ${({ theme, $tone }) =>
     $tone === "error"
       ? theme.colors.danger
@@ -154,5 +135,5 @@ const SaveNote = styled.span<{ $tone: SaveTone }>`
         ? theme.colors.success
         : theme.colors.textSubtle};
   opacity: ${({ $tone }) => ($tone === "idle" ? 0 : 1)};
-  transition: opacity 0.2s;
+  transition: opacity ${({ theme }) => theme.motion.base};
 `;

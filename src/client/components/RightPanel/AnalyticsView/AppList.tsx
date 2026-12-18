@@ -2,7 +2,9 @@
 
 import styled from "styled-components";
 
-import { statusColor, statusLabel } from "@/shared/statusColors";
+import { eased } from "@/client/components/ui/interaction";
+import { StatusPill } from "@/client/components/ui/Pill";
+import { statusLabel } from "@/shared/statusColors";
 import type { Application } from "@/shared/views/analytics";
 
 import { ShowMoreToggle } from "../shared/ShowMoreToggle";
@@ -74,9 +76,11 @@ const AppRow = styled.div`
   grid-template-columns: 1fr auto;
   gap: ${({ theme }) => theme.space.md};
   align-items: center;
-  padding: ${({ theme }) => `${theme.space.sm} 0`};
-  border-top: 1px solid ${({ theme }) => theme.colors.border};
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: ${({ theme }) => theme.radius.md};
   cursor: pointer;
+  ${eased}
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
   }
@@ -99,7 +103,7 @@ const AppCompany = styled.button`
   border: none;
   padding: 0;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.accent};
   cursor: pointer;
   &:hover {
@@ -108,17 +112,6 @@ const AppCompany = styled.button`
 `;
 
 const AppCompanyText = styled.span`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
-`;
-
-const StatusPill = styled.span<{ $status: string }>`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $status }) => statusColor(theme, $status)};
-  white-space: nowrap;
-  flex-shrink: 0;
 `;

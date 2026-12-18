@@ -1,6 +1,8 @@
 import styled from "styled-components";
 
 import type { DashboardOpportunity } from "@/client/chatStore";
+import { eased } from "@/client/components/ui/interaction";
+import { StatusPill } from "@/client/components/ui/Pill";
 import {
   appliedTierBadge,
   closedActionLabel,
@@ -9,6 +11,7 @@ import {
 import { fullDateTime, relativeTime } from "@/shared/utils/date";
 import { nowMs } from "@/shared/utils/now";
 
+import { ListRow, RowList } from "../shared/ListRow";
 import { ShowMoreToggle } from "../shared/ShowMoreToggle";
 import { useExpandable } from "../shared/useExpandable";
 
@@ -18,7 +21,6 @@ import {
   Group,
   GroupCount,
   RowMain,
-  StatusPill,
 } from "./sharedStyles";
 
 // Opportunity group header: lead label on top, contact attribution + next-step
@@ -34,9 +36,10 @@ const OppGroupHeader = styled.button`
   row-gap: 2px;
   align-items: center;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.bg};
+  background: transparent;
   text-align: left;
   cursor: pointer;
+  ${eased}
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
   }
@@ -55,7 +58,7 @@ const OppGroupLabelRow = styled.div`
 `;
 
 const OppGroupLabel = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
   min-width: 0;
@@ -65,7 +68,7 @@ const OppGroupLabel = styled.div`
 `;
 
 const OppGroupMeta = styled.div`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
   grid-row: 2;
   grid-column: 1;
@@ -79,43 +82,12 @@ const OppGroupCount = styled(GroupCount)`
   align-self: center;
 `;
 
-// One role row inside an opportunity group. Three columns: title (+ optional
-// company), status pill, optional "applied" badge. Click navigates to the
-// promoted JobInteraction if there is one, otherwise opens the lead.
-const RoleRow = styled.button`
-  width: 100%;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
-  display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: ${({ theme }) => theme.space.md};
-  align-items: center;
-  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  border-left: 3px solid transparent;
-  font-size: 13px;
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-
-  &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
-  &:last-child {
-    border-bottom: none;
-  }
-`;
-
-// Mute closed/rejected jobs so the row count doesn't dominate the visual
-// weight of leads where most pitches turned out to be passes.
-const MutedRoleRow = styled(RoleRow)`
-  opacity: 0.55;
-`;
-
 const RoleTitle = styled.div`
   color: ${({ theme }) => theme.colors.text};
 `;
 
 const RoleSubLine = styled.div`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
   margin-top: 1px;
 `;
@@ -172,43 +144,45 @@ export function OpportunityRow({
         <EmptyRow>no roles pitched yet</EmptyRow>
       ) : (
         <>
-          {jobList.visible.map((j) => {
-            const muted = j.status === "CLOSED" || j.status === "REJECTED";
-            const RowComponent = muted ? MutedRoleRow : RoleRow;
-            const timingCaption =
-              j.status === "APPLIED" && j.appliedAt
-                ? `Applied ${relativeTime(j.appliedAt)}`
-                : j.closedAt
-                  ? `${closedActionLabel(j.status, null)} ${relativeTime(j.closedAt)}`
-                  : null;
-            const subParts = [
-              j.companyDisplayName ? `@ ${j.companyDisplayName}` : null,
-              timingCaption,
-            ].filter(Boolean);
-            return (
-              <RowComponent
-                key={j.jobInteractionId}
-                onClick={() => onPickJob(j.jobId)}
-              >
-                <RowMain>
-                  <RoleTitle>{j.title}</RoleTitle>
-                  {subParts.length > 0 && (
-                    <RoleSubLine>{subParts.join(" · ")}</RoleSubLine>
-                  )}
-                </RowMain>
-                <RolePills>
-                  <StatusPill
-                    $status={j.status}
-                    $appliedAt={j.appliedAt}
-                    $now={now}
-                  >
-                    {statusLabel(j.status)}
-                    {appliedTierBadge(j.appliedAt, now)}
-                  </StatusPill>
-                </RolePills>
-              </RowComponent>
-            );
-          })}
+          <RowList>
+            {jobList.visible.map((j) => {
+              const muted = j.status === "CLOSED" || j.status === "REJECTED";
+              const timingCaption =
+                j.status === "APPLIED" && j.appliedAt
+                  ? `Applied ${relativeTime(j.appliedAt)}`
+                  : j.closedAt
+                    ? `${closedActionLabel(j.status, null)} ${relativeTime(j.closedAt)}`
+                    : null;
+              const subParts = [
+                j.companyDisplayName ? `@ ${j.companyDisplayName}` : null,
+                timingCaption,
+              ].filter(Boolean);
+              return (
+                <ListRow
+                  key={j.jobInteractionId}
+                  $muted={muted}
+                  onClick={() => onPickJob(j.jobId)}
+                >
+                  <RowMain>
+                    <RoleTitle>{j.title}</RoleTitle>
+                    {subParts.length > 0 && (
+                      <RoleSubLine>{subParts.join(" · ")}</RoleSubLine>
+                    )}
+                  </RowMain>
+                  <RolePills>
+                    <StatusPill
+                      $status={j.status}
+                      $appliedAt={j.appliedAt}
+                      $now={now}
+                    >
+                      {statusLabel(j.status)}
+                      {appliedTierBadge(j.appliedAt, now)}
+                    </StatusPill>
+                  </RolePills>
+                </ListRow>
+              );
+            })}
+          </RowList>
           <ShowMoreToggle expandable={jobList} />
         </>
       )}

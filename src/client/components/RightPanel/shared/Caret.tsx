@@ -12,7 +12,7 @@ const CaretSvg = styled.svg<{ $open: boolean; $size: number }>`
   flex-shrink: 0;
   color: ${({ theme }) => theme.colors.textSubtle};
   transform: rotate(${({ $open }) => ($open ? "90deg" : "0deg")});
-  transition: transform 0.12s ease;
+  transition: transform ${({ theme }) => theme.motion.spring};
 `;
 
 export function Caret({ open, size = 10 }: { open: boolean; size?: number }) {

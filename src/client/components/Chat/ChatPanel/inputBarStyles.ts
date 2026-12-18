@@ -1,11 +1,14 @@
 import styled from "styled-components";
 
+import { tint } from "@/shared/theme";
+
 // Outer row — just provides breathing room around the pod. The pod itself
 // owns the visual chrome (bg, border, radius, focus ring).
 export const InputBar = styled.div`
   display: flex;
   align-items: center;
-  padding: ${({ theme }) => theme.space.lg};
+  padding: ${({ theme }) =>
+    `${theme.space.xs} ${theme.space.lg} ${theme.space.lg}`};
 `;
 
 // The single rounded "pod" that holds attach + textarea + send/stop. One
@@ -21,18 +24,18 @@ export const InputPod = styled.div<{ $thinking: boolean }>`
   gap: ${({ theme }) => theme.space.xs};
   background: ${({ theme }) => theme.colors.bgMuted};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 24px;
-  padding: ${({ theme }) => theme.space.xs};
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  border-radius: 28px;
+  padding: 6px;
+  box-shadow: ${({ theme }) => theme.shadow.md};
   transition:
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
+    border-color ${({ theme }) => theme.motion.base},
+    box-shadow ${({ theme }) => theme.motion.base};
 
   &:focus-within {
     border-color: ${({ theme }) => theme.colors.accent};
     box-shadow:
-      0 0 0 3px ${({ theme }) => `${theme.colors.accent}22`},
-      0 1px 2px rgba(0, 0, 0, 0.04);
+      0 0 0 3px ${({ theme }) => tint(theme.colors.accent, 20)},
+      ${({ theme }) => theme.shadow.md};
   }
 
   ${({ $thinking, theme }) =>
@@ -60,8 +63,8 @@ export const IconButton = styled.button<{ $disabled?: boolean }>`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   color: ${({ theme, $disabled }) =>
     $disabled ? theme.colors.textSubtle : theme.colors.textMuted};
@@ -71,8 +74,8 @@ export const IconButton = styled.button<{ $disabled?: boolean }>`
   cursor: ${({ $disabled }) => ($disabled ? "not-allowed" : "pointer")};
   font-size: 16px;
   transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+    background-color ${({ theme }) => theme.motion.fast},
+    color ${({ theme }) => theme.motion.fast};
 
   &:hover {
     color: ${({ theme, $disabled }) =>
@@ -130,8 +133,8 @@ export const Send = styled.button<{ $disabled: boolean }>`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   background: ${({ theme, $disabled }) =>
     $disabled ? "transparent" : theme.colors.accent};
@@ -140,16 +143,21 @@ export const Send = styled.button<{ $disabled: boolean }>`
   border: none;
   border-radius: 50%;
   cursor: ${({ $disabled }) => ($disabled ? "not-allowed" : "pointer")};
+  box-shadow: ${({ theme, $disabled }) =>
+    $disabled ? "none" : `0 2px 10px ${tint(theme.colors.accent, 35)}`};
   transition:
-    background-color 0.15s ease,
-    transform 0.1s ease;
+    background-color ${({ theme }) => theme.motion.fast},
+    box-shadow ${({ theme }) => theme.motion.base},
+    transform ${({ theme }) => theme.motion.spring};
 
   &:hover {
     background: ${({ theme, $disabled }) =>
       $disabled ? "transparent" : theme.colors.accentHover};
   }
-  &:active:not(:disabled) {
-    transform: scale(0.95);
+  /* Keyed on the prop, not :disabled — the button stays enabled so a click
+     with nothing typed can still be handled. */
+  &:active {
+    transform: ${({ $disabled }) => ($disabled ? "none" : "scale(0.9)")};
   }
 `;
 
@@ -166,8 +174,8 @@ export const StopButton = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   background: ${({ theme }) => theme.colors.bgHover};
   color: ${({ theme }) => theme.colors.text};
@@ -175,9 +183,15 @@ export const StopButton = styled.button`
   border-radius: 50%;
   cursor: pointer;
   position: relative;
+  transition:
+    background-color ${({ theme }) => theme.motion.fast},
+    transform ${({ theme }) => theme.motion.spring};
 
   &:hover {
-    background: ${({ theme }) => theme.colors.bgMuted};
+    background: ${({ theme }) => theme.colors.borderStrong};
+  }
+  &:active {
+    transform: scale(0.9);
   }
 `;
 
@@ -189,7 +203,7 @@ export const StopIcon = styled.svg`
 
 // Input grows from 1 line up to MAX_LINES; beyond that it scrolls internally.
 // Inside the InputPod the textarea has no border (the pod owns the chrome)
-// and tighter vertical padding so it sits comfortably alongside the 32px
+// and tighter vertical padding so it sits comfortably alongside the 36px
 // icon buttons.
 const MAX_INPUT_LINES = 5;
 const INPUT_LINE_HEIGHT = 21; // 14px * 1.5

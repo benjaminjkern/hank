@@ -3,8 +3,9 @@
 import { useState } from "react";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
 
-import { ButtonRow, Meta, PrimaryButton } from "../../sharedStyles";
+import { ButtonRow, Meta } from "../../sharedStyles";
 import {
   buildWidgetSubmissionMessage,
   type ConfirmApplicationSubmitPayload,
@@ -45,9 +46,9 @@ export function ConfirmApplicationSubmitWidget({ payload }: Props) {
       title="Did you submit?"
       footer={
         <ButtonRow>
-          <PrimaryButton onClick={confirm} disabled={submitting}>
+          <Button $variant="primary" onClick={confirm} disabled={submitting}>
             I submitted ✓
-          </PrimaryButton>
+          </Button>
         </ButtonRow>
       }
     >

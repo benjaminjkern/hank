@@ -71,8 +71,9 @@ const PageHead = styled.div`
 `;
 
 const PageTitle = styled.h2`
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: ${({ theme }) => theme.colors.text};
   margin: 0;
 `;

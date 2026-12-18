@@ -6,6 +6,8 @@ import styled from "styled-components";
 import { saveApiKey, saveDeepseekKey } from "@/app/settings/actions";
 import { requestAccessAction } from "@/app/settings/requestAccess";
 import { useChatStore, type ApiKeyBlockerReason } from "@/client/chatStore";
+import { Button, ButtonLink } from "@/client/components/ui/Button";
+import { TextInput } from "@/client/components/ui/Field";
 
 // Full-viewport hard-blocking modal. Six trigger reasons across two providers
 // map to their own headline + body copy; the inline paste form saves to the
@@ -31,7 +33,7 @@ const Backdrop = styled.div`
   justify-content: center;
   padding: ${({ theme }) => theme.space.xl};
   z-index: 1000;
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(4px);
 `;
 
 const Card = styled.div`
@@ -39,18 +41,19 @@ const Card = styled.div`
   max-width: 480px;
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  padding: ${({ theme }) => theme.space.xl};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  padding: ${({ theme }) => theme.space.xxl};
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.space.md};
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: ${({ theme }) => theme.shadow.lg};
 `;
 
 const Title = styled.h2`
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: ${({ theme }) => theme.colors.text};
 `;
 
@@ -77,22 +80,12 @@ const Label = styled.label`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-const Input = styled.input`
+const Input = styled(TextInput)`
   font-family: ${({ theme }) => theme.font.mono};
-  font-size: 13px;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  color: ${({ theme }) => theme.colors.text};
-  &:focus {
-    outline: none;
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
 `;
 
 const Hint = styled.div`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
@@ -102,40 +95,13 @@ const Actions = styled.div`
   margin-top: ${({ theme }) => theme.space.xs};
 `;
 
-const Submit = styled.button`
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  background: ${({ theme }) => theme.colors.accent};
-  color: ${({ theme }) => theme.colors.onAccent};
-  border: 1px solid transparent;
-  cursor: pointer;
-  &:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-`;
+const Submit = styled(Button).attrs({ $variant: "primary" })``;
 
-// Reveals the paste-a-key form. Styled as text rather than a button so it
-// reads as the lesser of the two ways out, next to the filled Request-access
-// control.
-const SecondaryButton = styled.button`
+// Reveals the paste-a-key form. Quiet until hovered, so it reads as the lesser
+// of the two ways out next to the filled Request-access control.
+const OwnKeyButton = styled(Button).attrs({ $variant: "ghost", $size: "xs" })`
   align-self: flex-start;
-  padding: 0;
-  background: none;
-  border: none;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  color: ${({ theme }) => theme.colors.textMuted};
-  text-decoration: underline;
-  cursor: pointer;
-
-  &:hover {
-    color: ${({ theme }) => theme.colors.text};
-  }
+  margin-left: -9px;
 `;
 
 const ErrorText = styled.div`
@@ -143,16 +109,12 @@ const ErrorText = styled.div`
   font-size: 12px;
 `;
 
-const SecondaryLink = styled.a`
-  font-size: 12px;
-  font-weight: 500;
+const SettingsLink = styled(ButtonLink).attrs({
+  $variant: "ghost",
+  $size: "xs",
+})`
   align-self: flex-start;
-  margin-top: ${({ theme }) => theme.space.xs};
-  color: ${({ theme }) => theme.colors.textMuted};
-  text-decoration: underline;
-  &:hover {
-    color: ${({ theme }) => theme.colors.text};
-  }
+  margin-left: -9px;
 `;
 
 type Copy = { title: string; body: React.ReactNode };
@@ -401,16 +363,16 @@ export function ApiKeyBlockerModal({
                 {pending ? "Validating…" : "Save and continue"}
               </Submit>
             </Actions>
-            <SecondaryLink href="/settings">
+            <SettingsLink href="/settings">
               Manage keys in Settings
-            </SecondaryLink>
+            </SettingsLink>
           </Form>
         ) : null}
 
         {allowUserApiKeys && canRequestAccess && !showKeyForm ? (
-          <SecondaryButton type="button" onClick={() => setShowKeyForm(true)}>
+          <OwnKeyButton type="button" onClick={() => setShowKeyForm(true)}>
             Or use your own {providerLabel} API key
-          </SecondaryButton>
+          </OwnKeyButton>
         ) : null}
 
         {error && <ErrorText>{error}</ErrorText>}

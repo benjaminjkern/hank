@@ -4,11 +4,11 @@ import { useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
 
 import {
   ButtonRow,
   Meta,
-  SecondaryButton,
   SuggestionBody,
   SuggestionCheckbox,
   SuggestionList,
@@ -105,9 +105,9 @@ export function CompanyDisambiguationWidget({ payload }: Props) {
       minimizedSummary={`Disambiguate · ${total}`}
       footer={
         <ButtonRow>
-          <SecondaryButton onClick={submit} disabled={disabled}>
+          <Button onClick={submit} disabled={disabled}>
             Confirm
-          </SecondaryButton>
+          </Button>
         </ButtonRow>
       }
     >

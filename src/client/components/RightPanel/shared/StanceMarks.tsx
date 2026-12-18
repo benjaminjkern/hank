@@ -17,6 +17,8 @@
 import { useRef } from "react";
 import styled from "styled-components";
 
+import { tint } from "@/shared/theme";
+
 const Group = styled.div`
   display: inline-flex;
   align-items: center;
@@ -29,8 +31,8 @@ const Mark = styled.button<{ $active: boolean }>`
   justify-content: center;
   /* Square rather than a text pill's 2px/10px — an icon has no width of its own
      to shape the target, and 28px keeps it tappable. */
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
   border: 1px solid
     ${({ theme, $active }) =>
@@ -41,14 +43,22 @@ const Mark = styled.button<{ $active: boolean }>`
     $active ? theme.colors.accent : "transparent"};
   /* The set mark is a statement, not an action. */
   cursor: ${({ $active }) => ($active ? "default" : "pointer")};
+  box-shadow: ${({ theme, $active }) =>
+    $active ? `0 2px 8px ${tint(theme.colors.accent, 35)}` : "none"};
   transition:
-    border-color 0.12s ease,
-    background 0.12s ease,
-    color 0.12s ease;
+    border-color ${({ theme }) => theme.motion.fast},
+    background-color ${({ theme }) => theme.motion.fast},
+    color ${({ theme }) => theme.motion.fast},
+    box-shadow ${({ theme }) => theme.motion.base},
+    transform ${({ theme }) => theme.motion.spring};
 
   &:hover:not(:disabled):not([aria-checked="true"]) {
     border-color: ${({ theme }) => theme.colors.accent};
     color: ${({ theme }) => theme.colors.accent};
+    background: ${({ theme }) => tint(theme.colors.accent, 12)};
+  }
+  &:active:not(:disabled):not([aria-checked="true"]) {
+    transform: scale(0.88);
   }
   &:focus-visible {
     outline: 2px solid ${({ theme }) => theme.colors.accent};

@@ -5,6 +5,9 @@ import styled, { css } from "styled-components";
 
 import { GitHubMark } from "@/client/components/GitHubMark";
 import { HankLogo } from "@/client/components/HankLogo";
+import { Button } from "@/client/components/ui/Button";
+import { TextInput } from "@/client/components/ui/Field";
+import { pressable } from "@/client/components/ui/interaction";
 
 import { HankRain } from "./HankRain";
 
@@ -33,8 +36,9 @@ const Card = styled.div`
   background: ${({ theme }) => `${theme.colors.bgPanel}cc`};
   backdrop-filter: blur(8px);
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  padding: ${({ theme }) => theme.space.xl};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  box-shadow: ${({ theme }) => theme.shadow.lg};
+  padding: ${({ theme }) => theme.space.xxl};
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.space.lg};
@@ -50,14 +54,15 @@ const BrandRow = styled.div`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
-  font-weight: 600;
+  font-weight: 700;
   font-size: 18px;
 `;
 
 const Title = styled.h1`
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 `;
 
 const Subtitle = styled.p`
@@ -66,25 +71,9 @@ const Subtitle = styled.p`
   font-size: 13px;
 `;
 
-const Button = styled.button`
+const WideButton = styled(Button).attrs({ $size: "lg" })`
   width: 100%;
-  height: 40px;
-  padding: 0 ${({ theme }) => theme.space.md};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme }) => theme.colors.text};
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   gap: ${({ theme }) => theme.space.sm};
-
-  &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
 `;
 
 const ProviderIcon = styled.span`
@@ -102,36 +91,14 @@ const Error = styled.div`
   color: ${({ theme }) => theme.colors.danger};
   background: ${({ theme }) => theme.colors.bgMuted};
   padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
   font-size: 13px;
 `;
 
-const EmailInput = styled.input`
+const EmailInput = styled(TextInput)`
   width: 100%;
-  height: 40px;
-  padding: 0 ${({ theme }) => theme.space.md};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme }) => theme.colors.text};
-  font-family: inherit;
+  padding: 11px 18px;
   font-size: 14px;
-
-  &:focus {
-    outline: none;
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
-`;
-
-const PrimaryButton = styled(Button)`
-  background: ${({ theme }) => theme.colors.accent};
-  color: ${({ theme }) => theme.colors.onAccent};
-  border-color: transparent;
-
-  &:hover {
-    background: ${({ theme }) => theme.colors.accent};
-    filter: brightness(1.08);
-  }
 `;
 
 const Notice = styled.div`
@@ -139,7 +106,7 @@ const Notice = styled.div`
   background: ${({ theme }) => theme.colors.bgMuted};
   border: 1px solid ${({ theme }) => theme.colors.border};
   padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
   font-size: 12px;
   line-height: 1.5;
 `;
@@ -152,11 +119,13 @@ const cornerPill = css`
   z-index: 10;
   padding: ${({ theme }) => `${theme.space.xs} ${theme.space.md}`};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
+  border-radius: 999px;
   background: ${({ theme }) => theme.colors.bgPanel};
+  box-shadow: ${({ theme }) => theme.shadow.sm};
   color: ${({ theme }) => theme.colors.textMuted};
   font-size: 12px;
   font-family: inherit;
+  ${pressable}
 `;
 
 // Mark only, no label — the GitHub logo is the convention for this and the
@@ -171,7 +140,7 @@ const SourceLink = styled.a`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: ${({ theme }) => theme.space.xs};
+  padding: 6px;
   line-height: 0;
   text-decoration: none;
 
@@ -302,9 +271,13 @@ export function SignInPanel({
                 required
                 autoFocus
               />
-              <PrimaryButton type="submit" style={{ marginTop: 8 }}>
+              <WideButton
+                $variant="primary"
+                type="submit"
+                style={{ marginTop: 8 }}
+              >
                 Continue
-              </PrimaryButton>
+              </WideButton>
             </form>
             <Notice>
               This instance has sign-in verification turned off — any email
@@ -317,22 +290,22 @@ export function SignInPanel({
           <>
             {providers.google ? (
               <form action={googleAction}>
-                <Button type="submit">
+                <WideButton type="submit">
                   <ProviderIcon>
                     <GoogleMark />
                   </ProviderIcon>
                   Continue with Google
-                </Button>
+                </WideButton>
               </form>
             ) : null}
             {providers.github ? (
               <form action={githubAction}>
-                <Button type="submit">
+                <WideButton type="submit">
                   <ProviderIcon>
                     <GitHubMark />
                   </ProviderIcon>
                   Continue with GitHub
-                </Button>
+                </WideButton>
               </form>
             ) : null}
             {!providers.google && !providers.github ? (

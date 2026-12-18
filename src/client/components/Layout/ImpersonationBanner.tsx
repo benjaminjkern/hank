@@ -10,7 +10,7 @@ const Bar = styled.div`
   gap: ${({ theme }) => theme.space.md};
   padding: 6px ${({ theme }) => theme.space.lg};
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-weight: 600;
   color: ${({ theme }) => theme.colors.onAccent};
   background: ${({ theme }) => theme.colors.danger};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};

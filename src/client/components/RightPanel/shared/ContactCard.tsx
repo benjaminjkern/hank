@@ -17,7 +17,7 @@ const ContactRow = styled.div`
   flex-direction: column;
   gap: 2px;
   padding: ${({ theme }) => `${theme.space.sm} 0`};
-  border-bottom: 1px dashed ${({ theme }) => theme.colors.border};
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
   &:last-child {
     border-bottom: none;
   }

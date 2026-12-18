@@ -3,13 +3,9 @@
 import { useState } from "react";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
 
-import {
-  ButtonRow,
-  Meta,
-  PrimaryButton,
-  SecondaryButton,
-} from "../../sharedStyles";
+import { ButtonRow, Meta } from "../../sharedStyles";
 import {
   buildWidgetSubmissionMessage,
   type AddMoreCompaniesPayload,
@@ -49,20 +45,18 @@ export function AddMoreCompaniesWidget({ payload }: Props) {
       minimizedSummary="Done adding?"
       footer={
         <ButtonRow>
-          <SecondaryButton
-            onClick={() => void answer("yes")}
-            disabled={submitting}
-          >
+          <Button onClick={() => void answer("yes")} disabled={submitting}>
             Find more
-          </SecondaryButton>
+          </Button>
           {/* Primary is LEAVING discovery: finishing an add should point at the
               work, not invite another lap. */}
-          <PrimaryButton
+          <Button
+            $variant="primary"
             onClick={() => void answer("no")}
             disabled={submitting}
           >
             Done adding
-          </PrimaryButton>
+          </Button>
         </ButtonRow>
       }
     >

@@ -1,14 +1,7 @@
-// Chrome shared by more than one Analytics file: the section card and its
-// header, the empty state, the controls row, and the category dot.
+// Chrome shared by more than one Analytics file: the section header, the
+// empty state, the controls row, and the category dot.
 
 import styled, { type DefaultTheme } from "styled-components";
-
-export const Card = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  overflow: hidden;
-`;
 
 export const SectionHead = styled.div`
   padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
@@ -17,18 +10,17 @@ export const SectionHead = styled.div`
   justify-content: space-between;
   gap: ${({ theme }) => theme.space.sm};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.bg};
 `;
 
 export const SectionTitle = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
 `;
 
 export const SectionCount = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textMuted};
   text-align: right;
 `;

@@ -2,6 +2,8 @@
 
 import styled from "styled-components";
 
+import { Button } from "@/client/components/ui/Button";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import { relativeTime } from "@/shared/utils/date";
 
 import { useExpandable } from "./useExpandable";
@@ -28,12 +30,7 @@ export type RecentActivityItem = {
   context: string | null;
 };
 
-const Header = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+const Header = styled(SectionLabel)`
   margin-bottom: ${({ theme }) => theme.space.sm};
 `;
 
@@ -48,7 +45,7 @@ const ItemList = styled.ul`
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.space.sm};
+  gap: ${({ theme }) => theme.space.md};
 `;
 
 // Item is a flex column: a top row (type/context on the left, time on the
@@ -73,7 +70,7 @@ const ItemTopRow = styled.div`
 // accent color + mono font, so the "what happened" cue reads at a glance over
 // the relative time on the right.
 const TypeText = styled.span`
-  font-family: ${({ theme }) => theme.font.mono};
+  font-weight: 600;
   color: ${({ theme }) => theme.colors.accent};
 `;
 
@@ -82,8 +79,8 @@ const ContextText = styled.span`
 `;
 
 const When = styled.span`
-  font-family: ${({ theme }) => theme.font.mono};
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textSubtle};
   white-space: nowrap;
 `;
@@ -91,8 +88,7 @@ const When = styled.span`
 const NotesLine = styled.div`
   font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
-  padding-left: ${({ theme }) => theme.space.sm};
-  line-height: 1.4;
+  line-height: 1.45;
 `;
 
 const Placeholder = styled.div`
@@ -101,17 +97,9 @@ const Placeholder = styled.div`
   font-style: italic;
 `;
 
-const ToggleButton = styled.button`
-  margin-top: ${({ theme }) => theme.space.sm};
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.accent};
-  background: transparent;
-  padding: 2px 0;
-  cursor: pointer;
-  &:hover {
-    color: ${({ theme }) => theme.colors.accentHover};
-  }
+// Pulled left by its own padding so the label lines up with the list above.
+const ToggleButton = styled(Button).attrs({ $variant: "text", $size: "xs" })`
+  margin: ${({ theme }) => theme.space.sm} 0 0 -9px;
 `;
 
 // The list body without the heading — the part that's genuinely shared. Use

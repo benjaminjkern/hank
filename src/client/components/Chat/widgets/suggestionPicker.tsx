@@ -11,6 +11,9 @@
 import { useState, type ReactNode } from "react";
 import styled from "styled-components";
 
+import { Button } from "@/client/components/ui/Button";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { tint } from "@/shared/theme";
 import { truncate } from "@/shared/utils/text";
 
 type SuggestionView = "confirm" | "list";
@@ -76,9 +79,9 @@ export function truncateLabel(value: string, max = 40): string {
 const CardBox = styled.div`
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 10px;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: ${({ theme }) => theme.radius.md};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background: ${({ theme }) => theme.colors.bgMuted};
 `;
@@ -107,21 +110,74 @@ const CardSubtitle = styled.div`
   white-space: nowrap;
 `;
 
-// Text-style button for the "See full list" / "Back" navigation affordances —
-// visually subordinate to the primary confirm + the secondary action buttons.
-export const LinkButton = styled.button`
-  background: transparent;
-  border: none;
-  color: ${({ theme }) => theme.colors.accent};
-  font-size: 13px;
-  font-weight: 600;
-  padding: 8px 6px;
+// The full-list view both pickers share: titled sections of one-click rows.
+export const PickerSection = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+`;
+
+export const PickerSectionTitle = styled(SectionLabel)`
+  margin: 0 0 4px 10px;
+`;
+
+// `$highlighted` marks the row the confirm card is currently pointed at.
+export const PickerRow = styled.button<{ $highlighted?: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: ${({ theme }) => theme.radius.md};
+  border: 1px solid
+    ${({ theme, $highlighted }) =>
+      $highlighted ? theme.colors.accent : "transparent"};
+  background: ${({ theme, $highlighted }) =>
+    $highlighted ? tint(theme.colors.accent, 10) : "transparent"};
   cursor: pointer;
+  text-align: left;
+  width: 100%;
+  color: ${({ theme }) => theme.colors.text};
+  transition:
+    background-color ${({ theme }) => theme.motion.fast},
+    border-color ${({ theme }) => theme.motion.fast};
+
   &:not(:disabled):hover {
-    text-decoration: underline;
+    background: ${({ theme, $highlighted }) =>
+      $highlighted ? tint(theme.colors.accent, 16) : theme.colors.bgHover};
   }
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }
+`;
+
+export const PickerRowBody = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+`;
+
+export const PickerRowName = styled.div`
+  font-size: 13px;
+  font-weight: 600;
+  color: ${({ theme }) => theme.colors.text};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+export const PickerRowSubtitle = styled.div`
+  font-size: 12px;
+  color: ${({ theme }) => theme.colors.textMuted};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+export const PickerShowMore = styled(Button).attrs({
+  $variant: "text",
+  $size: "xs",
+})`
+  align-self: flex-start;
 `;

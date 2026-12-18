@@ -4,7 +4,9 @@ import { useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
 import type { ShortAnswer } from "@/shared/applicationDrafts";
+import { tint } from "@/shared/theme";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
 
 import { Switch } from "./Switch";
@@ -32,46 +34,21 @@ export const SectionHeader = styled.div`
   align-items: center;
   margin-bottom: ${({ theme }) => theme.space.sm};
   gap: ${({ theme }) => theme.space.sm};
-`;
+  min-height: 24px;
 
-export const SectionLabel = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-`;
-
-const InlineButton = styled.button`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.accent};
-  background: transparent;
-  padding: 2px 6px;
-  border: 1px solid transparent;
-  border-radius: ${({ theme }) => theme.radius.sm};
-  cursor: pointer;
-  &:hover {
-    background: ${({ theme }) => theme.colors.bgMuted};
-  }
-  &:disabled {
-    color: ${({ theme }) => theme.colors.textSubtle};
-    cursor: not-allowed;
+  /* A trailing text button is pulled out by its own padding, so its label —
+     not its invisible hover shape — lines up with the section's right edge. */
+  & > button:last-child {
+    margin-right: -9px;
   }
 `;
 
-const DangerInlineButton = styled.button`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textMuted};
-  background: transparent;
-  padding: 2px 6px;
-  border: 1px solid transparent;
-  border-radius: ${({ theme }) => theme.radius.sm};
-  cursor: pointer;
-  &:hover {
+// Remove is quiet until hovered — it sits beside controls used far more often
+// — and turns the danger color only when the pointer says it's the target.
+const RemoveButton = styled(Button).attrs({ $variant: "ghost", $size: "xs" })`
+  &:hover:not(:disabled) {
     color: ${({ theme }) => theme.colors.danger};
-    background: ${({ theme }) => theme.colors.bgMuted};
+    background: ${({ theme }) => tint(theme.colors.danger, 12)};
   }
 `;
 
@@ -119,8 +96,7 @@ const ConfirmRow = styled.span`
 `;
 
 const ConfirmPrompt = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
@@ -145,26 +121,28 @@ export function ConfirmRemoveButton({
     return (
       <ConfirmRow>
         <ConfirmPrompt>{prompt}</ConfirmPrompt>
-        <DangerInlineButton
+        <RemoveButton
           onClick={() => {
             setArmed(false);
             onRemove();
           }}
         >
           Yes
-        </DangerInlineButton>
-        <InlineButton onClick={() => setArmed(false)}>Cancel</InlineButton>
+        </RemoveButton>
+        <Button $variant="text" $size="xs" onClick={() => setArmed(false)}>
+          Cancel
+        </Button>
       </ConfirmRow>
     );
   }
   return (
-    <DangerInlineButton
+    <RemoveButton
       onClick={() => (hasText ? setArmed(true) : onRemove())}
       aria-label={title ?? label}
       title={title}
     >
       {label}
-    </DangerInlineButton>
+    </RemoveButton>
   );
 }
 

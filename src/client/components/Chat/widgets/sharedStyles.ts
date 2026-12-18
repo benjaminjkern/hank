@@ -1,9 +1,11 @@
 // Shared styled components for the pipeline widgets. The card chrome,
 // header, title, and minimize control live in WidgetShell — these are the
-// in-body primitives (text, buttons, suggestion lists) each widget composes
-// inside the shell.
+// in-body primitives (text, suggestion lists, the tick control) each widget
+// composes inside the shell. Buttons are the app-wide `ui/Button`.
 
 import styled from "styled-components";
+
+import { tint } from "@/shared/theme";
 
 export const Meta = styled.div`
   font-size: 12px;
@@ -15,44 +17,6 @@ export const ButtonRow = styled.div`
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-`;
-
-export const PrimaryButton = styled.button`
-  background: ${({ theme }) => theme.colors.accent};
-  color: ${({ theme }) => theme.colors.onAccent};
-  border: none;
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.12s ease;
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  &:not(:disabled):hover {
-    background: ${({ theme }) => theme.colors.accentHover};
-  }
-`;
-
-export const SecondaryButton = styled.button`
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme }) => theme.colors.text};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.12s ease;
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  &:not(:disabled):hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
 `;
 
 // No inner scroll cap — the WidgetShell Body is the single scroll region now,
@@ -71,17 +35,17 @@ export const SuggestionList = styled.div`
 export const SuggestionRow = styled.label`
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 10px 12px;
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 8px;
+  border-radius: ${({ theme }) => theme.radius.md};
   background: transparent;
   cursor: pointer;
   font-size: 13px;
   color: ${({ theme }) => theme.colors.text};
   transition:
-    border-color 0.12s ease,
-    background 0.12s ease;
+    border-color ${({ theme }) => theme.motion.fast},
+    background-color ${({ theme }) => theme.motion.fast};
 
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
@@ -89,7 +53,7 @@ export const SuggestionRow = styled.label`
   }
   &:has(input:checked) {
     border-color: ${({ theme }) => theme.colors.accent};
-    background: ${({ theme }) => theme.colors.bgMuted};
+    background: ${({ theme }) => tint(theme.colors.accent, 10)};
   }
   &:has(input:focus-visible) {
     outline: 2px solid ${({ theme }) => theme.colors.accent};
@@ -108,28 +72,37 @@ export const SuggestionRow = styled.label`
 export const SuggestionCheckbox = styled.input`
   appearance: none;
   flex-shrink: 0;
-  margin: 2px 0 0;
-  width: 15px;
-  height: 15px;
-  border: 1px solid ${({ theme }) => theme.colors.borderStrong};
-  border-radius: 4px;
+  margin: 1px 0 0;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid ${({ theme }) => theme.colors.borderStrong};
+  border-radius: ${({ theme }) => theme.radius.sm};
   background: ${({ theme }) => theme.colors.bgMuted};
   cursor: pointer;
   display: inline-grid;
   place-content: center;
   transition:
-    background 0.12s ease,
-    border-color 0.12s ease;
+    background-color ${({ theme }) => theme.motion.fast},
+    border-color ${({ theme }) => theme.motion.fast},
+    transform ${({ theme }) => theme.motion.spring};
 
+  /* The glyph pops in rather than fading: it's the one bit of feedback a tick
+     gives, so it should feel like something landed. */
   &::after {
     content: "";
     opacity: 0;
-    transition: opacity 0.12s ease;
+    scale: 0.4;
+    transition:
+      opacity ${({ theme }) => theme.motion.fast},
+      scale ${({ theme }) => theme.motion.spring};
+  }
+  &:active:not(:disabled) {
+    transform: scale(0.88);
   }
 
   &[type="checkbox"]::after {
-    width: 8px;
-    height: 4px;
+    width: 9px;
+    height: 5px;
     border-left: 2px solid ${({ theme }) => theme.colors.onAccent};
     border-bottom: 2px solid ${({ theme }) => theme.colors.onAccent};
     transform: rotate(-45deg) translate(1px, -1px);
@@ -139,8 +112,8 @@ export const SuggestionCheckbox = styled.input`
     border-radius: 50%;
   }
   &[type="radio"]::after {
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: ${({ theme }) => theme.colors.onAccent};
   }
@@ -151,6 +124,7 @@ export const SuggestionCheckbox = styled.input`
   }
   &:checked::after {
     opacity: 1;
+    scale: 1;
   }
 
   &:disabled {

@@ -1,6 +1,7 @@
 import styled from "styled-components";
 
 import { toneColor } from "@/shared/statusColors";
+import { tint } from "@/shared/theme";
 
 import { Caret } from "../shared/Caret";
 
@@ -30,19 +31,18 @@ const BucketHeader = styled.button<{ $tone: Bucket }>`
   margin: 0 -${({ theme }) => theme.space.md} ${({ theme }) => theme.space.sm};
   border: none;
   background: transparent;
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
   cursor: pointer;
   text-align: left;
   font: inherit;
   color: inherit;
-  transition: background 0.12s ease;
+  transition: background-color ${({ theme }) => theme.motion.fast};
 
-  /* color-mix lets us derive a soft tinted bg per tone without burning
-     a dedicated theme color per bucket. ~8% alpha reads as a subtle
-     wash, not a panel — supported in evergreen browsers since 2023. */
+  /* A wash of the bucket's own tone, so hovering a section hints at what
+     its pills are about to be colored. */
   &:hover {
     background: ${({ theme, $tone }) =>
-      `color-mix(in srgb, ${toneColor(theme, BUCKET_TONE[$tone])} 8%, transparent)`};
+      tint(toneColor(theme, BUCKET_TONE[$tone]), 10)};
   }
 `;
 
@@ -51,20 +51,24 @@ const BucketDot = styled.span<{ $tone: Bucket }>`
   height: 8px;
   border-radius: 50%;
   background: ${({ theme, $tone }) => toneColor(theme, BUCKET_TONE[$tone])};
+  box-shadow: 0 0 0 4px
+    ${({ theme, $tone }) => tint(toneColor(theme, BUCKET_TONE[$tone]), 18)};
+  margin: 0 4px;
   flex-shrink: 0;
 `;
 
 const BucketCount = styled.span`
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textMuted};
   margin-left: auto;
 `;
 
 const BucketTitle = styled.h3`
   font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: ${({ theme }) => theme.colors.text};
   margin: 0;
 `;

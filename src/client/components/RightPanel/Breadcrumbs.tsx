@@ -12,9 +12,8 @@ const Nav = styled.nav`
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: ${({ theme }) => theme.space.xs};
-  font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
+  gap: 2px;
+  font-size: 13px;
   color: ${({ theme }) => theme.colors.textSubtle};
   margin-bottom: ${({ theme }) => theme.space.lg};
 `;
@@ -22,9 +21,12 @@ const Nav = styled.nav`
 const Crumb = styled.button`
   color: ${({ theme }) => theme.colors.textMuted};
   background: transparent;
-  padding: 2px 4px;
-  border-radius: ${({ theme }) => theme.radius.sm};
+  padding: 3px 8px;
+  border-radius: 999px;
   cursor: pointer;
+  transition:
+    background-color ${({ theme }) => theme.motion.fast},
+    color ${({ theme }) => theme.motion.fast};
 
   &:hover {
     color: ${({ theme }) => theme.colors.text};
@@ -34,7 +36,8 @@ const Crumb = styled.button`
 
 const Current = styled.span`
   color: ${({ theme }) => theme.colors.text};
-  padding: 2px 4px;
+  font-weight: 600;
+  padding: 3px 8px;
 `;
 
 // Non-navigable placeholder shown in the company slot when a Job has no
@@ -45,7 +48,7 @@ const Current = styled.span`
 // breadcrumb's middle node represents an absence, not a real entity.
 const UnaffiliatedSlot = styled.span`
   color: ${({ theme }) => theme.colors.textSubtle};
-  padding: 2px 4px;
+  padding: 3px 8px;
   font-style: italic;
 `;
 

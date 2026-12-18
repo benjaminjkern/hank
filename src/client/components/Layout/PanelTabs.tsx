@@ -36,7 +36,7 @@ const Segment = styled.button<{ $active: boolean }>`
   align-items: center;
   justify-content: center;
   gap: ${({ theme }) => theme.space.xs};
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 ${({ theme }) => theme.space.md};
   font-size: 13px;
   font-weight: 600;
@@ -48,10 +48,10 @@ const Segment = styled.button<{ $active: boolean }>`
   border-radius: 999px;
   cursor: pointer;
   transition:
-    background 0.12s ease,
-    color 0.12s ease;
-  box-shadow: ${({ $active }) =>
-    $active ? "0 1px 2px rgba(0, 0, 0, 0.18)" : "none"};
+    background-color ${({ theme }) => theme.motion.base},
+    color ${({ theme }) => theme.motion.fast},
+    box-shadow ${({ theme }) => theme.motion.base};
+  box-shadow: ${({ theme, $active }) => ($active ? theme.shadow.sm : "none")};
 
   &:hover {
     color: ${({ theme }) => theme.colors.text};

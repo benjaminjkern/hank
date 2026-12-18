@@ -11,21 +11,20 @@ const Overlay = styled.div`
   justify-content: center;
   background: ${({ theme }) => theme.colors.bgPanel}cc;
   border: 2px dashed ${({ theme }) => theme.colors.accent};
-  border-radius: ${({ theme }) => theme.radius.md};
+  border-radius: ${({ theme }) => theme.radius.lg};
   pointer-events: none;
 `;
 
 const Label = styled.div`
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   color: ${({ theme }) => theme.colors.accent};
-  font-family: ${({ theme }) => theme.font.mono};
 `;
 
 export function DropOverlay() {
   return (
     <Overlay>
-      <Label>drop files to attach</Label>
+      <Label>Drop files to attach</Label>
     </Overlay>
   );
 }

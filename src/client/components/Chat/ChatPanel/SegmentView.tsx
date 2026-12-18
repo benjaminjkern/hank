@@ -7,6 +7,7 @@ import { splitFocusRefTokens } from "@/shared/focusRefToken";
 import type { FocusRefTokenPiece } from "@/shared/focusRefToken";
 import { splitJobRefTokens } from "@/shared/jobRefToken";
 import type { JobRefTokenPiece } from "@/shared/jobRefToken";
+import { tint } from "@/shared/theme";
 
 import { ExpandableError } from "./ExpandableError";
 import { ExpandableToolChip } from "./ExpandableToolChip";
@@ -14,28 +15,32 @@ import { MarkdownText, UserText } from "./messageTextStyles";
 import { FocusRefChip, JobRefChip } from "./RefChips";
 
 // Pipeline status line — emitted by the deterministic procedures for things
-// like "Running shortlist over 15 jobs". Distinct from regular agent text:
-// muted background, monospace-ish look, centered, no chat-bubble framing. The
+// like "Running shortlist over 15 jobs". Distinct from regular agent text: a
+// quiet accent wash led by a dot, so it reads as a note about the work rather
+// than something Hank said. The
 // LLM sees these rendered to plain text on replay (loadSessionMessages converts
 // the pipeline_status block into a non-assistant provenance note).
 const StatusLine = styled.div`
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: ${({ theme }) => theme.space.xs} 0;
+  margin: 2px 0;
   padding: 6px 12px;
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border-left: 2px solid ${({ theme }) => theme.colors.accent};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  line-height: 1.45;
+  color: ${({ theme }) => theme.colors.textMuted};
+  background: ${({ theme }) => tint(theme.colors.accent, 9)};
+  border-radius: ${({ theme }) => theme.radius.md};
   width: fit-content;
   max-width: 100%;
 
   &::before {
-    content: "▸";
-    color: ${({ theme }) => theme.colors.accent};
+    content: "";
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: ${({ theme }) => theme.colors.accent};
   }
 `;
 

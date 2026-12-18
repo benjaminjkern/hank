@@ -1,6 +1,8 @@
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { pressable } from "@/client/components/ui/interaction";
+import { tint } from "@/shared/theme";
 
 // Inline chip for a `<job-ref/>` token — clicking opens the job-detail view
 // in the right panel without touching Hank's focus (per the focus-vs-view
@@ -11,20 +13,19 @@ const JobRefChipButton = styled.button`
   display: inline-flex;
   align-items: center;
   gap: ${({ theme }) => theme.space.xs};
-  padding: 2px 8px;
+  padding: 1px 9px;
   margin: 0 2px;
   border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgPanel};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  color: ${({ theme }) => theme.colors.text};
+  background: ${({ theme }) => tint(theme.colors.accent, 14)};
+  color: ${({ theme }) => theme.colors.accent};
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-weight: 600;
   cursor: pointer;
   vertical-align: baseline;
+  ${pressable}
 
   &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-    border-color: ${({ theme }) => theme.colors.accent};
+    background: ${({ theme }) => tint(theme.colors.accent, 24)};
   }
 `;
 

@@ -37,8 +37,9 @@ const Header = styled.div`
 
 const H2 = styled.h2`
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: ${({ theme }) => theme.colors.text};
 `;
 
@@ -66,7 +67,7 @@ const Body = styled.div`
 `;
 
 const Name = styled.span`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
   overflow-wrap: anywhere;

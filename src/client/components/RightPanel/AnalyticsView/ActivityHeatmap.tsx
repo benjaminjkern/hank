@@ -145,7 +145,7 @@ const WeekCol = styled.div`
 const Cell = styled.div<{ $level: number; $future?: boolean }>`
   width: ${CELL};
   height: ${CELL};
-  border-radius: 2px;
+  border-radius: 3px;
   flex-shrink: 0;
   background: ${({ theme, $level }) =>
     $level <= 0
