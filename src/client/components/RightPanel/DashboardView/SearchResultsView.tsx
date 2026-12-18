@@ -1,6 +1,8 @@
 import styled from "styled-components";
 
+import { StatusPill } from "@/client/components/ui/Pill";
 import { appliedTierBadge, statusLabel } from "@/shared/statusColors";
+import { tint } from "@/shared/theme";
 import { nowMs } from "@/shared/utils/now";
 
 import { CompanyLogoChip } from "../shared/CompanyLogoChip";
@@ -11,7 +13,6 @@ import {
   ClosedRow,
   ClosedRowLeft,
   ClosedSection,
-  StatusPill,
   Title,
 } from "./sharedStyles";
 
@@ -28,17 +29,17 @@ const ResultGroupHead = styled.div`
 `;
 
 const ResultGroupTitle = styled.h3`
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
-  color: ${({ theme }) => theme.colors.textMuted};
+  color: ${({ theme }) => theme.colors.textSubtle};
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   margin: 0;
 `;
 
 const ResultGroupCount = styled.span`
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
@@ -53,7 +54,7 @@ const AddNewButton = styled.button`
   gap: ${({ theme }) => theme.space.sm};
   padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
   margin-top: ${({ theme }) => theme.space.md};
-  border: 1px dashed ${({ theme }) => theme.colors.border};
+  border: 1px dashed ${({ theme }) => tint(theme.colors.accent, 45)};
   border-radius: ${({ theme }) => theme.radius.md};
   background: transparent;
   color: ${({ theme }) => theme.colors.accent};
@@ -61,10 +62,9 @@ const AddNewButton = styled.button`
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition: background-color ${({ theme }) => theme.motion.fast};
   &:hover {
-    background: ${({ theme }) =>
-      `color-mix(in srgb, ${theme.colors.accent} 8%, transparent)`};
+    background: ${({ theme }) => tint(theme.colors.accent, 10)};
   }
 `;
 

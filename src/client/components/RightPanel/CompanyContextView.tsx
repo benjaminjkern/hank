@@ -8,12 +8,14 @@ import {
   type FocusedCompanyView,
   type CompanyJobView,
 } from "@/client/chatStore";
+import { Card as BaseCard } from "@/client/components/ui/Card";
+import { eased } from "@/client/components/ui/interaction";
+import { Pill, StatusPill } from "@/client/components/ui/Pill";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import {
   statusTone,
-  statusColor,
   statusLabel,
   companyEventLabel,
-  jobStatusColor,
   closedActionLabel,
   appliedTierBadge,
 } from "@/shared/statusColors";
@@ -22,6 +24,7 @@ import { nowMs } from "@/shared/utils/now";
 
 import { CompanyLogoChip } from "./shared/CompanyLogoChip";
 import { ContactCard } from "./shared/ContactCard";
+import { ListRow, RowList } from "./shared/ListRow";
 import {
   RecentActivityList,
   type RecentActivityItem,
@@ -29,11 +32,7 @@ import {
 import { ShowMoreToggle } from "./shared/ShowMoreToggle";
 import { useExpandable } from "./shared/useExpandable";
 
-const Card = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  overflow: hidden;
+const Card = styled(BaseCard)`
   margin-bottom: ${({ theme }) => theme.space.md};
 `;
 
@@ -54,8 +53,9 @@ const HeaderMain = styled.div`
 `;
 
 const CompanyName = styled.h2`
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: ${({ theme }) => theme.colors.text};
   margin: 0;
 `;
@@ -90,15 +90,6 @@ const Dot = styled.span`
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
-const StatusPill = styled.span<{ $status: string }>`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $status }) => statusColor(theme, $status)};
-`;
-
 const CloseBanner = styled.div`
   padding: ${({ theme }) => `${theme.space.sm} ${theme.space.xl}`};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
@@ -108,25 +99,6 @@ const CloseBanner = styled.div`
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.space.sm};
   align-items: baseline;
-`;
-
-const CloseReasonLabel = styled.span`
-  font-family: ${({ theme }) => theme.font.mono};
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: ${({ theme }) => theme.colors.danger};
-`;
-
-// Tone-aware reason chip for the BLOCKED / DEFERRED banners — amber, not the
-// red CloseReasonLabel uses for CLOSED. Color tracks the status tone so a
-// "couldn't read the board" set-aside doesn't read as a hard rejection.
-const ReasonChip = styled.span<{ $status: string }>`
-  font-family: ${({ theme }) => theme.font.mono};
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: ${({ theme, $status }) => statusColor(theme, $status)};
 `;
 
 const CloseNoteText = styled.span`
@@ -161,8 +133,11 @@ const Stat = styled.div`
 `;
 
 const StatValue = styled.div<{ $tone?: "accent" | "muted" | "subtle" }>`
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
   color: ${({ theme, $tone }) =>
     $tone === "accent"
       ? theme.colors.accent
@@ -171,13 +146,7 @@ const StatValue = styled.div<{ $tone?: "accent" | "muted" | "subtle" }>`
         : theme.colors.text};
 `;
 
-const StatLabel = styled.div`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: ${({ theme }) => theme.colors.textSubtle};
-`;
+const StatLabel = styled(SectionLabel)``;
 
 const SectionHead = styled.div`
   padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
@@ -185,70 +154,30 @@ const SectionHead = styled.div`
   align-items: baseline;
   justify-content: space-between;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.bg};
 `;
 
 const SectionTitle = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
 `;
 
 const SectionCount = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textMuted};
-`;
-
-const Row = styled.button`
-  width: 100%;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: ${({ theme }) => theme.space.md};
-  align-items: baseline;
-  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  border-left: 3px solid transparent;
-  font-size: 13px;
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-
-  &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
-
-  &:last-child {
-    border-bottom: none;
-  }
 `;
 
 const JobTitle = styled.div`
   color: ${({ theme }) => theme.colors.text};
 `;
 
-// `$appliedAt` + `$now` only flow in for APPLIED job rows; without them
-// jobStatusColor falls back to the plain status tone.
-const JobStatusPill = styled.span<{
-  $status: string;
-  $appliedAt?: string | null;
-  $now?: number;
-}>`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $status, $appliedAt, $now }) =>
-    jobStatusColor(theme, $status, $appliedAt, $now)};
-  white-space: nowrap;
-`;
-
 // Small "Applied 3 weeks ago" / "Rejected 3 weeks ago" timing caption under a
 // role's title — pairs the date with the status so the user sees when a role
 // went out or ended without opening it.
 const RowCaption = styled.div`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
   margin-top: 2px;
 `;
@@ -267,17 +196,19 @@ const Empty = styled.div`
 const ClosedToggle = styled.button`
   margin-bottom: ${({ theme }) => theme.space.md};
   width: 100%;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  padding: 10px ${({ theme }) => theme.space.lg};
+  font-size: 12px;
+  font-weight: 600;
   color: ${({ theme }) => theme.colors.textMuted};
   background: transparent;
-  border: 1px dashed ${({ theme }) => theme.colors.border};
+  border: 1px dashed ${({ theme }) => theme.colors.borderStrong};
   border-radius: ${({ theme }) => theme.radius.md};
   cursor: pointer;
+  ${eased}
 
   &:hover {
     color: ${({ theme }) => theme.colors.text};
+    background: ${({ theme }) => theme.colors.bgHover};
   }
 `;
 
@@ -291,7 +222,7 @@ const ClosedSection = styled.div`
 
 const ClosedJobRow = styled.button.attrs({ type: "button" })`
   width: 100%;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
+  padding: 10px 14px;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: ${({ theme }) => theme.space.md};
@@ -300,10 +231,11 @@ const ClosedJobRow = styled.button.attrs({ type: "button" })`
   border-radius: ${({ theme }) => theme.radius.md};
   background: ${({ theme }) => theme.colors.bgPanel};
   color: ${({ theme }) => theme.colors.textMuted};
-  margin-bottom: ${({ theme }) => theme.space.xs};
+  margin-bottom: 6px;
   text-align: left;
   cursor: pointer;
   font-size: 13px;
+  ${eased}
 
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
@@ -317,8 +249,8 @@ const ClosedJobRow = styled.button.attrs({ type: "button" })`
 // we show the closeReason (NOT_A_MATCH / OUTRANKED / etc.); for REJECTED
 // we just show "REJECTED" since the status itself is the reason.
 const CloseReasonChip = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
+  font-weight: 500;
   color: ${({ theme }) => theme.colors.textMuted};
   white-space: nowrap;
 `;
@@ -347,8 +279,9 @@ const ContactsBody = styled.div`
 const NoteBody = styled.pre`
   margin: 0;
   padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
-  font-family: ${({ theme }) => theme.font.mono};
-  font-size: 12px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
   color: ${({ theme }) => theme.colors.text};
   white-space: pre-wrap;
   word-break: break-word;
@@ -498,9 +431,9 @@ export function CompanyContextView({
         )}
         {company.status === "CLOSED" && (
           <CloseBanner>
-            <CloseReasonLabel>
+            <Pill $tone="danger">
               {statusLabel(company.closeReason ?? "OTHER")}
-            </CloseReasonLabel>
+            </Pill>
             {company.closeNote && (
               <CloseNoteText>{company.closeNote}</CloseNoteText>
             )}
@@ -508,9 +441,9 @@ export function CompanyContextView({
         )}
         {company.status === "BLOCKED" && (
           <CloseBanner>
-            <ReasonChip $status="BLOCKED">
+            <StatusPill $status="BLOCKED">
               {statusLabel(company.blockReason ?? "OTHER")}
-            </ReasonChip>
+            </StatusPill>
             {company.blockNote && (
               <CloseNoteText>{company.blockNote}</CloseNoteText>
             )}
@@ -518,9 +451,9 @@ export function CompanyContextView({
         )}
         {company.status === "PAUSED" && (
           <CloseBanner>
-            <ReasonChip $status="PAUSED">
+            <StatusPill $status="PAUSED">
               {statusLabel(company.pauseReason ?? "OTHER")}
-            </ReasonChip>
+            </StatusPill>
             {company.pauseNote && (
               <CloseNoteText>{company.pauseNote}</CloseNoteText>
             )}
@@ -652,36 +585,38 @@ function JobGroup({
         <Empty>{emptyText}</Empty>
       ) : (
         <>
-          {jobList.visible.map((j) => {
-            // One caption per row, saying why it's sitting where it is: when it
-            // was applied (still open), why it's parked (deferred), or when it
-            // ended (terminal). Statuses are mutually exclusive, so at most one
-            // fires.
-            const caption =
-              j.status === "APPLIED" && j.appliedAt
-                ? `Applied ${relativeTime(j.appliedAt)}`
-                : j.status === "DEFERRED"
-                  ? (j.deferNote ?? statusLabel(j.deferReason ?? "OTHER"))
-                  : j.closedAt
-                    ? `${closedActionLabel(j.status, j.closeReason)} ${relativeTime(j.closedAt)}`
-                    : null;
-            return (
-              <Row key={j.jobInteractionId} onClick={() => onPick(j)}>
-                <div>
-                  <JobTitle>{j.title}</JobTitle>
-                  {caption && <RowCaption>{caption}</RowCaption>}
-                </div>
-                <JobStatusPill
-                  $status={j.status}
-                  $appliedAt={j.appliedAt}
-                  $now={now}
-                >
-                  {statusLabel(j.status)}
-                  {appliedTierBadge(j.appliedAt, now)}
-                </JobStatusPill>
-              </Row>
-            );
-          })}
+          <RowList>
+            {jobList.visible.map((j) => {
+              // One caption per row, saying why it's sitting where it is: when it
+              // was applied (still open), why it's parked (deferred), or when it
+              // ended (terminal). Statuses are mutually exclusive, so at most one
+              // fires.
+              const caption =
+                j.status === "APPLIED" && j.appliedAt
+                  ? `Applied ${relativeTime(j.appliedAt)}`
+                  : j.status === "DEFERRED"
+                    ? (j.deferNote ?? statusLabel(j.deferReason ?? "OTHER"))
+                    : j.closedAt
+                      ? `${closedActionLabel(j.status, j.closeReason)} ${relativeTime(j.closedAt)}`
+                      : null;
+              return (
+                <ListRow key={j.jobInteractionId} onClick={() => onPick(j)}>
+                  <div>
+                    <JobTitle>{j.title}</JobTitle>
+                    {caption && <RowCaption>{caption}</RowCaption>}
+                  </div>
+                  <StatusPill
+                    $status={j.status}
+                    $appliedAt={j.appliedAt}
+                    $now={now}
+                  >
+                    {statusLabel(j.status)}
+                    {appliedTierBadge(j.appliedAt, now)}
+                  </StatusPill>
+                </ListRow>
+              );
+            })}
+          </RowList>
           <ShowMoreToggle expandable={jobList} />
         </>
       )}

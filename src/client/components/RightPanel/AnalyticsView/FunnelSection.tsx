@@ -4,6 +4,11 @@ import { useMemo, useState } from "react";
 import styled, { type DefaultTheme } from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
+import { Card } from "@/client/components/ui/Card";
+import { Select } from "@/client/components/ui/Field";
+import { pressable } from "@/client/components/ui/interaction";
+import { tint } from "@/shared/theme";
 import { nowMs } from "@/shared/utils/now";
 import type { Application, FunnelBucket } from "@/shared/views/analytics";
 
@@ -17,7 +22,6 @@ import {
   type CatKey,
 } from "./funnel";
 import {
-  Card,
   ControlsRow,
   Dot,
   Empty,
@@ -169,9 +173,14 @@ export function FunnelSection({
                   <ListCount>{appCompanyLabel(filtered)}</ListCount>
                 </ListLabel>
                 {activeCats.length > 0 && (
-                  <ClearBtn type="button" onClick={() => setFilter(new Set())}>
+                  <Button
+                    $variant="text"
+                    $size="xs"
+                    type="button"
+                    onClick={() => setFilter(new Set())}
+                  >
                     Clear filter
-                  </ClearBtn>
+                  </Button>
                 )}
               </ListHeader>
 
@@ -199,18 +208,8 @@ const CutoffLabel = styled.label`
   user-select: none;
 `;
 
-const CutoffSelect = styled.select`
-  font: inherit;
+const CutoffSelect = styled(Select)`
   font-size: 12px;
-  padding: 2px 6px;
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  color: ${({ theme }) => theme.colors.text};
-  cursor: pointer;
-  &:hover {
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
 `;
 
 // ---- bar + legend ----
@@ -241,7 +240,7 @@ const Seg = styled.div<{
   flex-basis: 0;
   background: ${({ theme, $color }) => $color(theme)};
   opacity: ${({ $dim }) => ($dim ? 0.3 : 1)};
-  transition: opacity 0.12s ease;
+  transition: opacity ${({ theme }) => theme.motion.fast};
 `;
 
 const Legend = styled.div`
@@ -254,21 +253,23 @@ const LegendItem = styled.button<{ $active: boolean }>`
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: ${({ theme }) => `2px ${theme.space.sm}`};
-  border: 1px solid
-    ${({ theme, $active }) => ($active ? theme.colors.accent : "transparent")};
+  padding: 3px 10px;
   border-radius: 999px;
-  background: ${({ theme, $active }) => ($active ? theme.colors.bgHover : "transparent")};
+  background: ${({ theme, $active }) =>
+    $active ? tint(theme.colors.accent, 14) : "transparent"};
   font-size: 12px;
-  color: ${({ theme }) => theme.colors.textMuted};
+  color: ${({ theme, $active }) =>
+    $active ? theme.colors.text : theme.colors.textMuted};
   cursor: pointer;
+  ${pressable}
   &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
+    background: ${({ theme, $active }) =>
+      $active ? tint(theme.colors.accent, 20) : theme.colors.bgHover};
   }
 `;
 
 const LegendNum = styled.span`
-  font-family: ${({ theme }) => theme.font.mono};
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.text};
   font-weight: 600;
 `;
@@ -297,28 +298,15 @@ const ListLabel = styled.div`
 `;
 
 const ListCount = styled.span`
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textMuted};
   white-space: nowrap;
 `;
 
 const FilterTag = styled.span`
-  font-size: 11px;
-  font-weight: 500;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.accent};
-`;
-
-const ClearBtn = styled.button`
-  background: none;
-  border: none;
-  padding: 0;
   font-size: 12px;
+  font-weight: 500;
   color: ${({ theme }) => theme.colors.accent};
-  cursor: pointer;
-  &:hover {
-    text-decoration: underline;
-  }
 `;

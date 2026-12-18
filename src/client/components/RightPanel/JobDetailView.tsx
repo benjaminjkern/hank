@@ -4,25 +4,26 @@ import { useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button, ButtonLink } from "@/client/components/ui/Button";
+import { Card } from "@/client/components/ui/Card";
+import { eased } from "@/client/components/ui/interaction";
+import { Pill, StatusPill } from "@/client/components/ui/Pill";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import type {
   ApplicationQuestion,
   ApplicationQuestionsEnvelope,
 } from "@/shared/applicationQuestions";
 import { formatJobRefToken } from "@/shared/jobRefToken";
 import {
-  jobStatusColor,
   closedActionLabel,
   appliedTierBadge,
+  statusLabel,
 } from "@/shared/statusColors";
 import { relativeTime } from "@/shared/utils/date";
 import { nowMs } from "@/shared/utils/now";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
 
-import {
-  Section,
-  SectionHeader,
-  SectionLabel,
-} from "./shared/applicationArtifacts";
+import { Section, SectionHeader } from "./shared/applicationArtifacts";
 import { CompanyLogoChip } from "./shared/CompanyLogoChip";
 import {
   RecentActivity,
@@ -34,15 +35,6 @@ import {
   type StanceValue,
 } from "./shared/StanceMarks";
 import { useExpandable } from "./shared/useExpandable";
-// Cover-letter / short-answer editor + reuse switch + the three section chrome
-// primitives now live in the shared module (reused by DocumentsView).
-
-const Card = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  overflow: hidden;
-`;
 
 const Header = styled.div`
   padding: ${({ theme }) => `${theme.space.lg} ${theme.space.xl}`};
@@ -72,8 +64,10 @@ const HeaderMain = styled.div`
 `;
 
 const Title = styled.h2`
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   color: ${({ theme }) => theme.colors.text};
   margin: 0;
 `;
@@ -88,13 +82,14 @@ const BackLink = styled.button`
   align-items: center;
   gap: ${({ theme }) => theme.space.xs};
   background: transparent;
-  padding: 2px 4px;
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  padding: 3px 8px;
+  margin-left: -8px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: 999px;
   cursor: pointer;
   text-align: left;
+  ${eased}
 
   &:hover {
     color: ${({ theme }) => theme.colors.text};
@@ -138,11 +133,12 @@ const CompanyLineButton = styled.button.attrs({ type: "button" })`
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
   background: transparent;
-  padding: 2px 4px;
+  padding: 3px 10px 3px 4px;
   margin-left: -4px;
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: 999px;
   cursor: pointer;
   text-align: left;
+  ${eased}
 
   &:hover {
     color: ${({ theme }) => theme.colors.text};
@@ -181,31 +177,8 @@ const CloseBanner = styled.div`
   align-items: baseline;
 `;
 
-const CloseReasonLabel = styled.span`
-  font-family: ${({ theme }) => theme.font.mono};
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: ${({ theme }) => theme.colors.danger};
-`;
-
 const CloseNoteText = styled.span`
   color: ${({ theme }) => theme.colors.text};
-`;
-
-const StatusPill = styled.span<{
-  $status: string;
-  $appliedAt?: string | null;
-  $now?: number;
-}>`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $status, $appliedAt, $now }) =>
-    jobStatusColor(theme, $status, $appliedAt, $now)};
-  white-space: nowrap;
 `;
 
 // Small caption under the status pill that says "via recruiter" / "via
@@ -213,8 +186,7 @@ const StatusPill = styled.span<{
 // the implicit default — no caption needed (it'd just be visual noise on
 // every applied row).
 const ChannelCaption = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
   color: ${({ theme }) => theme.colors.textSubtle};
   margin-top: 2px;
 `;
@@ -224,6 +196,7 @@ const StatusBlock = styled.div`
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
+  flex-shrink: 0;
 `;
 
 const Actions = styled.div`
@@ -233,73 +206,22 @@ const Actions = styled.div`
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
 `;
 
-const PrimaryButton = styled.button<{ $disabled?: boolean }>`
+// The two page actions share the row evenly.
+const ActionButton = styled(Button)`
   flex: 1;
-  padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
-  background: ${({ theme, $disabled }) =>
-    $disabled ? theme.colors.bgMuted : theme.colors.accent};
-  color: ${({ theme, $disabled }) => ($disabled ? theme.colors.textSubtle : theme.colors.onAccent)};
-  border-radius: ${({ theme }) => theme.radius.md};
-  font-size: 13px;
-  font-weight: 500;
-  cursor: ${({ $disabled }) => ($disabled ? "not-allowed" : "pointer")};
-
-  &:hover {
-    background: ${({ theme, $disabled }) =>
-      $disabled ? theme.colors.bgMuted : theme.colors.accentHover};
-  }
 `;
 
-const SecondaryButton = styled.a`
+const ActionLink = styled(ButtonLink)`
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme }) => theme.colors.text};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  font-size: 13px;
-  text-decoration: none;
-  &:hover {
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
-`;
-
-const TextButton = styled.button`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.accent};
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  &:hover {
-    color: ${({ theme }) => theme.colors.accentHover};
-  }
 `;
 
 const QuestionRow = styled.div`
   display: flex;
   align-items: baseline;
   gap: ${({ theme }) => theme.space.sm};
-  font-size: 12px;
-  padding: 4px 0;
+  font-size: 13px;
+  padding: 5px 0;
   color: ${({ theme }) => theme.colors.text};
-`;
-
-const QuestionMetaChip = styled.span<{ $tone?: "required" | "type" | "user" }>`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $tone }) =>
-    $tone === "required"
-      ? theme.colors.danger
-      : $tone === "user"
-        ? theme.colors.accent
-        : theme.colors.textSubtle};
 `;
 
 const Placeholder = styled.div`
@@ -419,7 +341,7 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
               $appliedAt={job.jobInteraction.appliedAt}
               $now={nowMs()}
             >
-              {job.jobInteraction.status}
+              {statusLabel(job.jobInteraction.status)}
               {appliedTierBadge(job.jobInteraction.appliedAt, nowMs())}
             </StatusPill>
             {job.jobInteraction.status === "APPLIED" &&
@@ -475,9 +397,9 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
       </Header>
       {job.jobInteraction.status === "CLOSED" && (
         <CloseBanner>
-          <CloseReasonLabel>
-            {job.jobInteraction.closeReason ?? "OTHER"}
-          </CloseReasonLabel>
+          <Pill $tone="danger">
+            {statusLabel(job.jobInteraction.closeReason ?? "OTHER")}
+          </Pill>
           {job.jobInteraction.closeNote && (
             <CloseNoteText>{job.jobInteraction.closeNote}</CloseNoteText>
           )}
@@ -486,20 +408,23 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
 
       <Actions>
         {job.sourceUrl ? (
-          <SecondaryButton
+          <ActionLink
+            $size="lg"
             href={job.sourceUrl}
             target="_blank"
             rel="noreferrer"
           >
             Open posting →
-          </SecondaryButton>
+          </ActionLink>
         ) : null}
-        <PrimaryButton
+        <ActionButton
+          $variant={submitted ? "secondary" : "primary"}
+          $size="lg"
           onClick={markSubmitted}
-          $disabled={streaming || submitted || readOnly}
+          disabled={streaming || submitted || readOnly}
         >
           {submitted ? "Submitted ✓" : "I submitted"}
-        </PrimaryButton>
+        </ActionButton>
       </Actions>
 
       {job.description && job.description.trim().length > 0 && (
@@ -536,9 +461,13 @@ function DescriptionSection({ text }: { text: string }) {
     <Section>
       <SectionHeader>
         <SectionLabel>Description</SectionLabel>
-        <TextButton onClick={() => setExpanded((v) => !v)}>
+        <Button
+          $variant="text"
+          $size="xs"
+          onClick={() => setExpanded((v) => !v)}
+        >
           {expanded ? "Show less" : "Show more"}
-        </TextButton>
+        </Button>
       </SectionHeader>
       <ClampedDescription $expanded={expanded}>{text}</ClampedDescription>
     </Section>
@@ -575,9 +504,13 @@ function ApplicationBody({ job }: { job: NonNullable<FocusedJobView> }) {
     <Section>
       <SectionHeader>
         <SectionLabel>Application</SectionLabel>
-        <TextButton onClick={() => void viewApplication(job.id)}>
+        <Button
+          $variant="text"
+          $size="xs"
+          onClick={() => void viewApplication(job.id)}
+        >
           Open application →
-        </TextButton>
+        </Button>
       </SectionHeader>
       <ApplicationSummary>{summary}</ApplicationSummary>
     </Section>
@@ -621,9 +554,9 @@ function ApplicationQuestionsPanel({
         <SectionHeader>
           <SectionLabel>Application form · {total}</SectionLabel>
           {canCollapse && (
-            <TextButton onClick={toggle}>
+            <Button $variant="text" $size="xs" onClick={toggle}>
               {expanded ? "Show less" : "Show more"}
-            </TextButton>
+            </Button>
           )}
         </SectionHeader>
         <div>
@@ -657,13 +590,9 @@ function ApplicationQuestionRow({ q }: { q: ApplicationQuestion }) {
   return (
     <QuestionRow>
       <span>“{q.question}”</span>
-      {q.required && (
-        <QuestionMetaChip $tone="required">required</QuestionMetaChip>
-      )}
-      {q.type && <QuestionMetaChip $tone="type">{q.type}</QuestionMetaChip>}
-      {q.source === "user" && (
-        <QuestionMetaChip $tone="user">added manually</QuestionMetaChip>
-      )}
+      {q.required && <Pill $tone="danger">required</Pill>}
+      {q.type && <Pill>{q.type}</Pill>}
+      {q.source === "user" && <Pill $tone="accent">added manually</Pill>}
     </QuestionRow>
   );
 }

@@ -2,6 +2,7 @@
 
 import styled from "styled-components";
 
+import { eased } from "@/client/components/ui/interaction";
 import {
   documentsSubPageLabel,
   type DocumentsSubPage,
@@ -116,8 +117,9 @@ function IndexRow({
 }
 
 const PageTitle = styled.h2`
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: ${({ theme }) => theme.colors.text};
   margin: 0;
 `;
@@ -137,11 +139,14 @@ const IndexCard = styled.button`
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radius.lg};
+  box-shadow: ${({ theme }) => theme.shadow.sm};
   cursor: pointer;
   text-align: left;
+  ${eased}
   &:hover {
     border-color: ${({ theme }) => theme.colors.borderStrong};
     background: ${({ theme }) => theme.colors.bgMuted};
+    box-shadow: ${({ theme }) => theme.shadow.md};
   }
 `;
 
@@ -154,20 +159,20 @@ const IndexMain = styled.div`
 `;
 
 const IndexTitle = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
 `;
 
 const IndexDesc = styled.div`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textSubtle};
   line-height: 1.4;
 `;
 
 const IndexMeta = styled.span<{ $filled: boolean }>`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme, $filled }) =>
     $filled ? theme.colors.textMuted : theme.colors.textSubtle};
   white-space: nowrap;

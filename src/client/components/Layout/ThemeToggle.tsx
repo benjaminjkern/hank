@@ -1,10 +1,7 @@
 "use client";
 
-import styled from "styled-components";
-
+import { IconButton } from "@/client/components/ui/Button";
 import { useThemeMode, type ThemeMode } from "@/client/themeMode";
-
-import { iconAction } from "./iconAction";
 
 const NEXT: Record<ThemeMode, ThemeMode> = {
   system: "light",
@@ -17,10 +14,6 @@ const LABEL: Record<ThemeMode, string> = {
   light: "Theme: light",
   dark: "Theme: dark",
 };
-
-const Button = styled.button`
-  ${iconAction}
-`;
 
 function SunIcon() {
   return (
@@ -84,13 +77,13 @@ export function ThemeToggle() {
   const Icon =
     mode === "system" ? AutoIcon : mode === "light" ? SunIcon : MoonIcon;
   return (
-    <Button
+    <IconButton
       onClick={() => setMode(NEXT[mode])}
       title={LABEL[mode]}
       aria-label={LABEL[mode]}
       type="button"
     >
       <Icon />
-    </Button>
+    </IconButton>
   );
 }

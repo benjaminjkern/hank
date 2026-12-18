@@ -1,5 +1,7 @@
 import styled from "styled-components";
 
+import { tint } from "@/shared/theme";
+
 import type { ExpandableToggle } from "./useExpandable";
 
 // The "Show N more" / "Collapse" row under a list capped by useExpandable.
@@ -15,13 +17,14 @@ const ToggleRow = styled.button<{ $topBorder: boolean }>`
     $topBorder ? `border-top: 1px solid ${theme.colors.border};` : ""}
   background: transparent;
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-weight: 600;
   color: ${({ theme }) => theme.colors.accent};
   text-align: center;
   cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.fast};
 
   &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
+    background: ${({ theme }) => tint(theme.colors.accent, 10)};
   }
 `;
 

@@ -1,21 +1,18 @@
 import styled from "styled-components";
 
-import { jobStatusColor } from "@/shared/statusColors";
+import { Card } from "@/client/components/ui/Card";
+import { eased } from "@/client/components/ui/interaction";
 
 // Styled pieces used by more than one dashboard file. A piece only one file
 // renders lives in that file.
 
-export const Group = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  background: ${({ theme }) => theme.colors.bgPanel};
+export const Group = styled(Card)`
   margin-bottom: ${({ theme }) => theme.space.md};
-  overflow: hidden;
 `;
 
 export const GroupCount = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textMuted};
   white-space: nowrap;
   flex-shrink: 0;
@@ -33,26 +30,8 @@ export const RowMain = styled.div`
   min-width: 0;
 `;
 
-// `$appliedAt` + `$now` are only passed for job-status pills; without them
-// jobStatusColor falls back to the plain tone, so company/opportunity pills can
-// route through it unchanged.
-export const StatusPill = styled.span<{
-  $status: string;
-  $appliedAt?: string | null;
-  $now?: number;
-}>`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $status, $appliedAt, $now }) =>
-    jobStatusColor(theme, $status, $appliedAt, $now)};
-  white-space: nowrap;
-`;
-
 export const EmptyRow = styled.div`
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
+  padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
   font-size: 12px;
   font-style: italic;
   color: ${({ theme }) => theme.colors.textSubtle};
@@ -69,7 +48,7 @@ export const ClosedSection = styled.div``;
 
 export const ClosedRow = styled.button.attrs({ type: "button" })`
   width: 100%;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
+  padding: 10px 14px;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: ${({ theme }) => theme.space.md};
@@ -77,13 +56,15 @@ export const ClosedRow = styled.button.attrs({ type: "button" })`
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radius.md};
   background: ${({ theme }) => theme.colors.bgPanel};
-  margin-bottom: ${({ theme }) => theme.space.xs};
+  margin-bottom: 6px;
   text-align: left;
   cursor: pointer;
   font-size: 13px;
+  ${eased}
 
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
+    border-color: ${({ theme }) => theme.colors.borderStrong};
   }
 `;
 
@@ -98,8 +79,8 @@ export const ClosedRowLeft = styled.div`
 `;
 
 export const CloseReasonLabel = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
+  font-weight: 500;
   color: ${({ theme }) => theme.colors.textMuted};
   white-space: nowrap;
 `;

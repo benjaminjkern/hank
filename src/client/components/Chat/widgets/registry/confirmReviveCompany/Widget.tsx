@@ -3,13 +3,9 @@
 import { useState } from "react";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
 
-import {
-  ButtonRow,
-  Meta,
-  PrimaryButton,
-  SecondaryButton,
-} from "../../sharedStyles";
+import { ButtonRow, Meta } from "../../sharedStyles";
 import {
   buildWidgetSubmissionMessage,
   type ConfirmReviveCompanyPayload,
@@ -49,12 +45,16 @@ export function ConfirmReviveCompanyWidget({ payload }: Props) {
       title={`Revive ${payload.companyName ?? "this company"}?`}
       footer={
         <ButtonRow>
-          <SecondaryButton onClick={() => answer("no")} disabled={submitting}>
+          <Button onClick={() => answer("no")} disabled={submitting}>
             Not now
-          </SecondaryButton>
-          <PrimaryButton onClick={() => answer("yes")} disabled={submitting}>
+          </Button>
+          <Button
+            $variant="primary"
+            onClick={() => answer("yes")}
+            disabled={submitting}
+          >
             Revive
-          </PrimaryButton>
+          </Button>
         </ButtonRow>
       }
     >

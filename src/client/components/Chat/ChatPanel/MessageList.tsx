@@ -58,8 +58,8 @@ const ScrollToBottomButton = styled.button`
   bottom: ${({ theme }) => theme.space.md};
   left: 50%;
   transform: translateX(-50%);
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.border};
@@ -67,21 +67,26 @@ const ScrollToBottomButton = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  box-shadow: ${({ theme }) => theme.shadow.md};
+  transition:
+    color ${({ theme }) => theme.motion.fast},
+    border-color ${({ theme }) => theme.motion.fast},
+    translate ${({ theme }) => theme.motion.spring};
 
+  /* The nudge is a translate because the transform is what centers it. */
   &:hover {
     color: ${({ theme }) => theme.colors.text};
     border-color: ${({ theme }) => theme.colors.borderStrong};
+    translate: 0 2px;
   }
 `;
 
 const OlderLoader = styled.div`
   text-align: center;
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textSubtle};
   padding: ${({ theme }) => theme.space.sm} 0;
 `;

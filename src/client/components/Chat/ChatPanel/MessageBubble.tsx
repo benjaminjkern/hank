@@ -2,23 +2,33 @@ import { memo, useMemo } from "react";
 import styled from "styled-components";
 
 import type { MessageView } from "@/client/chatStore";
+import { tint } from "@/shared/theme";
 
 import {
   WidgetResponseCard,
   tryParseWidgetResponse,
 } from "../widgets/WidgetResponseCard";
 
-import { UserText } from "./messageTextStyles";
 import { SegmentView } from "./SegmentView";
 
 const Bubble = styled.div<{ $role: "user" | "assistant" }>`
   align-self: ${({ $role }) => ($role === "user" ? "flex-end" : "flex-start")};
   max-width: 720px;
   padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
+  /* The user's side is a wash of the accent, so the two voices differ by color
+     and not only by which edge they hug. */
   background: ${({ $role, theme }) =>
-    $role === "user" ? theme.colors.bgHover : theme.colors.bgPanel};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
+    $role === "user" ? tint(theme.colors.accent, 16) : theme.colors.bgPanel};
+  border: 1px solid
+    ${({ $role, theme }) =>
+      $role === "user" ? tint(theme.colors.accent, 28) : theme.colors.border};
+  border-radius: ${({ theme }) => theme.radius.lg};
+  /* One tight corner on the speaker's side — the bubble's tail. */
+  ${({ $role, theme }) =>
+    $role === "user"
+      ? `border-bottom-right-radius: ${theme.radius.sm};`
+      : `border-bottom-left-radius: ${theme.radius.sm};
+         box-shadow: ${theme.shadow.sm};`}
   word-wrap: break-word;
   font-size: 14px;
   line-height: 1.55;
@@ -38,12 +48,11 @@ const BubbleAttachment = styled.span`
   display: inline-flex;
   align-items: center;
   gap: ${({ theme }) => theme.space.xs};
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
+  background: ${({ theme }) => tint(theme.colors.text, 8)};
   color: ${({ theme }) => theme.colors.textMuted};
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 12px;
 `;
 
 // Small inline pill rendered under a cut-off assistant message (Stop press,
@@ -54,13 +63,53 @@ const StoppedPill = styled.div`
   align-items: center;
   gap: 6px;
   margin-top: ${({ theme }) => theme.space.xs};
-  padding: 2px 8px;
+  padding: 3px 10px;
   font-size: 11px;
   color: ${({ theme }) => theme.colors.textSubtle};
   background: ${({ theme }) => theme.colors.bgMuted};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: 999px;
   width: fit-content;
+`;
+
+// Three dots bouncing in sequence: the reply has started but nothing has
+// streamed yet.
+const TypingDots = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+
+  span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: ${({ theme }) => theme.colors.textSubtle};
+    animation: typingDot 1.1s ease-in-out infinite;
+  }
+  span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  @keyframes typingDot {
+    0%,
+    60%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.45;
+    }
+    30% {
+      transform: translateY(-5px);
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    span {
+      animation: none;
+    }
+  }
 `;
 
 // Memoized so that re-renders of ChatPanel triggered by typing in the
@@ -149,7 +198,13 @@ export const MessageBubble = memo(function MessageBubble({
       )}
       {message.segments.length === 0 &&
         message.role === "assistant" &&
-        streamingPlaceholder && <UserText>…</UserText>}
+        streamingPlaceholder && (
+          <TypingDots role="status" aria-label="Hank is replying">
+            <span />
+            <span />
+            <span />
+          </TypingDots>
+        )}
       {message.segments.map((seg, i) => (
         <SegmentView key={i} segment={seg} role={message.role} />
       ))}

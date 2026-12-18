@@ -17,8 +17,9 @@ const Card = styled.div`
   max-width: 380px;
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  padding: ${({ theme }) => theme.space.xl};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  box-shadow: ${({ theme }) => theme.shadow.lg};
+  padding: ${({ theme }) => theme.space.xxl};
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.space.md};
@@ -26,8 +27,9 @@ const Card = styled.div`
 
 const Title = styled.h1`
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 `;
 
 const Text = styled.p`

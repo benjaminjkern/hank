@@ -4,9 +4,13 @@ import { useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
+import { Card } from "@/client/components/ui/Card";
+import { eased, pressable } from "@/client/components/ui/interaction";
+import { Pill, StatusPill } from "@/client/components/ui/Pill";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import {
   statusLabel,
-  jobStatusColor,
   closedActionLabel,
   appliedTierBadge,
 } from "@/shared/statusColors";
@@ -17,18 +21,12 @@ import type {
   OpportunityJobView,
 } from "@/shared/views/getFocusedOpportunity";
 
+import { Section } from "./shared/applicationArtifacts";
 import { ContactCard } from "./shared/ContactCard";
 import {
   RecentActivity,
   type RecentActivityItem,
 } from "./shared/RecentActivity";
-
-const Card = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  overflow: hidden;
-`;
 
 const Header = styled.div`
   padding: ${({ theme }) => `${theme.space.lg} ${theme.space.xl}`};
@@ -46,8 +44,9 @@ const TopRow = styled.div`
 `;
 
 const Title = styled.h2`
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: ${({ theme }) => theme.colors.text};
   margin: 0;
 `;
@@ -57,38 +56,7 @@ const SubLine = styled.div`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-// `$appliedAt` + `$now` only flow in for the role pill on an APPLIED job;
-// without them jobStatusColor falls back to the plain tone, so the lead-status
-// pill routes through it unchanged.
-const StatusPill = styled.span<{
-  $status: string;
-  $appliedAt?: string | null;
-  $now?: number;
-}>`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $status, $appliedAt, $now }) =>
-    jobStatusColor(theme, $status, $appliedAt, $now)};
-  white-space: nowrap;
-`;
-
-const Section = styled.section`
-  padding: ${({ theme }) => `${theme.space.lg} ${theme.space.xl}`};
-  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  &:last-child {
-    border-bottom: none;
-  }
-`;
-
-const SectionLabel = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+const BlockLabel = styled(SectionLabel)`
   margin-bottom: ${({ theme }) => theme.space.sm};
 `;
 
@@ -97,11 +65,12 @@ const CompanyLink = styled.button`
   align-items: center;
   gap: ${({ theme }) => theme.space.xs};
   background: ${({ theme }) => theme.colors.bgMuted};
-  border-radius: ${({ theme }) => theme.radius.md};
-  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.sm}`};
+  border-radius: 999px;
+  padding: 5px 12px;
   color: ${({ theme }) => theme.colors.text};
   font-size: 13px;
   cursor: pointer;
+  ${pressable}
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
   }
@@ -132,14 +101,13 @@ const RoleCard = styled.button`
   grid-template-columns: 1fr auto;
   column-gap: ${({ theme }) => theme.space.md};
   align-items: center;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
+  padding: 8px 10px;
+  margin: 0 -10px;
+  width: calc(100% + 20px);
   border-radius: ${({ theme }) => theme.radius.md};
-  border-bottom: 1px dashed ${({ theme }) => theme.colors.border};
   background: transparent;
   cursor: pointer;
-  &:last-child {
-    border-bottom: none;
-  }
+  ${eased}
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
   }
@@ -147,19 +115,8 @@ const RoleCard = styled.button`
 
 // Toggle button for the skipped-jobs section, mirroring the dashboard /
 // CompanyContextView style.
-const ClosedToggle = styled.button`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  background: transparent;
-  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.sm}`};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  cursor: pointer;
-  margin-top: ${({ theme }) => theme.space.sm};
-  &:hover {
-    color: ${({ theme }) => theme.colors.text};
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
+const ClosedToggle = styled(Button).attrs({ $variant: "ghost", $size: "xs" })`
+  margin: ${({ theme }) => theme.space.sm} 0 0 -9px;
 `;
 
 const ClosedSection = styled.div`
@@ -170,15 +127,7 @@ const ClosedSection = styled.div`
   opacity: 0.7;
 `;
 
-const CloseReasonChip = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textMuted};
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  white-space: nowrap;
-`;
+const CloseReasonChip = styled(Pill)``;
 
 const CloseNoteLine = styled.div`
   font-size: 11px;
@@ -274,14 +223,14 @@ export function OpportunityDetailView({
 
       {opportunity.primaryContact && (
         <Section>
-          <SectionLabel>Primary contact</SectionLabel>
+          <BlockLabel>Primary contact</BlockLabel>
           <ContactCard contact={opportunity.primaryContact} />
         </Section>
       )}
 
       {additionalContacts.length > 0 && (
         <Section>
-          <SectionLabel>Other contacts</SectionLabel>
+          <BlockLabel>Other contacts</BlockLabel>
           {additionalContacts.map((c) => (
             <ContactCard key={c.id} contact={c} />
           ))}
@@ -289,7 +238,7 @@ export function OpportunityDetailView({
       )}
 
       <Section>
-        <SectionLabel>Roles ({pipelineJobs.length})</SectionLabel>
+        <BlockLabel>Roles ({pipelineJobs.length})</BlockLabel>
         {pipelineJobs.length === 0 ? (
           <Hint>No roles pitched yet.</Hint>
         ) : (
@@ -309,7 +258,7 @@ export function OpportunityDetailView({
 
       {opportunity.notes && (
         <Section>
-          <SectionLabel>Notes</SectionLabel>
+          <BlockLabel>Notes</BlockLabel>
           <Notes>{opportunity.notes}</Notes>
         </Section>
       )}

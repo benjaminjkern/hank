@@ -109,6 +109,17 @@ textarea {
   overscroll-behavior: contain;
 }
 
+/* Keyboard focus: one accent ring for every control. `:where` keeps this at
+   zero specificity, so a control that draws its own ring (a text field) wins
+   just by declaring one. Colors mirror theme.accent — keep in sync. */
+:where(:focus-visible) {
+  outline: 2px solid #a16dff;
+  outline-offset: 2px;
+}
+html[data-theme="light"] :where(:focus-visible) {
+  outline-color: #8b53f5;
+}
+
 /* iOS Safari auto-zooms when a focused input/textarea has font-size < 16px.
    Force 16px on narrow viewports to suppress the zoom without disabling
    user pinch-zoom globally (which `maximum-scale=1` would do).

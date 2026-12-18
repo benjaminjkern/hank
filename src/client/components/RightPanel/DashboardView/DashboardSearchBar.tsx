@@ -1,34 +1,22 @@
 import styled from "styled-components";
 
+import { IconButton } from "@/client/components/ui/Button";
+import { TextInput } from "@/client/components/ui/Field";
+
 const SearchBar = styled.div`
   position: relative;
   margin-bottom: ${({ theme }) => theme.space.lg};
 `;
 
-const SearchInput = styled.input`
+const SearchInput = styled(TextInput)`
   width: 100%;
-  box-sizing: border-box;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.xl}`};
+  padding: 10px 40px;
   font-size: 14px;
-  font-family: inherit;
-  color: ${({ theme }) => theme.colors.text};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  outline: none;
-  transition: border-color 0.12s ease;
-
-  &::placeholder {
-    color: ${({ theme }) => theme.colors.textSubtle};
-  }
-  &:focus {
-    border-color: ${({ theme }) => theme.colors.accent};
-  }
 `;
 
 const SearchIcon = styled.svg`
   position: absolute;
-  left: ${({ theme }) => theme.space.sm};
+  left: 15px;
   top: 50%;
   transform: translateY(-50%);
   width: 14px;
@@ -37,27 +25,13 @@ const SearchIcon = styled.svg`
   pointer-events: none;
 `;
 
-const ClearButton = styled.button`
+/* The centering is a translate, leaving transform to IconButton's press. */
+const ClearButton = styled(IconButton).attrs({ $size: 26 })`
   position: absolute;
-  right: ${({ theme }) => theme.space.xs};
+  right: 8px;
   top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: none;
-  background: transparent;
-  border-radius: ${({ theme }) => theme.radius.sm};
-  color: ${({ theme }) => theme.colors.textMuted};
-  cursor: pointer;
-  font-size: 16px;
-  line-height: 1;
-  &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-    color: ${({ theme }) => theme.colors.text};
-  }
+  translate: 0 -50%;
+  font-size: 17px;
 `;
 
 // Escape and the × button both clear the query.

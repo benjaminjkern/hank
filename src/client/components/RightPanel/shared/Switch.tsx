@@ -1,5 +1,7 @@
 import styled from "styled-components";
 
+import { tint } from "@/shared/theme";
+
 // The panel's on/off control: a pill holding a sliding track plus its label.
 // The label names what the switch controls and stays the same in both states;
 // the track position and accent-vs-muted color are what show whether it's on.
@@ -7,18 +9,24 @@ import styled from "styled-components";
 const SwitchButton = styled.button<{ $on: boolean }>`
   display: inline-flex;
   align-items: center;
-  gap: ${({ theme }) => theme.space.xs};
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 2px 8px 2px 6px;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px 3px 4px;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  background: ${({ theme, $on }) => ($on ? theme.colors.bgMuted : "transparent")};
-  color: ${({ theme, $on }) => ($on ? theme.colors.accent : theme.colors.textSubtle)};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  &:hover {
-    border-color: ${({ theme }) => theme.colors.borderStrong};
+  background: ${({ theme, $on }) =>
+    $on ? tint(theme.colors.accent, 12) : "transparent"};
+  color: ${({ theme, $on }) =>
+    $on ? theme.colors.accent : theme.colors.textMuted};
+  transition:
+    background-color ${({ theme }) => theme.motion.fast},
+    color ${({ theme }) => theme.motion.fast};
+
+  &:hover:not(:disabled) {
+    background: ${({ theme, $on }) =>
+      $on ? tint(theme.colors.accent, 18) : theme.colors.bgHover};
   }
   &:disabled {
     cursor: not-allowed;
@@ -29,23 +37,26 @@ const SwitchButton = styled.button<{ $on: boolean }>`
 const SwitchTrack = styled.span<{ $on: boolean }>`
   position: relative;
   display: inline-block;
-  width: 18px;
-  height: 10px;
+  width: 26px;
+  height: 16px;
   flex-shrink: 0;
   border-radius: 999px;
-  background: ${({ theme, $on }) => ($on ? theme.colors.accent : theme.colors.textSubtle)};
-  transition: background 0.15s ease;
+  background: ${({ theme, $on }) =>
+    $on ? theme.colors.accent : theme.colors.borderStrong};
+  transition: background-color ${({ theme }) => theme.motion.base};
 `;
 
 const SwitchKnob = styled.span<{ $on: boolean }>`
   position: absolute;
-  top: 1px;
-  left: ${({ $on }) => ($on ? "9px" : "1px")};
-  width: 8px;
-  height: 8px;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: ${({ theme }) => theme.colors.bgPanel};
-  transition: left 0.15s ease;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transform: translateX(${({ $on }) => ($on ? "10px" : "0")});
+  transition: transform ${({ theme }) => theme.motion.spring};
 `;
 
 export function Switch({

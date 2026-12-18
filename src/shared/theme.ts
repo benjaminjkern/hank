@@ -55,10 +55,33 @@ export interface Theme {
     xl: string;
     xxl: string;
   };
+  // Corners run round on purpose: `sm` for small inline things (code, a 20px
+  // logo chip), `md` for rows and multi-line fields, `lg` for cards, `xl` for
+  // the few surfaces that float alone (modals, the sign-in card). Buttons,
+  // pills, and single-line inputs are fully round and write `999px` directly.
+  // Nest them so an inner corner is its container's minus the padding between.
   radius: {
     sm: string;
     md: string;
     lg: string;
+    xl: string;
+  };
+  // Elevation, per theme — a dark surface needs a much heavier shadow to read
+  // at all. `sm` rests a card on the page, `md` floats something over content
+  // (the chat widget, a tooltip), `lg` is for what sits above everything
+  // (menus, modals).
+  shadow: {
+    sm: string;
+    md: string;
+    lg: string;
+  };
+  // Complete `<duration> <easing>` pairs, so a transition is
+  // `transform ${theme.motion.spring}`. `spring` overshoots; keep it for
+  // transforms, where a little bounce reads as tactile, and off colors.
+  motion: {
+    fast: string;
+    base: string;
+    spring: string;
   };
   font: {
     body: string;
@@ -85,10 +108,25 @@ const space: Theme["space"] = {
 };
 
 const radius: Theme["radius"] = {
-  sm: "4px",
-  md: "8px",
-  lg: "12px",
+  sm: "6px",
+  md: "12px",
+  lg: "18px",
+  xl: "24px",
 };
+
+const motion: Theme["motion"] = {
+  fast: "120ms ease",
+  base: "200ms cubic-bezier(0.2, 0, 0, 1)",
+  spring: "280ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+};
+
+// A translucent wash of `color`: the fill behind a status pill, a hover on
+// something accent-colored, the user's side of the chat. Deriving it keeps a
+// tinted surface in step with the color it tints, in both themes, without a
+// second palette entry per tone.
+export function tint(color: string, percent: number): string {
+  return `color-mix(in srgb, ${color} ${percent}%, transparent)`;
+}
 
 const font: Theme["font"] = {
   body: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
@@ -134,6 +172,12 @@ export const darkTheme: Theme = {
   },
   space,
   radius,
+  shadow: {
+    sm: "0 1px 2px rgba(0, 0, 0, 0.3)",
+    md: "0 8px 24px rgba(0, 0, 0, 0.4)",
+    lg: "0 20px 56px rgba(0, 0, 0, 0.55)",
+  },
+  motion,
   font,
   size,
   breakpoints,
@@ -169,6 +213,12 @@ export const lightTheme: Theme = {
   },
   space,
   radius,
+  shadow: {
+    sm: "0 1px 2px rgba(26, 22, 46, 0.05), 0 1px 4px rgba(26, 22, 46, 0.04)",
+    md: "0 8px 24px rgba(26, 22, 46, 0.1)",
+    lg: "0 20px 56px rgba(26, 22, 46, 0.18)",
+  },
+  motion,
   font,
   size,
   breakpoints,

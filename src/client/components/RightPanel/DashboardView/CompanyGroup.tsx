@@ -1,11 +1,14 @@
 import styled from "styled-components";
 
 import type { DashboardCompany } from "@/client/chatStore";
+import { eased } from "@/client/components/ui/interaction";
+import { StatusPill } from "@/client/components/ui/Pill";
 import { appliedTierBadge, statusLabel } from "@/shared/statusColors";
 import { relativeTime } from "@/shared/utils/date";
 import { nowMs } from "@/shared/utils/now";
 
 import { CompanyLogoChip } from "../shared/CompanyLogoChip";
+import { ListRow, RowList } from "../shared/ListRow";
 import { ShowMoreToggle } from "../shared/ShowMoreToggle";
 import { useExpandable } from "../shared/useExpandable";
 
@@ -15,7 +18,6 @@ import {
   Group,
   GroupCount,
   RowMain,
-  StatusPill,
   Title,
 } from "./sharedStyles";
 
@@ -27,9 +29,10 @@ const GroupHeader = styled.button`
   justify-content: space-between;
   gap: ${({ theme }) => theme.space.sm};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.bg};
+  background: transparent;
   text-align: left;
   cursor: pointer;
+  ${eased}
 
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
@@ -44,35 +47,12 @@ const GroupHeaderLeft = styled.div`
 `;
 
 const GroupName = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-`;
-
-const Row = styled.button`
-  width: 100%;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: ${({ theme }) => theme.space.md};
-  align-items: baseline;
-  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  border-left: 3px solid transparent;
-  font-size: 13px;
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-
-  &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
-
-  &:last-child {
-    border-bottom: none;
-  }
 `;
 
 // Bullet-separated parsed metadata under the job title — location · comp ·
@@ -157,39 +137,44 @@ export function CompanyGroup({
         <EmptyRow>{emptyHintFor(c)}</EmptyRow>
       ) : (
         <>
-          {jobList.visible.map((i) => {
-            // For an applied job, lead the meta with when it went out so the
-            // user sees the wait at a glance (the pill color escalates with it).
-            const appliedCaption =
-              i.status === "APPLIED" && i.appliedAt
-                ? `Applied ${relativeTime(i.appliedAt)}`
-                : null;
-            const meta = [
-              appliedCaption,
-              i.location,
-              i.compensation,
-              i.employmentType,
-              i.department,
-            ]
-              .filter(Boolean)
-              .join(" · ");
-            return (
-              <Row key={i.jobInteractionId} onClick={() => onPickJob(i.jobId)}>
-                <RowMain>
-                  <Title>{i.title}</Title>
-                  {meta && <JobMeta>{meta}</JobMeta>}
-                </RowMain>
-                <StatusPill
-                  $status={i.status}
-                  $appliedAt={i.appliedAt}
-                  $now={now}
+          <RowList>
+            {jobList.visible.map((i) => {
+              // For an applied job, lead the meta with when it went out so the
+              // user sees the wait at a glance (the pill color escalates with it).
+              const appliedCaption =
+                i.status === "APPLIED" && i.appliedAt
+                  ? `Applied ${relativeTime(i.appliedAt)}`
+                  : null;
+              const meta = [
+                appliedCaption,
+                i.location,
+                i.compensation,
+                i.employmentType,
+                i.department,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <ListRow
+                  key={i.jobInteractionId}
+                  onClick={() => onPickJob(i.jobId)}
                 >
-                  {statusLabel(i.status)}
-                  {appliedTierBadge(i.appliedAt, now)}
-                </StatusPill>
-              </Row>
-            );
-          })}
+                  <RowMain>
+                    <Title>{i.title}</Title>
+                    {meta && <JobMeta>{meta}</JobMeta>}
+                  </RowMain>
+                  <StatusPill
+                    $status={i.status}
+                    $appliedAt={i.appliedAt}
+                    $now={now}
+                  >
+                    {statusLabel(i.status)}
+                    {appliedTierBadge(i.appliedAt, now)}
+                  </StatusPill>
+                </ListRow>
+              );
+            })}
+          </RowList>
           <ShowMoreToggle expandable={jobList} />
         </>
       )}

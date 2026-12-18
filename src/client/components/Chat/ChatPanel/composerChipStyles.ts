@@ -13,7 +13,7 @@ export const PendingChip = styled.div<{
   display: inline-flex;
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
-  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.md}`};
+  padding: 5px 12px;
   background: ${({ theme }) => theme.colors.bgMuted};
   border: 1px solid
     ${({ theme, $status }) =>
@@ -32,8 +32,7 @@ export const PendingName = styled.span`
 `;
 
 export const PendingStatus = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 

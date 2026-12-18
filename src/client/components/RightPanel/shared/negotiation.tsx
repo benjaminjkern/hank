@@ -20,6 +20,7 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { buildWidgetSubmissionMessage } from "@/client/components/Chat/widgets/types";
+import { Button } from "@/client/components/ui/Button";
 // Type only — the loader beside it opens a database connection, so a VALUE
 // from that module would follow Prisma into the browser bundle.
 import { BOARD_GROUP_OF_TIER } from "@/shared/shortlistBoardTiers";
@@ -35,33 +36,15 @@ export const PanelRowCard = styled.div<{ $pending?: boolean }>`
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
+  padding: 10px 14px;
   border: 1px solid
     ${({ theme, $pending }) =>
       $pending ? theme.colors.accent : theme.colors.border};
   border-radius: ${({ theme }) => theme.radius.md};
   background: ${({ theme }) => theme.colors.bgPanel};
+  box-shadow: ${({ theme }) => theme.shadow.sm};
+  transition: border-color ${({ theme }) => theme.motion.fast};
   min-width: 0;
-`;
-
-// The one control that ends a negotiation. Text rather than an icon: it's the
-// button that settles the surface, so it says so.
-export const NegotiationButton = styled.button`
-  font-size: 12px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  border: 1px solid ${({ theme }) => theme.colors.accent};
-  color: ${({ theme }) => theme.colors.accent};
-  background: transparent;
-  cursor: pointer;
-
-  &:hover:not(:disabled) {
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
-  &:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
 `;
 
 // The panel's settle footer — a real layout row of the right panel (RightPanel's
@@ -81,7 +64,7 @@ const Footer = styled.div`
   flex-direction: column;
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
-  padding: ${({ theme }) => theme.space.md} ${({ theme }) => theme.space.xl};
+  padding: ${({ theme }) => theme.space.lg} ${({ theme }) => theme.space.xl};
   border-top: 1px solid ${({ theme }) => theme.colors.border};
   background: ${({ theme }) => theme.colors.bg};
 `;
@@ -98,26 +81,8 @@ const FooterNote = styled.div`
 // Filled rather than outlined, and wider than the panel's inline controls: it's
 // the one action that ends the screen, so it should read as the thing to press
 // rather than as one more pill among the row controls.
-const SettleButton = styled.button`
+const SettleButton = styled(Button).attrs({ $variant: "primary", $size: "lg" })`
   min-width: 220px;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 10px 24px;
-  border-radius: 999px;
-  border: 1px solid ${({ theme }) => theme.colors.accent};
-  color: ${({ theme }) => theme.colors.onAccent};
-  background: ${({ theme }) => theme.colors.accent};
-  cursor: pointer;
-  transition: background 0.12s ease;
-
-  &:hover:not(:disabled) {
-    background: ${({ theme }) => theme.colors.accentHover};
-    border-color: ${({ theme }) => theme.colors.accentHover};
-  }
-  &:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
 `;
 
 // Which panel is on screen decides what settling it MEANS, so all three live

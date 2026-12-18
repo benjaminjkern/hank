@@ -54,14 +54,14 @@ export const MarkdownText = styled.div`
     background: ${({ theme }) => theme.colors.bgMuted};
     border: 1px solid ${({ theme }) => theme.colors.border};
     border-radius: ${({ theme }) => theme.radius.sm};
-    padding: 0 4px;
+    padding: 1px 5px;
     font-size: 12px;
   }
   pre {
     background: ${({ theme }) => theme.colors.bgMuted};
     border: 1px solid ${({ theme }) => theme.colors.border};
-    border-radius: ${({ theme }) => theme.radius.sm};
-    padding: ${({ theme }) => theme.space.sm};
+    border-radius: ${({ theme }) => theme.radius.md};
+    padding: ${({ theme }) => theme.space.md};
     overflow-x: auto;
     margin: ${({ theme }) => theme.space.sm} 0;
   }
@@ -73,7 +73,8 @@ export const MarkdownText = styled.div`
   blockquote {
     margin: ${({ theme }) => theme.space.sm} 0;
     padding-left: ${({ theme }) => theme.space.md};
-    border-left: 3px solid ${({ theme }) => theme.colors.border};
+    border-left: 3px solid ${({ theme }) => theme.colors.borderStrong};
+    border-radius: 2px;
     color: ${({ theme }) => theme.colors.textMuted};
   }
   table {

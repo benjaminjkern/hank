@@ -4,11 +4,13 @@ import Link from "next/link";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { iconButtonCss } from "@/client/components/ui/Button";
+import { pressable } from "@/client/components/ui/interaction";
+import { tint } from "@/shared/theme";
 
 import { GitHubMark } from "../GitHubMark";
 import { HankLogo } from "../HankLogo";
 
-import { iconAction } from "./iconAction";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 
@@ -47,9 +49,9 @@ const Brand = styled.div`
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
   flex-shrink: 0;
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: 0.2px;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.01em;
 `;
 
 // The "Hank" wordmark next to the logo — dropped on phones to reclaim the
@@ -64,23 +66,27 @@ const BrandName = styled.span`
 // element). A button, not a Link, because the right panel is client-state
 // driven — viewDocuments() swaps the panel mode without a route change.
 const NavButton = styled.button<{ $active: boolean }>`
-  font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 13px;
   border-radius: 999px;
   cursor: pointer;
   flex-shrink: 0;
   white-space: nowrap;
-  background: ${({ theme, $active }) => ($active ? theme.colors.bgMuted : "transparent")};
-  color: ${({ theme, $active }) => ($active ? theme.colors.accent : theme.colors.textMuted)};
-  border: 1px solid
-    ${({ theme, $active }) => ($active ? theme.colors.border : "transparent")};
+  background: ${({ theme, $active }) =>
+    $active ? tint(theme.colors.accent, 14) : "transparent"};
+  color: ${({ theme, $active }) =>
+    $active ? theme.colors.accent : theme.colors.textMuted};
+  ${pressable}
+
   &:hover {
-    color: ${({ theme }) => theme.colors.accent};
-    border-color: ${({ theme }) => theme.colors.borderStrong};
+    background: ${({ theme, $active }) =>
+      $active ? tint(theme.colors.accent, 20) : theme.colors.bgHover};
+    color: ${({ theme, $active }) =>
+      $active ? theme.colors.accent : theme.colors.text};
   }
   @media (max-width: ${PHONE}) {
-    padding: 4px 8px;
+    padding: 6px 10px;
   }
 `;
 
@@ -97,26 +103,26 @@ const Right = styled.div`
 
 const AdminLink = styled(Link)`
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 4px 10px;
+  font-weight: 600;
+  padding: 5px 12px;
   border-radius: 999px;
   background: ${({ theme }) => theme.colors.bgMuted};
   color: ${({ theme }) => theme.colors.textMuted};
-  border: 1px solid ${({ theme }) => theme.colors.border};
   text-decoration: none;
+  ${pressable}
+
   &:hover {
-    color: ${({ theme }) => theme.colors.accent};
-    border-color: ${({ theme }) => theme.colors.borderStrong};
+    background: ${({ theme }) => theme.colors.bgHover};
+    color: ${({ theme }) => theme.colors.text};
   }
 `;
 
 // View-source affordance, sharing the ThemeToggle's icon chrome so the two
 // sit as a matched pair. Icon-only: the bar is width-constrained on phones,
 // and the title carries the meaning.
-const SourceLink = styled.a`
-  ${iconAction}
+const SourceLink = styled.a<{ $size?: number }>`
+  ${iconButtonCss}
   text-decoration: none;
-  flex-shrink: 0;
 `;
 
 export interface TopBarUser {

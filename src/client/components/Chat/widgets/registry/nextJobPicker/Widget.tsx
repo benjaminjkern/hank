@@ -23,18 +23,19 @@
 // a pure presentation layer over the same payload.
 
 import { useState } from "react";
-import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
 
+import { ButtonRow, Meta } from "../../sharedStyles";
 import {
-  ButtonRow,
-  Meta,
-  PrimaryButton,
-  SecondaryButton,
-} from "../../sharedStyles";
-import {
-  LinkButton,
+  PickerRow,
+  PickerRowBody,
+  PickerRowName,
+  PickerRowSubtitle,
+  PickerSection,
+  PickerSectionTitle,
+  PickerShowMore,
   SuggestionCard,
   truncateLabel,
   useSuggestionPicker,
@@ -141,12 +142,16 @@ export function NextJobPickerWidget({ payload }: Props) {
         minimizedSummary={minimizedSummary}
         footer={
           <ButtonRow>
-            <PrimaryButton onClick={() => pick(selected)} disabled={disabled}>
+            <Button
+              $variant="primary"
+              onClick={() => pick(selected)}
+              disabled={disabled}
+            >
               {primaryLabel}
-            </PrimaryButton>
-            <LinkButton onClick={picker.seeAll} disabled={disabled}>
+            </Button>
+            <Button $variant="text" onClick={picker.seeAll} disabled={disabled}>
               See full list
-            </LinkButton>
+            </Button>
           </ButtonRow>
         }
       >
@@ -177,77 +182,77 @@ export function NextJobPickerWidget({ payload }: Props) {
       footer={
         <ButtonRow>
           {selected && (
-            <LinkButton onClick={picker.back} disabled={disabled}>
+            <Button $variant="text" onClick={picker.back} disabled={disabled}>
               ← Back
-            </LinkButton>
+            </Button>
           )}
-          <SecondaryButton onClick={markCaughtUp} disabled={disabled}>
+          <Button onClick={markCaughtUp} disabled={disabled}>
             Done with this company
-          </SecondaryButton>
+          </Button>
         </ButtonRow>
       }
     >
       {payload.shortlisted.length > 0 && (
-        <Section>
-          <SectionTitle>Shortlisted</SectionTitle>
+        <PickerSection>
+          <PickerSectionTitle>Shortlisted</PickerSectionTitle>
           {shortlistedVisible.map((row) => (
-            <Row
+            <PickerRow
               key={row.jobId}
               type="button"
               onClick={() => picker.choose({ bucket: "shortlisted", row })}
               disabled={disabled}
               $highlighted={row.jobId === selectedJobId}
             >
-              <RowBody>
-                <RowName>{row.title}</RowName>
+              <PickerRowBody>
+                <PickerRowName>{row.title}</PickerRowName>
                 {(row.location || row.compensation) && (
-                  <RowSubtitle>
+                  <PickerRowSubtitle>
                     {[row.location, row.compensation]
                       .filter(Boolean)
                       .join(" · ")}
-                  </RowSubtitle>
+                  </PickerRowSubtitle>
                 )}
-              </RowBody>
-            </Row>
+              </PickerRowBody>
+            </PickerRow>
           ))}
           {shortlistedHidden > 0 && (
-            <ShowMoreLink
+            <PickerShowMore
               type="button"
               onClick={() => setShortlistedExpanded(true)}
               disabled={disabled}
             >
               Show {shortlistedHidden} more
-            </ShowMoreLink>
+            </PickerShowMore>
           )}
-        </Section>
+        </PickerSection>
       )}
       {payload.deferred.length > 0 && (
-        <Section>
-          <SectionTitle>Deferred</SectionTitle>
+        <PickerSection>
+          <PickerSectionTitle>Deferred</PickerSectionTitle>
           {deferredVisible.map((row) => (
-            <Row
+            <PickerRow
               key={row.jobId}
               type="button"
               onClick={() => picker.choose({ bucket: "deferred", row })}
               disabled={disabled}
               $highlighted={row.jobId === selectedJobId}
             >
-              <RowBody>
-                <RowName>{row.title}</RowName>
-                <RowSubtitle>{deferredSubtitle(row)}</RowSubtitle>
-              </RowBody>
-            </Row>
+              <PickerRowBody>
+                <PickerRowName>{row.title}</PickerRowName>
+                <PickerRowSubtitle>{deferredSubtitle(row)}</PickerRowSubtitle>
+              </PickerRowBody>
+            </PickerRow>
           ))}
           {deferredHidden > 0 && (
-            <ShowMoreLink
+            <PickerShowMore
               type="button"
               onClick={() => setDeferredExpanded(true)}
               disabled={disabled}
             >
               Show {deferredHidden} more
-            </ShowMoreLink>
+            </PickerShowMore>
           )}
-        </Section>
+        </PickerSection>
       )}
       {totalCount === 0 && (
         <Meta>
@@ -287,89 +292,3 @@ function formatDeferReason(reason: string): string {
       return reason;
   }
 }
-
-const Section = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-`;
-
-const SectionTitle = styled.div`
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: ${({ theme }) => theme.colors.textMuted};
-  margin-bottom: 2px;
-`;
-
-const Row = styled.button<{ $highlighted?: boolean }>`
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid
-    ${({ theme, $highlighted }) =>
-      $highlighted ? theme.colors.accent : "transparent"};
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  width: 100%;
-  transition:
-    background 0.12s ease,
-    border-color 0.12s ease;
-  color: ${({ theme }) => theme.colors.text};
-  &:not(:disabled):hover {
-    background: ${({ theme }) => theme.colors.bgHover};
-    border-color: ${({ theme, $highlighted }) =>
-      $highlighted ? theme.colors.accent : theme.colors.border};
-  }
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-`;
-
-const RowBody = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-`;
-
-const RowName = styled.div`
-  font-size: 13px;
-  font-weight: 600;
-  color: ${({ theme }) => theme.colors.text};
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-`;
-
-const RowSubtitle = styled.div`
-  font-size: 12px;
-  color: ${({ theme }) => theme.colors.textMuted};
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-`;
-
-const ShowMoreLink = styled.button`
-  background: transparent;
-  border: none;
-  color: ${({ theme }) => theme.colors.accent};
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 10px;
-  cursor: pointer;
-  text-align: left;
-  align-self: flex-start;
-  &:not(:disabled):hover {
-    text-decoration: underline;
-  }
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-`;

@@ -2,7 +2,12 @@
 
 import styled from "styled-components";
 
-import { statusColor, statusLabel } from "@/shared/statusColors";
+import { Button } from "@/client/components/ui/Button";
+import { Card } from "@/client/components/ui/Card";
+import { eased } from "@/client/components/ui/interaction";
+import { StatusPill } from "@/client/components/ui/Pill";
+import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { statusLabel } from "@/shared/statusColors";
 import type { DocumentArtifact } from "@/shared/views/documents";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
 
@@ -15,7 +20,7 @@ import {
 import { Caret } from "../shared/Caret";
 
 import { artifactCountMeta, reuseMeta } from "./artifactMeta";
-import { EmptyHint, InlineButton, Prose } from "./styles";
+import { EmptyHint, Prose } from "./styles";
 
 // One job's drafted artifacts, collapsible. This page is a REUSE LIBRARY, not a
 // second editor: its question is "which of these may Hank draw on next time",
@@ -97,9 +102,9 @@ export function JobArtifactBlock({
       {expanded && (
         <JobBody>
           <OpenJobRow>
-            <InlineButton onClick={onOpenApplication}>
+            <Button $variant="text" $size="xs" onClick={onOpenApplication}>
               Open application to edit →
-            </InlineButton>
+            </Button>
           </OpenJobRow>
 
           {hasCover && (
@@ -153,21 +158,7 @@ export function JobArtifactBlock({
   );
 }
 
-const StatusPill = styled.span<{ $status: string }>`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  color: ${({ theme, $status }) => statusColor(theme, $status)};
-  white-space: nowrap;
-`;
-
-const JobBlock = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  overflow: hidden;
+const JobBlock = styled(Card)`
   & + & {
     margin-top: ${({ theme }) => theme.space.sm};
   }
@@ -180,13 +171,14 @@ const JobHeader = styled.button`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
-  padding: ${({ theme }) => `${theme.space.md} ${theme.space.md}`};
+  padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
   background: transparent;
   border: none;
   cursor: pointer;
   text-align: left;
+  ${eased}
   &:hover {
-    background: ${({ theme }) => theme.colors.bgMuted};
+    background: ${({ theme }) => theme.colors.bgHover};
   }
 `;
 
@@ -199,7 +191,7 @@ const JobHeadMain = styled.div`
 `;
 
 const JobTitle = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
   min-width: 0;
@@ -207,7 +199,7 @@ const JobTitle = styled.div`
 `;
 
 const JobCo = styled.div`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
@@ -219,8 +211,8 @@ const JobHeadRight = styled.div`
 `;
 
 const CountMeta = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textSubtle};
   white-space: nowrap;
 `;
@@ -233,7 +225,7 @@ const ReuseMeta = styled(CountMeta)<{ $on: boolean }>`
 
 const JobBody = styled.div`
   border-top: 1px solid ${({ theme }) => theme.colors.border};
-  padding: ${({ theme }) => `${theme.space.md} ${theme.space.md} ${theme.space.lg}`};
+  padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg} ${theme.space.lg}`};
 `;
 
 const OpenJobRow = styled.div`
@@ -245,7 +237,7 @@ const OpenJobRow = styled.div`
 const ArtifactSub = styled.div`
   margin-top: ${({ theme }) => theme.space.md};
   padding-top: ${({ theme }) => theme.space.md};
-  border-top: 1px dashed ${({ theme }) => theme.colors.border};
+  border-top: 1px solid ${({ theme }) => theme.colors.border};
   &:first-of-type {
     margin-top: 0;
     padding-top: 0;
@@ -261,12 +253,7 @@ const SubHead = styled.div`
   margin-bottom: ${({ theme }) => theme.space.xs};
 `;
 
-const SubLabel = styled.div`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.textSubtle};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+const SubLabel = styled(SectionLabel)`
   min-width: 0;
 `;
 

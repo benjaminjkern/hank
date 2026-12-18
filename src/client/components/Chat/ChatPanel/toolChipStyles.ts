@@ -1,6 +1,7 @@
 import styled from "styled-components";
 
 import type { ToolSegment } from "@/client/chatStore";
+import { tint } from "@/shared/theme";
 
 type ToolStatus = ToolSegment["status"];
 
@@ -14,8 +15,8 @@ export const ToolChip = styled.span<{ $status: ToolStatus }>`
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
-  gap: ${({ theme }) => theme.space.xs};
-  padding: 2px 8px;
+  gap: 6px;
+  padding: 3px 10px;
   border-radius: 999px;
   background: ${({ theme }) => theme.colors.bgMuted};
   color: ${({ theme, $status }) =>
@@ -48,11 +49,10 @@ export const ErrorChip = styled.span`
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
-  gap: ${({ theme }) => theme.space.xs};
-  padding: 2px 10px;
+  gap: 6px;
+  padding: 3px 10px;
   border-radius: 999px;
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border: 1px solid ${({ theme }) => theme.colors.danger};
+  background: ${({ theme }) => tint(theme.colors.danger, 14)};
   color: ${({ theme }) => theme.colors.danger};
   font-size: 11px;
   font-family: ${({ theme }) => theme.font.mono};
@@ -96,6 +96,7 @@ export const ToolExpanded = styled.div`
   margin: ${({ theme }) => `${theme.space.xs} 0 ${theme.space.sm} 6px`};
   padding-left: ${({ theme }) => theme.space.md};
   border-left: 2px solid ${({ theme }) => theme.colors.border};
+  border-radius: 1px;
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.space.xs};
@@ -113,9 +114,9 @@ export const ToolFieldLabel = styled.div`
 // readable without expanding the chat bubble horizontally past the viewport.
 export const ToolPre = styled.pre`
   margin: 0;
-  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.sm}`};
+  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
   background: ${({ theme }) => theme.colors.bgMuted};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
   font-size: 11px;
   font-family: ${({ theme }) => theme.font.mono};
   color: ${({ theme }) => theme.colors.text};

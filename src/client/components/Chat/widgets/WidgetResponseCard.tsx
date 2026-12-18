@@ -21,6 +21,7 @@
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { tint } from "@/shared/theme";
 import { asNonEmptyString, isRecord } from "@/shared/utils/guards";
 
 import { CompanyLogoChip } from "../../RightPanel/shared/CompanyLogoChip";
@@ -229,9 +230,12 @@ const Card = styled.div<{ $clickable?: boolean }>`
   max-width: 720px;
   width: fit-content;
   min-width: 0;
-  background: ${({ theme }) => theme.colors.bgHover};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
+  /* The user's answer, so it wears the user's bubble. */
+  background: ${({ theme }) => tint(theme.colors.accent, 16)};
+  border: 1px solid ${({ theme }) => tint(theme.colors.accent, 28)};
+  border-radius: ${({ theme }) => theme.radius.lg};
+  border-bottom-right-radius: ${({ theme }) => theme.radius.sm};
+  transition: background-color ${({ theme }) => theme.motion.fast};
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -243,7 +247,9 @@ const Card = styled.div<{ $clickable?: boolean }>`
     $clickable ? `appearance: none; cursor: pointer;` : ``}
 
   ${({ $clickable, theme }) =>
-    $clickable ? `&:hover { background: ${theme.colors.bgMuted}; }` : ``}
+    $clickable
+      ? `&:hover { background: ${tint(theme.colors.accent, 24)}; }`
+      : ``}
 `;
 
 const Header = styled.div<{ $expandable?: boolean }>`
@@ -255,7 +261,7 @@ const Header = styled.div<{ $expandable?: boolean }>`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.lg}`};
+  padding: ${({ theme }) => `10px ${theme.space.lg}`};
   color: ${({ theme }) => theme.colors.text};
   font: inherit;
   cursor: ${({ $expandable }) => ($expandable ? "pointer" : "inherit")};
@@ -263,7 +269,7 @@ const Header = styled.div<{ $expandable?: boolean }>`
 
   &:hover {
     background: ${({ theme, $expandable }) =>
-      $expandable ? theme.colors.bgMuted : "transparent"};
+      $expandable ? tint(theme.colors.accent, 10) : "transparent"};
   }
 `;
 
@@ -273,7 +279,6 @@ const Icon = styled.span<{ $tone: Tone }>`
   align-items: center;
   justify-content: center;
   font-size: 12px;
-  font-family: ${({ theme }) => theme.font.mono};
   color: ${({ theme, $tone }) =>
     $tone === "accent"
       ? theme.colors.accent

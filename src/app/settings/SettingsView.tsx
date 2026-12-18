@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import styled from "styled-components";
 
+import { Button } from "@/client/components/ui/Button";
+import { Card } from "@/client/components/ui/Card";
+import { TextInput } from "@/client/components/ui/Field";
+import { pressable } from "@/client/components/ui/interaction";
 import { relativeTime } from "@/shared/utils/date";
 import { initial } from "@/shared/utils/text";
 
@@ -56,31 +60,34 @@ const Header = styled.header`
 `;
 
 const H1 = styled.h1`
-  font-size: 22px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   margin: 0;
 `;
 
 const BackLink = styled(Link)`
   font-size: 13px;
+  font-weight: 500;
   color: ${({ theme }) => theme.colors.textMuted};
   text-decoration: none;
+  padding: 5px 12px;
+  border-radius: 999px;
+  ${pressable}
   &:hover {
     color: ${({ theme }) => theme.colors.text};
+    background: ${({ theme }) => theme.colors.bgHover};
   }
 `;
 
-const Section = styled.section`
-  padding: ${({ theme }) => theme.space.lg};
-  background: ${({ theme }) => theme.colors.bgPanel};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
+const Section = styled(Card).attrs({ as: "section" })`
+  padding: ${({ theme }) => theme.space.xl};
   margin-bottom: ${({ theme }) => theme.space.lg};
 `;
 
 const SectionTitle = styled.h2`
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   margin: 0 0 ${({ theme }) => theme.space.md};
 `;
 
@@ -91,8 +98,8 @@ const Identity = styled.div`
 `;
 
 const Avatar = styled.div`
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid ${({ theme }) => theme.colors.border};
   background: ${({ theme }) => theme.colors.bgMuted};
@@ -147,9 +154,9 @@ const ServerKeyNote = styled.div`
   font-size: 12px;
   color: ${({ theme }) => theme.colors.textMuted};
   margin-top: ${({ theme }) => theme.space.md};
-  padding: ${({ theme }) => theme.space.sm};
+  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
   background: ${({ theme }) => theme.colors.bgMuted};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
   line-height: 1.5;
 `;
 
@@ -165,22 +172,12 @@ const Label = styled.label`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-const Input = styled.input`
+const Input = styled(TextInput)`
   font-family: ${({ theme }) => theme.font.mono};
-  font-size: 13px;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  color: ${({ theme }) => theme.colors.text};
-  &:focus {
-    outline: none;
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
 `;
 
 const Hint = styled.div`
-  font-size: 11px;
+  font-size: 12px;
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
@@ -188,38 +185,6 @@ const Actions = styled.div`
   display: flex;
   gap: ${({ theme }) => theme.space.sm};
   margin-top: ${({ theme }) => theme.space.sm};
-`;
-
-const Button = styled.button<{ $variant?: "primary" | "danger" | "ghost" }>`
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  cursor: pointer;
-  border: 1px solid
-    ${({ theme, $variant }) =>
-      $variant === "danger"
-        ? theme.colors.danger
-        : $variant === "ghost"
-          ? theme.colors.border
-          : "transparent"};
-  background: ${({ theme, $variant }) =>
-    $variant === "danger"
-      ? "transparent"
-      : $variant === "ghost"
-        ? theme.colors.bgMuted
-        : theme.colors.accent};
-  color: ${({ theme, $variant }) =>
-    $variant === "danger"
-      ? theme.colors.danger
-      : $variant === "ghost"
-        ? theme.colors.text
-        : theme.colors.onAccent};
-  &:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
 `;
 
 const ErrorText = styled.div`
@@ -296,7 +261,6 @@ function ApiKeySection({
           <Actions>
             <Button
               type="button"
-              $variant="ghost"
               onClick={() => {
                 setEditing(true);
                 setSaved(false);
@@ -331,13 +295,16 @@ function ApiKeySection({
           />
           <Hint>{hint}</Hint>
           <Actions>
-            <Button type="submit" disabled={pending || !pasted.trim()}>
+            <Button
+              $variant="primary"
+              type="submit"
+              disabled={pending || !pasted.trim()}
+            >
               {pending ? "Validating…" : "Save"}
             </Button>
             {keyInfo.hint ? (
               <Button
                 type="button"
-                $variant="ghost"
                 onClick={() => {
                   setEditing(false);
                   setError(null);

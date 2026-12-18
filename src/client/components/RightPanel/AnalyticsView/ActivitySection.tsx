@@ -4,6 +4,10 @@ import { useMemo, useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { IconButton } from "@/client/components/ui/Button";
+import { Card } from "@/client/components/ui/Card";
+import { pressable } from "@/client/components/ui/interaction";
+import { tint } from "@/shared/theme";
 import { dayKey } from "@/shared/utils/date";
 import { nowMs } from "@/shared/utils/now";
 import type { Advancement } from "@/shared/views/analytics";
@@ -15,7 +19,6 @@ import { categorySummary } from "./advancements";
 import { DayList } from "./DayList";
 import { QUARTER_WEEKS, RANGES, buildWeeks } from "./heatmap";
 import {
-  Card,
   ControlsRow,
   Empty,
   SectionCount,
@@ -165,43 +168,24 @@ const RangeChips = styled.div`
 `;
 
 const RangeChip = styled.button<{ $active: boolean }>`
-  padding: ${({ theme }) => `2px ${theme.space.sm}`};
-  border: 1px solid
-    ${({ theme, $active }) => ($active ? theme.colors.accent : "transparent")};
+  padding: 3px 10px;
   border-radius: 999px;
   background: ${({ theme, $active }) =>
-    $active ? theme.colors.bgHover : "transparent"};
+    $active ? tint(theme.colors.accent, 14) : "transparent"};
   font-size: 12px;
   font-weight: ${({ $active }) => ($active ? 600 : 500)};
   color: ${({ theme, $active }) =>
-    $active ? theme.colors.text : theme.colors.textMuted};
+    $active ? theme.colors.accent : theme.colors.textMuted};
   cursor: pointer;
+  ${pressable}
   &:hover {
-    background: ${({ theme }) => theme.colors.bgHover};
+    background: ${({ theme, $active }) =>
+      $active ? tint(theme.colors.accent, 20) : theme.colors.bgHover};
   }
 `;
 
-const PageArrow = styled.button`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 999px;
-  background: transparent;
-  font-size: 14px;
-  line-height: 1;
-  color: ${({ theme }) => theme.colors.textMuted};
-  cursor: pointer;
-  &:hover:not(:disabled) {
-    background: ${({ theme }) => theme.colors.bgHover};
-    color: ${({ theme }) => theme.colors.text};
-  }
-  &:disabled {
-    opacity: 0.3;
-    cursor: default;
-  }
+const PageArrow = styled(IconButton).attrs({ $size: 24 })`
+  font-size: 15px;
 `;
 
 // ---- cell tooltip ----
@@ -213,10 +197,10 @@ const Tooltip = styled.div`
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.borderStrong};
   border-radius: ${({ theme }) => theme.radius.md};
-  padding: 6px 10px;
+  padding: 8px 12px;
   pointer-events: none;
   white-space: nowrap;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  box-shadow: ${({ theme }) => theme.shadow.md};
 `;
 
 const TipSummary = styled.div`

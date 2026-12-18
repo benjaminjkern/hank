@@ -8,11 +8,11 @@ import styled from "styled-components";
 const ReconnectNotice = styled.div`
   align-self: center;
   margin: ${({ theme }) => theme.space.xs} auto;
-  padding: 4px 12px;
+  padding: 5px 14px;
   font-size: 12px;
-  color: ${({ theme }) => theme.colors.textSubtle};
+  color: ${({ theme }) => theme.colors.textMuted};
   background: ${({ theme }) => theme.colors.bgMuted};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: 999px;
 `;
 
 export function RunNotice({

@@ -28,26 +28,36 @@ export const Spacer = styled.div`
   min-height: 0;
 `;
 
-// `$centered` drops the docked-mode chrome (border-top divider, full-bleed
-// panel bg) so the welcome-screen composer reads as a free-floating input
-// rather than a docked bar. The width clamp + auto margins keep it readable on
-// wide panels while still going edge-to-edge on narrow ones.
+// Docked, the composer floats over the page rather than sitting in a bar: no
+// divider, and the scrollback fades out into it instead of being cut off.
+// `$centered` (the welcome screen) drops the fade and the fill, and clamps the
+// width so it stays readable on wide panels while still going edge-to-edge on
+// narrow ones.
 export const Composer = styled.div<{ $centered: boolean }>`
   /* Opaque + above the messages so the chat scroll never bleeds under the
      input. The widget card no longer tucks behind it — it overlays the chat
      area above the composer (see WidgetOverlay). */
   position: relative;
   z-index: 1;
-  border-top: ${({ theme, $centered }) =>
-    $centered ? "none" : `1px solid ${theme.colors.border}`};
   background: ${({ theme, $centered }) =>
-    $centered ? "transparent" : theme.colors.bgPanel};
-  ${({ $centered }) =>
+    $centered ? "transparent" : theme.colors.bg};
+  ${({ theme, $centered }) =>
     $centered
       ? `
     max-width: 720px;
     width: 100%;
     margin: 0 auto;
   `
-      : ""}
+      : `
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 100%;
+      height: 24px;
+      background: linear-gradient(to bottom, transparent, ${theme.colors.bg});
+      pointer-events: none;
+    }
+  `}
 `;

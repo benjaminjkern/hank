@@ -24,6 +24,7 @@ import { useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button } from "@/client/components/ui/Button";
 import {
   BOARD_GROUP_OF_TIER,
   type ShortlistBoardTier,
@@ -55,8 +56,9 @@ const Header = styled.div`
 `;
 
 const H2 = styled.h2`
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: ${({ theme }) => theme.colors.text};
 `;
 
@@ -94,7 +96,7 @@ const OpenNote = styled.div`
 const TierSection = styled.section`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.space.xs};
+  gap: ${({ theme }) => theme.space.sm};
 `;
 
 const TierHeader = styled.button`
@@ -108,15 +110,15 @@ const TierHeader = styled.button`
 `;
 
 const TierTitle = styled.h3`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
 `;
 
 const TierCount = styled.span`
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textSubtle};
-  font-family: ${({ theme }) => theme.font.mono};
 `;
 
 const RowTop = styled.div`
@@ -128,7 +130,7 @@ const RowTop = styled.div`
 `;
 
 const RowTitle = styled.span`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
   min-width: 0;
@@ -156,21 +158,9 @@ const StanceRow = styled.div`
 
 // Sits at the end of the stance row: same height as the marks, text rather than
 // an icon, so "open this" reads as a different kind of action from "mark this".
-const ViewRoleButton = styled.button`
+const ViewRoleButton = styled(Button).attrs({ $size: "xs" })`
   margin-left: auto;
-  font-size: 11px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  color: ${({ theme }) => theme.colors.textMuted};
-  background: transparent;
-  cursor: pointer;
   white-space: nowrap;
-
-  &:hover {
-    border-color: ${({ theme }) => theme.colors.accent};
-    color: ${({ theme }) => theme.colors.accent};
-  }
 `;
 
 const ScanTag = styled.span`

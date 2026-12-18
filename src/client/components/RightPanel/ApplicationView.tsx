@@ -17,7 +17,10 @@ import { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { Button, ButtonLink, IconButton } from "@/client/components/ui/Button";
+import { TextArea, TextInput } from "@/client/components/ui/Field";
 import { wasStockItem } from "@/shared/applicationItem";
+import { tint } from "@/shared/theme";
 import type {
   ApplicationItem,
   ApplicationItemStatus,
@@ -53,8 +56,9 @@ const TitleRow = styled.div`
 `;
 
 const H2 = styled.h2`
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: ${({ theme }) => theme.colors.text};
   min-width: 0;
 `;
@@ -71,11 +75,7 @@ const ActionRow = styled.div`
   gap: ${({ theme }) => theme.space.sm};
 `;
 
-const LinkOut = styled.a`
-  font-size: 12px;
-  color: ${({ theme }) => theme.colors.accent};
-  align-self: center;
-`;
+const LinkOut = styled(ButtonLink).attrs({ $size: "sm" })``;
 
 // The outline is the page's one piece of live state: this box holds a change
 // Hank hasn't been told about. Nothing else on the card may use the accent
@@ -89,8 +89,10 @@ const Item = styled.section<{ $pending: boolean }>`
   border: 1px solid
     ${({ theme, $pending }) =>
       $pending ? theme.colors.accent : theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
+  border-radius: ${({ theme }) => theme.radius.lg};
   background: ${({ theme }) => theme.colors.bgPanel};
+  box-shadow: ${({ theme }) => theme.shadow.sm};
+  transition: border-color ${({ theme }) => theme.motion.base};
 `;
 
 const HeadMarks = styled.div`
@@ -108,7 +110,7 @@ const ItemHead = styled.div`
 `;
 
 const ItemLabel = styled.div`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
   line-height: 1.45;
@@ -117,10 +119,8 @@ const ItemLabel = styled.div`
 
 const Tag = styled.span<{ $tone: "accent" | "danger" }>`
   flex-shrink: 0;
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
   color: ${({ theme, $tone }) =>
     $tone === "accent" ? theme.colors.accent : theme.colors.danger};
@@ -135,26 +135,10 @@ const SubLabel = styled.div`
 // Tall enough to write a real cover letter in, and it grows with the text —
 // the small fixed boxes were the reason drafts felt like form fields rather
 // than something you'd actually work on.
-const Editor = styled.textarea<{ $tall: boolean }>`
-  width: 100%;
+const Editor = styled(TextArea)<{ $tall: boolean }>`
   min-height: ${({ $tall }) => ($tall ? "320px" : "120px")};
-  resize: vertical;
-  font: inherit;
   font-size: 14px;
   line-height: 1.65;
-  color: ${({ theme }) => theme.colors.text};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  padding: ${({ theme }) => theme.space.md};
-
-  &:focus {
-    outline: none;
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
-  &::placeholder {
-    color: ${({ theme }) => theme.colors.textSubtle};
-  }
 `;
 
 const ItemFoot = styled.div`
@@ -173,12 +157,11 @@ const FootControls = styled.div`
 `;
 
 const SaveState = styled.span<{ $tone: "idle" | "saving" | "saved" | "error" }>`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
   color: ${({ theme, $tone }) =>
     $tone === "error" ? theme.colors.danger : theme.colors.textSubtle};
   opacity: ${({ $tone }) => ($tone === "idle" ? 0 : 1)};
-  transition: opacity 0.2s;
+  transition: opacity ${({ theme }) => theme.motion.base};
 `;
 
 const StockSection = styled.section`
@@ -195,18 +178,8 @@ const StockHeaderRow = styled.div`
 
 // The one control on this page whose whole job is "explain yourself" — a plain
 // round glyph, quiet until you want it.
-const InfoDot = styled.button`
-  flex-shrink: 0;
-  font-size: 12px;
-  line-height: 1;
-  padding: 4px;
-  color: ${({ theme }) => theme.colors.textSubtle};
-  background: transparent;
-  border-radius: 999px;
-  cursor: pointer;
-  &:hover {
-    color: ${({ theme }) => theme.colors.text};
-  }
+const InfoDot = styled(IconButton).attrs({ $size: 24 })`
+  font-size: 13px;
 `;
 
 const StockHeader = styled.button`
@@ -220,23 +193,24 @@ const StockHeader = styled.button`
 `;
 
 const StockTitle = styled.h3`
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: ${({ theme }) => theme.colors.text};
 `;
 
 const StockCount = styled.span`
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textSubtle};
-  font-family: ${({ theme }) => theme.font.mono};
 `;
 
 const StockRow = styled.div`
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: ${({ theme }) => theme.space.xs} ${({ theme }) => theme.space.md};
-  border-left: 2px solid ${({ theme }) => theme.colors.border};
+  padding: 8px 12px;
+  border-radius: ${({ theme }) => theme.radius.md};
+  background: ${({ theme }) => theme.colors.bgMuted};
   font-size: 13px;
   color: ${({ theme }) => theme.colors.text};
   overflow-wrap: anywhere;
@@ -268,40 +242,9 @@ const AddRow = styled.div`
   flex-wrap: wrap;
 `;
 
-const AddInput = styled.input`
+const AddInput = styled(TextInput)`
   flex: 1;
   min-width: 200px;
-  font: inherit;
-  font-size: 13px;
-  color: ${({ theme }) => theme.colors.text};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  padding: 6px 10px;
-
-  &:focus {
-    outline: none;
-    border-color: ${({ theme }) => theme.colors.borderStrong};
-  }
-`;
-
-const AddButton = styled.button`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.accent};
-  background: transparent;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: ${({ theme }) => theme.radius.sm};
-  cursor: pointer;
-
-  &:hover:not(:disabled) {
-    background: ${({ theme }) => theme.colors.bgMuted};
-  }
-  &:disabled {
-    color: ${({ theme }) => theme.colors.textSubtle};
-    cursor: not-allowed;
-  }
 `;
 
 const Empty = styled.div`
@@ -322,11 +265,9 @@ const Finding = styled.div<{ $tone: FindingTone }>`
   display: flex;
   gap: ${({ theme }) => theme.space.sm};
   padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  border-left: 2px solid
-    ${({ theme, $tone }) =>
-      $tone === "note" ? theme.colors.danger : theme.colors.border};
-  background: ${({ theme }) => theme.colors.bgMuted};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  background: ${({ theme, $tone }) =>
+    $tone === "note" ? tint(theme.colors.danger, 9) : theme.colors.bgMuted};
+  border-radius: ${({ theme }) => theme.radius.md};
   font-size: 12px;
   line-height: 1.55;
   color: ${({ theme }) => theme.colors.textMuted};
@@ -343,8 +284,7 @@ const FindingMark = styled.span<{ $tone: FindingTone }>`
 const FindingState = styled.span`
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
@@ -526,7 +466,9 @@ function AddQuestion({ jobId }: { jobId: string }) {
   if (!adding) {
     return (
       <AddRow>
-        <AddButton onClick={() => setAdding(true)}>+ Add a question</AddButton>
+        <Button $variant="text" $size="sm" onClick={() => setAdding(true)}>
+          + Add a question
+        </Button>
       </AddRow>
     );
   }
@@ -544,13 +486,17 @@ function AddQuestion({ jobId }: { jobId: string }) {
           if (e.key === "Escape") setAdding(false);
         }}
       />
-      <AddButton
+      <Button
+        $variant="primary"
+        $size="sm"
         onClick={() => void submit()}
         disabled={busy || !question.trim()}
       >
         {busy ? "Adding…" : "Add"}
-      </AddButton>
-      <AddButton
+      </Button>
+      <Button
+        $variant="ghost"
+        $size="sm"
         onClick={() => {
           setAdding(false);
           setQuestion("");
@@ -559,7 +505,7 @@ function AddQuestion({ jobId }: { jobId: string }) {
         disabled={busy}
       >
         Cancel
-      </AddButton>
+      </Button>
       {error && <Tag $tone="danger">{error}</Tag>}
     </AddRow>
   );
@@ -838,9 +784,14 @@ function ApplicationItemCard({
               onChange={(next) => void persist({ reuse: next })}
             />
             {!readOnly && (
-              <AddButton onClick={() => void copy()} disabled={!text.trim()}>
+              <Button
+                $variant="text"
+                $size="xs"
+                onClick={() => void copy()}
+                disabled={!text.trim()}
+              >
                 {copied ? "Copied" : "Copy"}
-              </AddButton>
+              </Button>
             )}
           </FootControls>
         ) : (

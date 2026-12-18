@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 
 import { signOutAction } from "@/app/actions";
+import { pressable } from "@/client/components/ui/interaction";
+import { tint } from "@/shared/theme";
 import { initial } from "@/shared/utils/text";
 
 import type { TopBarUser } from "./TopBar";
@@ -14,8 +16,8 @@ const Wrap = styled.div`
 `;
 
 const Trigger = styled.button`
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 1px solid ${({ theme }) => theme.colors.border};
   background: ${({ theme }) => theme.colors.bgMuted};
@@ -28,9 +30,12 @@ const Trigger = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  ${pressable}
 
-  &:hover {
+  &:hover,
+  &[aria-expanded="true"] {
     background: ${({ theme }) => theme.colors.bgHover};
+    box-shadow: 0 0 0 3px ${({ theme }) => tint(theme.colors.accent, 22)};
   }
 
   img {
@@ -42,21 +47,34 @@ const Trigger = styled.button`
 
 const Menu = styled.div`
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   right: 0;
-  min-width: 220px;
+  min-width: 230px;
   background: ${({ theme }) => theme.colors.bgPanel};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.md};
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  padding: ${({ theme }) => theme.space.xs};
+  border-radius: ${({ theme }) => theme.radius.lg};
+  box-shadow: ${({ theme }) => theme.shadow.lg};
+  padding: 6px;
   z-index: 100;
+  transform-origin: top right;
+  animation: userMenuIn ${({ theme }) => theme.motion.base};
+
+  @keyframes userMenuIn {
+    from {
+      opacity: 0;
+      transform: scale(0.94) translateY(-4px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `;
 
 const Identity = styled.div`
-  padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
+  padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md}
+    ${({ theme }) => theme.space.md};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  margin-bottom: ${({ theme }) => theme.space.xs};
+  margin-bottom: 6px;
 `;
 
 const IdentityName = styled.div`
@@ -81,7 +99,8 @@ const Item = styled.button`
   color: ${({ theme }) => theme.colors.text};
   font-size: 13px;
   cursor: pointer;
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
+  transition: background-color ${({ theme }) => theme.motion.fast};
   font-family: inherit;
 
   &:hover {
@@ -97,7 +116,8 @@ const ItemLink = styled(Link)`
   color: ${({ theme }) => theme.colors.text};
   font-size: 13px;
   text-decoration: none;
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
+  transition: background-color ${({ theme }) => theme.motion.fast};
   font-family: inherit;
 
   &:hover {
@@ -131,6 +151,8 @@ export function UserMenu({ user }: { user: TopBarUser }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Account menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
       >
         {user.image ? (
           // eslint-disable-next-line @next/next/no-img-element

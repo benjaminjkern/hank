@@ -2,6 +2,7 @@
 
 import styled from "styled-components";
 
+import { ButtonLink } from "@/client/components/ui/Button";
 import { withImpersonate } from "@/shared/impersonation";
 import { relativeTime } from "@/shared/utils/date";
 import { humanBytes } from "@/shared/utils/format";
@@ -58,33 +59,30 @@ const FileRow = styled.div`
   justify-content: space-between;
   gap: ${({ theme }) => theme.space.sm};
   padding: ${({ theme }) => `${theme.space.sm} 0`};
-  border-bottom: 1px dashed ${({ theme }) => theme.colors.border};
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
   &:last-child {
     border-bottom: none;
   }
 `;
 
 const FileName = styled.div`
-  font-size: 12px;
+  font-size: 13px;
   color: ${({ theme }) => theme.colors.text};
   min-width: 0;
   word-break: break-word;
 `;
 
 const FileMeta = styled.span`
-  font-size: 10px;
-  font-family: ${({ theme }) => theme.font.mono};
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.colors.textSubtle};
   margin-left: ${({ theme }) => theme.space.sm};
 `;
 
-const DownloadLink = styled.a`
-  font-size: 11px;
-  font-family: ${({ theme }) => theme.font.mono};
-  color: ${({ theme }) => theme.colors.accent};
-  text-decoration: none;
+const DownloadLink = styled(ButtonLink).attrs({
+  $variant: "text",
+  $size: "xs",
+})`
   flex-shrink: 0;
-  &:hover {
-    text-decoration: underline;
-  }
+  margin-right: -9px;
 `;

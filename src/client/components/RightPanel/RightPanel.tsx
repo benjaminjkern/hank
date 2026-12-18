@@ -5,6 +5,7 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { ClientErrorBoundary } from "@/client/components/ClientErrorBoundary";
+import { IconButton } from "@/client/components/ui/Button";
 
 import { AnalyticsView } from "./AnalyticsView";
 import { ApplicationView } from "./ApplicationView";
@@ -51,7 +52,7 @@ const Bar = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: ${({ theme }) => theme.space.sm};
-  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.sm}`};
+  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.md}`};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
   min-height: ${({ theme }) => theme.size.topBar};
 `;
@@ -65,19 +66,8 @@ const BarBreadcrumbs = styled.div`
   }
 `;
 
-const Toggle = styled.button`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: ${({ theme }) => theme.colors.textMuted};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  font-size: 14px;
-  &:hover {
-    color: ${({ theme }) => theme.colors.text};
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
+const Toggle = styled(IconButton)`
+  font-size: 16px;
 
   // Tab bar replaces this on narrow viewports; collapsing the right pane
   // there doesn't make sense (it's already the only thing visible).
