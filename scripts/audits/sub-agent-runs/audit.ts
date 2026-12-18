@@ -14,8 +14,9 @@
 //   pnpm audit:sub-agent-runs --since-iso 2026-06-20T00:00:00Z   # ignore cursor, start from date
 //   pnpm audit:sub-agent-runs --chunk-size 8 --model claude-sonnet-5-5
 //
-// Hits whatever DATABASE_URL points at (prod, per CLAUDE.md). --dry-run is
-// zero-spend, zero-write. See scripts/audits/sub-agent-runs/README.md.
+// Hits whatever DATABASE_URL points at (prod, per CLAUDE.md). --dry-run still
+// runs the grader; it only skips the AdminNote writes and the cursor advance.
+// See scripts/audits/sub-agent-runs/README.md.
 
 import "dotenv/config";
 import fs from "fs";

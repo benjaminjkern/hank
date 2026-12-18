@@ -27,7 +27,7 @@ chunks 1..N-1 fully filed and resumable from the end of chunk N-1.
 
 ```
 pnpm audit:sessions                                  # resume from cursor
-pnpm audit:sessions --dry-run                        # zero spend, no DB writes
+pnpm audit:sessions --dry-run                        # still calls the grader; no AdminNotes, no cursor advance
 pnpm audit:sessions --chunk-size 50                  # default; lower = cheaper chunks, more calls
 pnpm audit:sessions --max-turns 20                   # cap (default: unlimited)
 pnpm audit:sessions --model claude-sonnet-5-5        # cheaper (~2x) than default Opus 5.5
@@ -183,11 +183,13 @@ the old session, then the new session from the beginning.
 
 ## Cost
 
-≈$10–15 for a ~230-turn window, measured on Opus 4.8 (Opus 5.5 is 20% cheaper per token); chunked so cost stays linear (the
-cached static reference + per-chunk slice, not quadratic history growth). Use
-`--model claude-sonnet-5-5` to cut ~2x further at some judgment quality — fine
-for routine catch-up. Session-audit is 100% auditor spend, so billing the
-auditor to your Claude subscription moves the whole run off the API key — see
+The grader runs on your Claude subscription whenever `CLAUDE_CODE_OAUTH_TOKEN`
+is set, which is the default when it's in `.env`: no dollars, but each chunk is
+an Opus call against the subscription's rate limits (a 50-turn chunk is
+~25-55k tokens of prompt). Only the API-key backend costs money, at roughly
+$10–15 per ~230-turn window on Opus. Either way cost stays linear in window
+length (cached static reference + per-chunk slice), and `--model
+claude-sonnet-5-5` roughly halves it at some judgment quality. See
 [../lib/GRADER_BILLING.md](../../lib/GRADER_BILLING.md).
 
 ## DB writes
