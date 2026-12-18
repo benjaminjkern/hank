@@ -37,17 +37,16 @@ html:not([data-theme]) body {
   color: #ededf0;
 }
 
-/* Text selection uses translucent Hank purple so highlighted text reads as
-   brand-tinted on both themes. Color values mirror theme.accent — keep in
-   sync if the brand purple changes. */
+/* Text selection is a soft lavender wash. Colors mirror theme.selection —
+   keep in sync. */
 html[data-theme="dark"] ::selection {
-  background: rgba(161, 109, 255, 0.4);
+  background: rgba(186, 150, 255, 0.32);
 }
 html[data-theme="light"] ::selection {
-  background: rgba(139, 83, 245, 0.4);
+  background: rgba(176, 140, 252, 0.34);
 }
 html:not([data-theme]) ::selection {
-  background: rgba(161, 109, 255, 0.4);
+  background: rgba(186, 150, 255, 0.32);
 }
 
 /* Scrollbars. The browser default thumb is near-invisible against the dark
