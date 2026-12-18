@@ -10,8 +10,14 @@ import { Button, ButtonLink } from "@/client/components/ui/Button";
 import { TextInput } from "@/client/components/ui/Field";
 import { Pill } from "@/client/components/ui/Pill";
 import { Switch } from "@/client/components/ui/Switch";
-import { fullDateTime, relativeTime, shortDate } from "@/shared/utils/date";
+import {
+  fullDateTime,
+  relativeAge,
+  relativeTime,
+  shortDate,
+} from "@/shared/utils/date";
 import { dollars } from "@/shared/utils/format";
+import { nowDate } from "@/shared/utils/now";
 
 import {
   deleteUser,
@@ -30,7 +36,8 @@ export type AdminUserRow = {
   name: string | null;
   isAdmin: boolean;
   canUseServerKey: boolean;
-  accessRequestedAt: string | null;
+  // Since when the account has been waiting to be let in; null when it isn't.
+  waitingSince: string | null;
   // Granted, and hasn't agreed to the terms yet — so still can't chat.
   termsPending: boolean;
   // null = no cap.
@@ -61,7 +68,7 @@ const FILTERS: {
   {
     key: "waiting",
     label: "Waiting",
-    matches: (u) => !u.canUseServerKey && u.accessRequestedAt !== null,
+    matches: (u) => u.waitingSince !== null,
   },
   { key: "granted", label: "Granted", matches: (u) => u.canUseServerKey },
   {
@@ -344,12 +351,12 @@ function UserRow({
               )
             }
           />
-          {!user.canUseServerKey && user.accessRequestedAt ? (
+          {user.waitingSince ? (
             <Pill
               $tone="accent"
-              title={`Requested ${fullDateTime(user.accessRequestedAt)}`}
+              title={`Since ${fullDateTime(user.waitingSince)}`}
             >
-              asked {relativeTime(user.accessRequestedAt)}
+              waiting {relativeAge(new Date(user.waitingSince), nowDate())}
             </Pill>
           ) : null}
           {user.termsPending ? <Pill>terms not agreed</Pill> : null}

@@ -72,6 +72,15 @@ export const serverKeyByDefault = envFlag("SERVER_KEY_BY_DEFAULT", true);
 export const allowUserApiKeys = envFlag("ALLOW_USER_API_KEYS", false);
 
 /**
+ * Whether an admin's grant is the only way to use this instance: no shared key
+ * and no bringing your own. Signing up here IS asking to be let in — there is
+ * nothing else a new account could want — so the app never asks it to ask
+ * again. Where own keys are allowed an account may never want the server's, so
+ * there it has to say so (requestServerKeyAccess.ts).
+ */
+export const inviteOnly = !serverKeyByDefault && !allowUserApiKeys;
+
+/**
  * Where to send someone who would rather talk their feedback through — a
  * booking page. Unset leaves the line out of the follow-up email.
  */
@@ -111,6 +120,31 @@ export function serverKeyAccess(
 
 export function hasServerKeyAccess(grant: ServerKeyGrant): boolean {
   return serverKeyAccess(grant) === "granted";
+}
+
+/** The `User` columns that say whether an account is waiting on a grant. */
+export type ServerKeyAsk = ServerKeyGrant & {
+  createdAt: Date;
+  accessRequestedAt: Date | null;
+  serverKeyGrantedAt: Date | null;
+};
+
+/**
+ * Since when an account has been waiting for an admin to grant it the server
+ * key, or null when it isn't waiting.
+ *
+ * What counts as asking depends on the instance: signing up where a grant is
+ * the only way in (`inviteOnly`), pressing Request access where it isn't. An
+ * ask older than the account's last grant has been answered — so an account
+ * whose access was taken away is not waiting until it asks again.
+ */
+export function waitingForServerKeySince(user: ServerKeyAsk): Date | null {
+  if (user.isAdmin || serverKeyAccess(user) !== "none") return null;
+  const askedAt = inviteOnly ? user.createdAt : user.accessRequestedAt;
+  if (askedAt === null) return null;
+  const answered =
+    user.serverKeyGrantedAt !== null && user.serverKeyGrantedAt >= askedAt;
+  return answered ? null : askedAt;
 }
 
 // Local auth on a real deployment is the one combination that's dangerous

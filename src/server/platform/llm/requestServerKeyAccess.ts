@@ -1,11 +1,13 @@
 import { prisma } from "@/server/db/prisma";
+import { inviteOnly } from "@/server/platform/deployment";
 import { notifyAdmin } from "@/server/platform/notifications/pushAdmin";
 import { nowDate, nowMs } from "@/shared/utils/now";
 
-// A user blocked from chatting asks an admin to grant them the server key. The
-// only way in on an instance that runs SERVER_KEY_BY_DEFAULT=false with own
-// keys disallowed, so the ask has to exist somewhere the blocked user can see
-// it — that's the chat blocker modal.
+// A user blocked from chatting asks an admin to grant them the server key —
+// the button in the chat blocker modal. It exists for instances that also take
+// a user's own key, where signing up doesn't say which of the two they want.
+// On an invite-only instance signing up is the ask (see `inviteOnly`), and the
+// admin already heard about it when the account was created.
 
 // Re-asking sooner than this is a no-op. One person tapping a button is not a
 // threat, but every tap is a push notification on the admin's phone.
@@ -30,6 +32,7 @@ export async function requestServerKeyAccess(
   if (user.canUseServerKey) {
     return { ok: false, error: "You already have access." };
   }
+  if (inviteOnly) return { ok: true, alreadyPending: true };
 
   const pendingSince = user.accessRequestedAt?.getTime();
   if (

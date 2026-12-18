@@ -116,10 +116,14 @@ closing the instance never locks you out of your own deployment):
 1. Someone signs in. Their `User` row is created — email, name, avatar.
 2. They can't run the agent, so they generate no transcripts, no profile notes,
    and no résumé upload. That's a much smaller footprint than an active account.
-3. The blocked chat offers them a **Request access** button, which records the
-   ask and pushes you a notification.
+3. Signing up was the ask: you get one push notification per new account, the
+   blocked chat tells them they're on the waitlist, and there is nothing for
+   them to press. (With `ALLOW_USER_API_KEYS=true` a new account might only
+   want to use its own key, so there the blocked chat offers a **Request
+   access** button instead, and only accounts that press it count as waiting.)
 4. You grant it at `/admin/users` — one at a time or a checked batch — where
-   pending requests show how long they've been waiting.
+   the Waiting filter lists everyone you haven't answered and how long each has
+   waited.
 5. The next time they open the app they're shown what they're agreeing to — it's
    early, usage is limited, you can read their conversations, which AI providers
    see their data, and that you'll delete it on request — and can't start until

@@ -319,8 +319,8 @@ export function SignInPanel({
         )}
         {inviteOnly ? (
           <Notice>
-            Hank is in private beta. Sign in and request access to join the
-            waitlist.
+            Hank is in private beta. Sign in to join the waitlist, and
+            we&apos;ll email you when you&apos;re in.
           </Notice>
         ) : null}
       </Card>

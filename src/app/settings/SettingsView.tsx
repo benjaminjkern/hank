@@ -367,7 +367,7 @@ export function SettingsView({
             <ServerKeyNote>
               {deepseekKey.canUseServerKey
                 ? "This instance runs on its own API key, so there's nothing for you to set up."
-                : "This instance runs on its own API key, and your account hasn't been given access to it yet. Hank will offer to send the request when you try to chat."}
+                : "Hank is in private beta and your account is on the waitlist. We'll email you when you're in."}
             </ServerKeyNote>
           </Section>
         ) : null}
