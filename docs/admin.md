@@ -16,15 +16,26 @@ Use it directly in any new admin server component or route handler. For mutation
 
 | Page | What it shows / does |
 | ---- | -------------------- |
-| [`/admin`](../src/app/admin/page.tsx) | Index — cards (Notes / Deletions / Usage / Runs / Users) with headline counts. Read-only. |
+| [`/admin`](../src/app/admin/page.tsx) | Index — cards (Notes / Deletions / Usage / Runs / Board readers / Users / Feedback) with headline counts. Read-only. |
 | [`/admin/notes`](../src/app/admin/notes/page.tsx) | Open + recently-dismissed `AdminNote` rows grouped by `category`, sorted severity → occurrenceCount → lastSeenAt. Dismiss (`POST /api/admin/notes/[id]/dismiss`) clears a note from the page AND resets the dedup chain. Rows are written only by the offline audit harnesses; runtime agents neither write nor read them. See [AdminNote: single write path + categories](#adminnote-single-write-path--categories). |
 | [`/admin/deletions`](../src/app/admin/deletions/page.tsx) | Companies and Jobs with `deletionRecommendedAt != null`. Hard delete (cascades) or dismiss (clear flag) — four routes under [/api/admin/deletions/](../src/app/api/admin/deletions/). |
 | [`/admin/usage`](../src/app/admin/usage/page.tsx) | Cost totals, bill-source split (server-key vs user-key, off `TokenUsage.billedToServer`), cache-hit rate, per-operation/model/user tables, 30-day Pacific-time daily-cost chart, top sessions. `?user=<id>` / `?session=<id>` filter every section. Read-only. See [docs/cost.md](cost.md#server-key-vs-user-key-spend). |
-| [`/admin/users`](../src/app/admin/users/page.tsx) | All users with own-key status, the `canUseServerKey` toggle (server action), `isAdmin`, signup date. |
+| [`/admin/users`](../src/app/admin/users/page.tsx) | Who may spend the server's key and how much of it, who is owed an email, and account deletion — see [Users](#users-adminusers) below. |
+| [`/admin/feedback`](../src/app/admin/feedback/page.tsx) | What users wrote in the Feedback box (top bar) and at the end of a trial, newest first, each with a link to its author's session. Read-only. A new entry also pushes `notifyAdmin` (who sent it, never the text). |
 | [`/admin/runs`](../src/app/admin/runs/page.tsx) | Run-tree inspector — see [Run-tree inspector](#run-tree-inspector-adminruns) below. Read-only. |
 | [`/admin/push-subscribe`](../src/app/admin/push-subscribe/page.tsx) | Per-device Web Push registration (upserts a `PushSubscription` row); lists saved devices with delete + "send test" buttons. See [AGENTS.md → Web Push gotchas](../AGENTS.md#web-push-gotchas). |
 
 The TopBar pill ([TopBar.tsx](../src/client/components/Layout/TopBar.tsx)) is the only entry point — it links to `/admin` when `user.isAdmin`. If you want "N open admin items" surfaced again, do it as a count on the TopBar pill, not a second chip.
+
+## Users (`/admin/users`)
+
+One row per account; every control is a server action in [users/actions.ts](../src/app/admin/users/actions.ts), each opening with `requireAdmin()`. The filters across the top (All / Waiting / Granted / Follow-up due) are counts of the same rows.
+
+- **Access** — the `canUseServerKey` grant. Ungranted rows carry a checkbox; selecting any swaps the filters for a bulk bar (Cap switch, dollar amount, **Grant access**). Both the row switch and the bulk bar go through [`grantServerKeyAccess`](../src/server/platform/llm/grantServerKeyAccess.ts): a **first** grant sets the account's budget (the bar's amount; `TRIAL_BUDGET_USD` from the row switch), a re-grant leaves the budget as it was. A granted account that hasn't agreed to the terms shows "terms not agreed" — it still can't chat ([llm-providers.md → Axis B](llm-providers.md#axis-b--which-key-pays-for-the-chosen-provider)).
+- **Cap** — `User.serverKeyBudgetUsd`, null when the switch is off. Switching it on caps the account at what it has already spent plus `TRIAL_BUDGET_USD`, so capping someone mid-use starts their allowance from now instead of ending it on the spot. The amount is editable in place; raising it is how a spent trial is extended. Spend is server-billed `TokenUsage` priced by `costOf` ([cost.md → Per-account budget](cost.md#per-account-budget-on-the-server-key)).
+- **Email** — nothing is sent by the app. **Invite** and **Follow up** are `mailto:` links that open the admin's own mail client with a draft ([outreachEmails.ts](../src/app/admin/users/outreachEmails.ts)), and clicking one stamps `inviteEmailedAt` / `followUpEmailedAt`; **Undo** clears the stamp if the mail was never sent. The follow-up draft includes a call link only when `FEEDBACK_CALL_URL` is set.
+- **Follow-up due** — [`followUpDue`](../src/app/admin/users/followUp.ts), computed per row: an invited account that hasn't been followed up, hasn't sent feedback, and hasn't spent its budget is due 48h after the invite if it never used the app since, or 24h after its last use if it did. One follow-up per account. The button fills in when it's due.
+- **Delete** — [`deleteUserAccount`](../src/server/entities/profile/deleteUserAccount.ts) removes the account and every row recorded about its owner (transcripts, memory, résumé and attachments, applications and timelines, usage and run captures, feedback, sign-in sessions) in one transaction. The shared `Company` / `Job` rows stay — they describe employers, not the user. It refuses an admin account and an account with a reply in flight. There is no self-serve delete; this button is how a deletion request is honoured.
 
 ## View any user's session (`/admin/session/[sessionId]`)
 

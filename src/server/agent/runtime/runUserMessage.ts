@@ -21,6 +21,12 @@
 // Every path to a missing key throws one of two error types, so catching them
 // here needs no probe of its own.
 //
+// The budget gate is the opposite, and deliberately: a spent budget is nothing
+// the user can fix by retrying, so the message is refused BEFORE anything is
+// written (the client hands the text back to the composer). Once a run is
+// open, the budget no longer stops it — only the ceiling does, by aborting the
+// run the way Stop would. See platform/runs/serverKeyBudget.ts.
+//
 // What the message MEANS is deliberately not here. Which widget answer commits,
 // which procedure runs next, whether the profile is
 // thin enough to elicit against, what it means that a company ended — all of it
@@ -45,10 +51,16 @@ import { classifyLlmError } from "@/server/platform/llm/classifyLlmError";
 import {
   NoAnthropicKeyError,
   NoDeepseekKeyError,
+  ServerKeyBudgetSpentError,
 } from "@/server/platform/llm/resolveClient";
 import { withCaptureContext } from "@/server/platform/runs/captureContext";
 import { newRunTreeId } from "@/server/platform/runs/ids";
 import { openRunTrace } from "@/server/platform/runs/runTrace";
+import {
+  isServerKeyBudgetSpent,
+  loadServerKeyBudget,
+  watchServerKeyCeiling,
+} from "@/server/platform/runs/serverKeyBudget";
 // The one sanctioned runtime→domain edge: runUserMessage opens THE RUN and
 // hands the message to runChat. This import IS the handoff — see AGENTS.md
 // "runtime/ is the one part of agent/ that may not know what a company is".
@@ -89,6 +101,15 @@ type RunUserMessageArgs = {
 const RUN_MAX_AGE_MS = 5 * 60_000;
 
 export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
+  if (isServerKeyBudgetSpent(await loadServerKeyBudget(args.userId))) {
+    await args.say({
+      type: "error",
+      code: "SERVER_KEY_BUDGET_SPENT",
+      message: "This account's free usage has run out.",
+    });
+    return;
+  }
+
   // 1. Get/create the active session. Scenarios can pass `sessionIdOverride` to
   // target the test session instead.
   const sessionId =
@@ -127,6 +148,11 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
     }
   }
   registerActiveRun(sessionId, args.userId, runController);
+  // Spending up to the ceiling mid-run ends it as a Stop: what was said is
+  // saved, and the client learns why from its end-of-turn refetch.
+  const stopWatchingCeiling = watchServerKeyCeiling(args.userId, () =>
+    runController.abort(),
+  );
 
   // Run-tree capture (admin /admin/runs): one id for this whole runUserMessage
   // call. Stamped on every ChatMessage / TokenUsage / SubAgentRun row it (and
@@ -172,7 +198,11 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
     // arrives — runAgentTurn already turns it into `stopped`. Either way it's a
     // clean end, and letting it out of the run would surface the abort as a
     // chat error banner instead of the stopped pill.
-    if (isUserAbortError(err)) {
+    //
+    // The budget ceiling is the same clean end: reaching it aborts the run, and
+    // this error is just what a call sees if it asks for the key in the moment
+    // before that abort lands.
+    if (isUserAbortError(err) || err instanceof ServerKeyBudgetSpentError) {
       await args.say({ type: "stopped" });
       await args.say({ type: "done" });
     } else if (
@@ -213,6 +243,7 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
       throw err;
     }
   } finally {
+    stopWatchingCeiling();
     clearActiveRun(sessionId);
     await runTrace.save();
   }

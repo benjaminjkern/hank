@@ -7,12 +7,11 @@ import { useChatStore } from "@/client/chatStore";
 import { IconButton } from "@/client/components/ui/Button";
 import { Card } from "@/client/components/ui/Card";
 import { pressable } from "@/client/components/ui/interaction";
+import { Switch } from "@/client/components/ui/Switch";
 import { tint } from "@/shared/theme";
 import { dayKey } from "@/shared/utils/date";
 import { nowMs } from "@/shared/utils/now";
 import type { Advancement } from "@/shared/views/analytics";
-
-import { Switch } from "../shared/Switch";
 
 import { ActivityHeatmap, type HoverTip } from "./ActivityHeatmap";
 import { categorySummary } from "./advancements";

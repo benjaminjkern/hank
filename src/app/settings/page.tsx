@@ -1,9 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/platform/auth/currentUser";
-import {
-  allowUserApiKeys,
-  hasServerKeyAccess,
-} from "@/server/platform/deployment";
+import { allowUserApiKeys } from "@/server/platform/deployment";
 
 import { SettingsView } from "./SettingsView";
 
@@ -16,15 +13,14 @@ export default async function SettingsPage() {
     select: {
       anthropicKeyHint: true,
       anthropicKeyUpdatedAt: true,
-      canUseServerKey: true,
       deepseekKeyHint: true,
       deepseekKeyUpdatedAt: true,
     },
   });
-  // The effective answer, matching what the key resolvers will actually do —
-  // the raw column alone would tell a user they have no access on an instance
-  // that shares its key with everyone.
-  const serverKey = hasServerKeyAccess(row.canUseServerKey);
+  // The session's answer is the effective one, matching what the key resolvers
+  // will actually do — the raw column alone would tell a user they have no
+  // access on an instance that shares its key with everyone.
+  const serverKey = user.canUseServerKey;
   return (
     <SettingsView
       identity={{

@@ -4,7 +4,7 @@ import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 
 import { prisma } from "../../db/prisma";
-import { authMode, hasServerKeyAccess, oauthProviders } from "../deployment";
+import { authMode, oauthProviders, serverKeyAccess } from "../deployment";
 import { notifyAdmin } from "../notifications/pushAdmin";
 
 declare module "next-auth" {
@@ -20,6 +20,9 @@ declare module "next-auth" {
       hasAnthropicKey: boolean;
       hasDeepseekKey: boolean;
       canUseServerKey: boolean;
+      // An admin granted the server key and the account hasn't agreed to the
+      // current terms yet — the one blocked state the user clears themself.
+      termsPending: boolean;
     } & DefaultSession["user"];
   }
   interface User {
@@ -27,6 +30,7 @@ declare module "next-auth" {
     anthropicKeyEncrypted?: string | null;
     deepseekKeyEncrypted?: string | null;
     canUseServerKey?: boolean;
+    termsAcceptedVersion?: string | null;
   }
 }
 
@@ -72,9 +76,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // The EFFECTIVE answer, not the raw column — the key resolvers gate on
       // the same function, so a UI that read the column alone would show a
       // blocked state to a user the server will happily serve.
-      session.user.canUseServerKey = hasServerKeyAccess(
-        Boolean(user.canUseServerKey),
-      );
+      const access = serverKeyAccess({
+        canUseServerKey: Boolean(user.canUseServerKey),
+        termsAcceptedVersion: user.termsAcceptedVersion ?? null,
+        isAdmin: Boolean(user.isAdmin),
+      });
+      session.user.canUseServerKey = access === "granted";
+      session.user.termsPending = access === "terms_pending";
       return session;
     },
   },

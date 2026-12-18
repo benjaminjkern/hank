@@ -1,5 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { hasServerKeyAccess } from "@/server/platform/deployment";
+import { assertUnderServerKeyCeiling } from "@/server/platform/runs/serverKeyBudget";
 
 import { decryptApiKey } from "./keyCrypto";
 
@@ -7,9 +8,10 @@ import { decryptApiKey } from "./keyCrypto";
 // resolveAnthropicKey.ts. Precedence:
 //   1. User's own decrypted key (deepseekKeyEncrypted), if set
 //   2. process.env.DEEPSEEK_API_KEY, only when hasServerKeyAccess() says so —
-//      the user's canUseServerKey grant OR the instance-wide
-//      SERVER_KEY_BY_DEFAULT. One gate covers BOTH server keys; there is no
-//      separate DeepSeek flag.
+//      the user's canUseServerKey grant (with the terms agreed to) OR the
+//      instance-wide SERVER_KEY_BY_DEFAULT. One gate covers BOTH server keys;
+//      there is no separate DeepSeek flag. An account with a budget is refused
+//      it at the ceiling (ServerKeyBudgetSpentError).
 //   3. NoDeepseekKeyError
 // `billedToServer` reports which key paid (false = user's own, true = server
 // fallback) so callers can thread it into recordUsage.
@@ -27,7 +29,13 @@ export async function resolveDeepseekApiKey(
 ): Promise<{ key: string; billedToServer: boolean }> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { deepseekKeyEncrypted: true, canUseServerKey: true },
+    select: {
+      deepseekKeyEncrypted: true,
+      canUseServerKey: true,
+      termsAcceptedVersion: true,
+      isAdmin: true,
+      serverKeyBudgetUsd: true,
+    },
   });
   if (!user) throw new NoDeepseekKeyError("User not found");
   if (user.deepseekKeyEncrypted)
@@ -38,12 +46,15 @@ export async function resolveDeepseekApiKey(
       }),
       billedToServer: false,
     };
-  if (hasServerKeyAccess(user.canUseServerKey)) {
+  if (hasServerKeyAccess(user)) {
     const serverKey = process.env.DEEPSEEK_API_KEY;
-    if (serverKey) return { key: serverKey, billedToServer: true };
-    throw new NoDeepseekKeyError(
-      "Server key access is granted, but DEEPSEEK_API_KEY is not set",
-    );
+    if (!serverKey) {
+      throw new NoDeepseekKeyError(
+        "Server key access is granted, but DEEPSEEK_API_KEY is not set",
+      );
+    }
+    await assertUnderServerKeyCeiling(userId, user.serverKeyBudgetUsd);
+    return { key: serverKey, billedToServer: true };
   }
   throw new NoDeepseekKeyError();
 }

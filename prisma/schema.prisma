@@ -36,6 +36,20 @@ model User {
   // Set when a blocked user asks an admin for that grant; null = never asked.
   // Overwritten on re-request, so it reads as "waiting since".
   accessRequestedAt        DateTime?
+  // When canUseServerKey was last switched on. Null = never granted. Grants made
+  // before this column existed carry the request (or signup) time instead.
+  serverKeyGrantedAt       DateTime?
+  // The most server-key spend this account may run up, in USD. Null = no cap.
+  // A first grant sets it; platform/runs/serverKeyBudget.ts enforces it.
+  serverKeyBudgetUsd       Float?
+  // The terms this account agreed to, and when. An invite-gated instance holds
+  // the server key back until the version matches shared/terms.ts.
+  termsAcceptedAt          DateTime?
+  termsAcceptedVersion     String?
+  // Emails the admin sent by hand, stamped from /admin/users so the page can
+  // say who is still owed one. An account gets one follow-up, ever.
+  inviteEmailedAt          DateTime?
+  followUpEmailedAt        DateTime?
   anthropicKeyEncrypted    String?
   anthropicKeyHint         String?
   anthropicKeyUpdatedAt    DateTime?
@@ -58,6 +72,7 @@ model User {
   clientEvents  ClientEvent[]
   companyEvents CompanyEvent[]
   companySuggestions CompanySuggestion[]
+  feedback      Feedback[]
 }
 
 // -- Auth.js (NextAuth v5) tables ----------------------------------------
@@ -1162,4 +1177,25 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// -- Feedback (what users tell the operator) ------------------------------
+// Written by platform/feedback/submitFeedback.ts, read at /admin/feedback.
+
+enum FeedbackSource {
+  TOP_BAR // the Feedback button that is always in the top bar
+  BUDGET_SPENT // the form shown in place of the composer once the budget is spent
+}
+
+model Feedback {
+  id        String         @id @default(cuid())
+  userId    String
+  createdAt DateTime       @default(now())
+  body      String
+  source    FeedbackSource
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
 }
