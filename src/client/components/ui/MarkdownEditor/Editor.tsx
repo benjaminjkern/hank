@@ -107,14 +107,21 @@ export default function Editor({
     editor.commands.setContent(next.document, { emitUpdate: false });
   }, [editor, value]);
 
-  const empty = useEditorState({
+  // The placeholder stands in for a document nobody has started: one empty
+  // paragraph. An empty heading or list item is already something, and shows
+  // its own label or bullet, so the placeholder steps aside for it.
+  const untouched = useEditorState({
     editor,
-    selector: ({ editor: current }) => current.isEmpty,
+    selector: ({ editor: current }) => {
+      const { doc } = current.state;
+      const only = doc.childCount === 1 ? doc.firstChild : null;
+      return only?.type.name === "paragraph" && only.content.size === 0;
+    },
   });
 
   return (
     <>
-      {empty && (
+      {untouched && (
         <span data-editor-placeholder="" aria-hidden>
           {placeholder}
         </span>

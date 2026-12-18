@@ -3,7 +3,7 @@
 import { Suspense, lazy, useSyncExternalStore } from "react";
 import styled, { css } from "styled-components";
 
-import { fieldCss } from "../Field";
+import { fieldCss, fieldStatesCss } from "../Field";
 import { MarkdownProse } from "../MarkdownProse";
 import { proseStyles } from "../prose";
 
@@ -16,20 +16,45 @@ type Variant = "page" | "field";
 
 // The padding belongs to the editable itself, not to this box, so a click
 // anywhere inside the border lands in the text.
-const Surface = styled.div<{ $variant: Variant; $minHeight: number }>`
+const Surface = styled.div<{
+  $variant: Variant;
+  $minHeight: number;
+  $editable: boolean;
+}>`
   ${proseStyles}
-  --editor-padding: 0px;
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: ${({ $minHeight }) => $minHeight}px;
+  border-radius: ${({ theme }) => theme.radius.md};
 
   ${({ $variant }) =>
-    $variant === "field" &&
+    $variant === "field"
+      ? css`
+          ${fieldCss(":focus-within")}
+          --editor-padding: ${({ theme }) => theme.space.md};
+        `
+      : css`
+          /* The border a page shows while it's hovered or typed in sits
+             outside the text column: the box is its padding wider than its
+             slot on each side, so the words line up with whatever is above
+             them whether the border is showing or not. */
+          --editor-padding: ${({ theme }) => theme.space.md};
+          margin: 0 calc(-1px - ${({ theme }) => theme.space.md});
+          border: 1px solid transparent;
+        `}
+
+  /* A page is a field with nothing drawn at rest: the mouse brings up its
+     border and the caret its focus ring, and it never takes the fill. */
+  ${({ $variant, $editable }) =>
+    $variant === "page" &&
+    $editable &&
     css`
-      ${fieldCss(":focus-within")}
-      --editor-padding: ${({ theme }) => theme.space.md};
-      border-radius: ${({ theme }) => theme.radius.md};
+      ${fieldStatesCss(":focus-within")}
+      /* With no hover to bring it up, the border is always there. */
+      @media (hover: none) {
+        border-color: ${({ theme }) => theme.colors.border};
+      }
     `}
   font-size: 14px;
   /* iOS Safari zooms into a focused editable under 16px — the same reason
@@ -48,6 +73,32 @@ const Surface = styled.div<{ $variant: Variant; $minHeight: number }>`
     flex: 1;
     padding: var(--editor-padding);
     outline: none;
+  }
+  & > div > [contenteditable] {
+    cursor: text;
+  }
+
+  /* An empty heading's name, in the heading's own size (extensions.ts). It
+     takes no room, so the caret sits where the first letter will go. */
+  [data-empty-label]::before {
+    content: attr(data-empty-label);
+    float: left;
+    height: 0;
+    color: ${({ theme }) => theme.colors.textSubtle};
+    pointer-events: none;
+  }
+
+  /* Where a click would put the caret (hoverCaret.ts). */
+  [data-hover-caret] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: ${({ theme }) => theme.colors.textSubtle};
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity ${({ theme }) => theme.motion.fast};
   }
 
   /* Drawn over the first line rather than in it, so it sits in the same place
@@ -117,7 +168,7 @@ export function MarkdownEditor({
   );
 
   return (
-    <Surface $variant={variant} $minHeight={minHeight}>
+    <Surface $variant={variant} $minHeight={minHeight} $editable={!readOnly}>
       {readOnly || !inBrowser ? (
         asProse
       ) : (
