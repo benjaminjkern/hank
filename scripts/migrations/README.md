@@ -25,9 +25,11 @@ name which one applies, write the SQL.
 
 **"It has to match a TS function exactly" is not one of them.** Define the shared
 expression once as a `pg_temp` function and call it on both sides of whatever
-join needs it — then the two halves can't drift, which was the worry. Validate by
-running the migration inside `BEGIN … ROLLBACK` against real data and diffing the
-counts before shipping.
+join needs it — then the two halves can't drift, which was the worry. Create it
+with `CREATE OR REPLACE`: an empty database applies every migration in one
+session, so a temp function an earlier migration defined is still there.
+Validate by running the migration inside `BEGIN … ROLLBACK` against real data and
+diffing the counts before shipping.
 
 ## Every script is paired with a gate migration
 
