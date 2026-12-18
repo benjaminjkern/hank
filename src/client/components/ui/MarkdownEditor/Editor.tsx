@@ -77,6 +77,11 @@ export default function Editor({
   );
 
   const editor = useEditor({
+    // On a Next.js page Tiptap otherwise hands back null for the first render,
+    // so a server-rendered editor can't mismatch on hydration. This component
+    // only ever mounts in the browser — MarkdownEditor draws the server's
+    // version itself — so the editor exists from the first render.
+    immediatelyRender: true,
     extensions: editorExtensions,
     content: initial.document,
     editorProps,
