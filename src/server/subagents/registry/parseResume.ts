@@ -5,11 +5,10 @@ import type {
 } from "@/server/subagents/lib/types";
 
 // Audit history: passed scripts/regression/sub-agents/parse-resume.ts on
-// claude-sonnet-4-6; not yet re-run on sonnet-5-5. It reads no file — the résumé
-// arrives as text (readPdf's transcription of a PDF, mammoth's extraction of a
-// .docx) — so nothing ties it to Anthropic, and a DeepSeek model is an option
-// once that harness passes on one.
-const MODEL: LlmModel = "claude-sonnet-5-5";
+// claude-sonnet-4-6; not yet run on DeepSeek. It reads only text (readPdf's
+// transcription of a PDF, mammoth's extraction of a .docx). pro, not flash: a
+// whole-note merge is grounded generation with nothing that checks itself.
+const MODEL: LlmModel = "deepseek-v4-pro";
 // Room for a full transcription of a long résumé MERGED with an existing
 // background note — the output is the whole note, not this document's share.
 const MAX_TOKENS = 16384;

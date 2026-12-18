@@ -22,9 +22,8 @@ export const MODELS = {
   "deepseek-v4-pro": "deepseek",
   "deepseek-v4-flash": "deepseek",
   // Vision: PDF reading and logo verification send content blocks DeepSeek's
-  // endpoint can't accept. (parse_resume is text-only but still pinned to
-  // Sonnet; see its MODEL comment.) Request shapes some of these reject are
-  // normalized in anthropic.ts.
+  // endpoint can't accept. Request shapes some of these reject are normalized
+  // in anthropic.ts.
   "claude-sonnet-5-5": "anthropic",
   "claude-haiku-4-5": "anthropic",
 } as const satisfies Record<string, LlmProvider>;

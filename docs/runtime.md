@@ -199,7 +199,7 @@ A **procedure** ([procedures/registry/](../src/server/procedures/registry/), one
 
 Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run by the one entry point [`runSubAgent(def, input, ctx)`](../src/server/subagents/lib/runSubAgent.ts): declaring `readTools` (+ raising `maxTurns`, default 1) gives a read-tool loop, declaring `outputSchema` gives a structured payload, declaring neither gives a prose one-shot. See [sub-agents.md](sub-agents.md) for the transform-vs-judgement classification — a prompt-design call, not two mechanisms.
 
-**DeepSeek runs every one of these except three Claude calls**: the two vision ones, which need Claude because DeepSeek rejects image and document blocks, and `parseResumeSubAgent`, which reads only text but stays on the Sonnet it was audited on until its harness is re-run on DeepSeek. The model lives at the call site and nothing may substitute it.
+**DeepSeek runs every one of these except the two vision ones**, which need Claude because DeepSeek rejects image and document blocks. The model lives at the call site and nothing may substitute it.
 
 | Sub-agent | Model | Called by | Role |
 | --- | --- | --- | --- |
@@ -217,7 +217,7 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 | `compactSummarySubAgent` | `deepseek-v4-flash` | `runCompactSession` | Condense the about-to-be-truncated slice into the running summary |
 | `logoVerifierSubAgent` | `claude-haiku-4-5` | `runVerifyCompanyLogo` | **Vision** — is this logo actually this company's? |
 | `readPdfSubAgent` | `claude-sonnet-5-5` | `runReadAttachment`, `mergeResumeIntoBackground` | **Vision** — transcribe one PDF to markdown. The only thing that reads a PDF |
-| `parseResumeSubAgent` | `claude-sonnet-5-5` | `mergeResumeIntoBackground` | Fold a résumé's text into the `resume.md` background (the whole merged note) |
+| `parseResumeSubAgent` | `deepseek-v4-pro` | `mergeResumeIntoBackground` | Fold a résumé's text into the `resume.md` background (the whole merged note) |
 
 ## Profile intake + `runCommitProfile`
 

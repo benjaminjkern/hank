@@ -1,6 +1,6 @@
 # LLM providers (DeepSeek sole, Anthropic vision-only)
 
-Hank runs **every** LLM call — the main chat agent AND all sub-agents — on **DeepSeek** (`deepseek-v4-pro` / `-flash`). DeepSeek exposes an _Anthropic-compatible_ Messages endpoint, so the same `@anthropic-ai/sdk` client talks to it with only `baseURL` + key + model swapped. **Anthropic (Claude) survives only for vision** (reading PDFs + logo verification), which DeepSeek's endpoint can't do. The one exception is `parse_resume`: it reads only text now (`read_pdf` reads the file first), but it stays on the Sonnet it was audited on until [its harness](../scripts/regression/sub-agents/parse-resume.ts) is re-run on DeepSeek.
+Hank runs **every** LLM call — the main chat agent AND all sub-agents — on **DeepSeek** (`deepseek-v4-pro` / `-flash`). DeepSeek exposes an _Anthropic-compatible_ Messages endpoint, so the same `@anthropic-ai/sdk` client talks to it with only `baseURL` + key + model swapped. **Anthropic (Claude) survives only for vision** (reading PDFs + logo verification), which DeepSeek's endpoint can't do.
 
 **There is no provider selection at all.** No per-user toggle, no env override, no capability flag: each call site names one model, and that model's provider serves it. The two vision sub-agents are on Anthropic because they name a Claude model — nothing routes them there.
 
@@ -41,14 +41,14 @@ There is **no DeepSeek→Anthropic provider fallback**: a user missing a DeepSee
 | Call                               | Provider      | Key source (own → server-if-flag → throw)            |
 | ---------------------------------- | ------------- | ---------------------------------------------------- |
 | Core Hank chat + all subagents     | DeepSeek      | own `DEEPSEEK_API_KEY` → server `DEEPSEEK_API_KEY`   |
-| PDF read, logo verify (vision); `parse_resume` | **Anthropic** | own `ANTHROPIC_API_KEY` → server `ANTHROPIC_API_KEY` |
+| PDF read, logo verify (vision) | **Anthropic** | own `ANTHROPIC_API_KEY` → server `ANTHROPIC_API_KEY` |
 
 ### The dual-key consequence (onboarding)
 
 **Chat needs a DeepSeek credential; the two vision features need an Anthropic one.** Both degrade gracefully, so onboarding is never hard-blocked past chat:
 
 - Chat runs on DeepSeek. The chat pre-flight ([runUserMessage.ts](../src/server/agent/runtime/runUserMessage.ts)) resolves the DeepSeek key and says `NO_DEEPSEEK_KEY` if it's absent — this is the **authoritative** first-turn gate. The first-load gate in [page.tsx](../src/app/page.tsx) keys on `hasDeepseekKey || hasServerKeyAccess(...)` (best-effort; it can't see whether `DEEPSEEK_API_KEY` is set in the env, so the runtime gate is the real one).
-- Résumé upload without Anthropic → structured `{ ok:false, error }` from the [résumé route](../src/app/api/documents/resume/route.ts); the user just types their background (résumé is optional).
+- A PDF résumé upload without Anthropic → structured `{ ok:false, error }` from the [résumé route](../src/app/api/documents/resume/route.ts); the user uploads a .docx or just types their background (résumé is optional). A .docx résumé needs only DeepSeek.
 - A PDF attached in chat without Anthropic → [`read_attachment`](../src/server/tools/registry/readAttachment.ts) returns an `is_error` result and Hank says he couldn't read it; the chat key-blocker never fires for it.
 - Logo verify without Anthropic → [logoVerifier.ts](../src/server/subagents/registry/logoVerifier.ts) returns `uncertain` / no write; the UI falls back to the monogram. A vision failure **never** reaches the chat key-blocker (its throws are swallowed / converted to `is_error` tool_results inside the agent loop).
 
@@ -80,7 +80,7 @@ const MODEL: LlmModel = "deepseek-v4-flash";
 | ------------------- | ------------------------------------------------------ |
 | `deepseek-v4-pro`   | default for anything unaudited                         |
 | `deepseek-v4-flash` | ~3× cheaper than pro; sub-agents that pass audit on it |
-| `claude-*`          | vision, plus `parse_resume` until it's re-audited       |
+| `claude-*`          | vision only                                            |
 
 **Governing principle:** flash holds when the task self-verifies (e.g. `company_basic_info`'s URL hunt checks itself via `test_scrape`) or is bounded extraction/gating; use **pro** for grounded generation/coherence with **no self-verification loop** (flash fabricates or restarts the conversation there). Each pin carries its audit history as a comment above the const — read it and re-audit before moving one.
 
