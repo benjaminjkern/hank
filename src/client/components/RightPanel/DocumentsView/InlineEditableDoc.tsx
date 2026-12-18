@@ -3,11 +3,8 @@
 import { useState } from "react";
 import styled from "styled-components";
 
-import { TextArea } from "@/client/components/ui/Field";
-import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { MarkdownEditor } from "@/client/components/ui/MarkdownEditor";
 import type { EditableDocKind } from "@/shared/editableDocs";
-
-import { CardHint, EmptyHint, Prose } from "./styles";
 
 import type { SaveTone } from "./types";
 
@@ -18,22 +15,19 @@ function saveToneLabel(t: SaveTone): string {
   return "";
 }
 
-// One editable markdown doc. No view/edit mode switch — the textarea is always
-// live and saves when you click away (matching the cover-letter / short-answer
-// editors). `label` is rendered only for inline use (e.g. resume framing
-// notes); on its own sub-page the SubTitle carries the name and no label is
-// passed.
+// One editable markdown doc, typed straight onto its card. No view/edit mode
+// switch — the document is always live and saves when you click away (matching
+// the cover-letter / short-answer editors). `label` names the document for a
+// screen reader; the sub-page's own title is what a sighted reader sees.
 export function InlineEditableDoc({
   label,
-  hint,
   doc,
   value,
   readOnly,
   placeholder,
   onSaved,
 }: {
-  label?: string;
-  hint?: string;
+  label: string;
   doc: EditableDocKind;
   value: string;
   readOnly: boolean;
@@ -57,18 +51,18 @@ export function InlineEditableDoc({
     }
   }
 
-  async function save() {
-    if (draft === savedValue) return;
+  async function save(content: string) {
+    if (content === savedValue) return;
     setTone("saving");
     try {
       const res = await fetch("/api/documents/memory", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ doc, content: draft }),
+        body: JSON.stringify({ doc, content }),
       });
       if (!res.ok) throw new Error();
-      setSavedValue(draft);
-      onSaved(draft);
+      setSavedValue(content);
+      onSaved(content);
       setTone("saved");
       setTimeout(() => setTone("idle"), 1500);
     } catch {
@@ -76,58 +70,43 @@ export function InlineEditableDoc({
     }
   }
 
-  if (readOnly) {
-    return (
-      <div>
-        {label && <FieldLabel style={{ marginBottom: 4 }}>{label}</FieldLabel>}
-        {hint && <CardHint>{hint}</CardHint>}
-        {value.trim() ? (
-          <Prose>{value}</Prose>
-        ) : (
-          <EmptyHint>{placeholder}</EmptyHint>
-        )}
-      </div>
-    );
-  }
-
   return (
     <div>
-      <FieldHead>
-        {label ? <FieldLabel>{label}</FieldLabel> : <span />}
-        <SaveNote $tone={tone}>{saveToneLabel(tone)}</SaveNote>
-      </FieldHead>
-      {hint && <CardHint>{hint}</CardHint>}
-      <DocEditor
+      {!readOnly && (
+        <SaveRow>
+          <SaveNote $tone={tone}>{saveToneLabel(tone)}</SaveNote>
+        </SaveRow>
+      )}
+      <MarkdownEditor
+        variant="page"
+        label={label}
         value={draft}
+        readOnly={readOnly}
         placeholder={placeholder}
-        onChange={(e) => setDraft(e.target.value)}
+        minHeight={200}
+        onChange={setDraft}
         onFocus={() => setFocused(true)}
-        onBlur={() => {
+        onBlur={(content) => {
           setFocused(false);
-          void save();
+          void save(content);
         }}
       />
     </div>
   );
 }
 
-const FieldHead = styled.div`
+// The save state floats in the card's top-right corner rather than holding a
+// row open above the document's first line.
+const SaveRow = styled.div`
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${({ theme }) => theme.space.sm};
-  margin-bottom: 4px;
-  min-height: 14px;
-`;
-
-const FieldLabel = styled(SectionLabel)``;
-
-const DocEditor = styled(TextArea)`
-  min-height: 200px;
+  justify-content: flex-end;
+  height: 0;
 `;
 
 const SaveNote = styled.span<{ $tone: SaveTone }>`
   font-size: 11px;
+  line-height: 14px;
+  transform: translateY(-14px);
   color: ${({ theme, $tone }) =>
     $tone === "error"
       ? theme.colors.danger

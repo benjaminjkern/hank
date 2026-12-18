@@ -30,14 +30,6 @@ export const CardHint = styled.div`
   margin-bottom: ${({ theme }) => theme.space.md};
 `;
 
-export const Prose = styled.div`
-  font-size: 13px;
-  color: ${({ theme }) => theme.colors.text};
-  white-space: pre-wrap;
-  line-height: 1.55;
-  word-break: break-word;
-`;
-
 export const EmptyHint = styled.div`
   font-size: 12px;
   color: ${({ theme }) => theme.colors.textSubtle};

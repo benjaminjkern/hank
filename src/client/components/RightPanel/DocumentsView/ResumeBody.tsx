@@ -6,6 +6,7 @@ import styled from "styled-components";
 import { Button, ButtonLink } from "@/client/components/ui/Button";
 import { SectionLabel } from "@/client/components/ui/SectionLabel";
 import { withImpersonate } from "@/shared/impersonation";
+import { documentsSubPageLabel } from "@/shared/panelMode";
 
 import { ConfirmRemoveButton } from "../shared/applicationArtifacts";
 
@@ -115,6 +116,7 @@ export function ResumeBody({
       {uploadError && <ErrorNote>{uploadError}</ErrorNote>}
 
       <InlineEditableDoc
+        label={documentsSubPageLabel("resume")}
         doc="resume"
         value={background}
         readOnly={readOnly}

@@ -5,6 +5,7 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { withImpersonate } from "@/shared/impersonation";
+import { documentsSubPageLabel } from "@/shared/panelMode";
 import type { DocumentArtifact } from "@/shared/views/documents";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
 
@@ -138,6 +139,7 @@ export function DocumentsView() {
       >
         <CardPad>
           <InlineEditableDoc
+            label={documentsSubPageLabel("profile")}
             doc="profile"
             value={data.docs.profile}
             readOnly={readOnly}
@@ -157,6 +159,7 @@ export function DocumentsView() {
       >
         <CardPad>
           <InlineEditableDoc
+            label={documentsSubPageLabel("frequent")}
             doc="frequent_questions"
             value={data.docs.frequentQuestions}
             readOnly={readOnly}

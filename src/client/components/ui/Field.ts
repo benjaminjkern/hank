@@ -3,8 +3,10 @@ import styled, { css } from "styled-components";
 import { tint } from "@/shared/theme";
 
 // What every text field shares. The focus ring is the accent border plus a
-// soft halo, matching the chat composer.
-const fieldCss = css`
+// soft halo, matching the chat composer. `focused` is the selector that means
+// "the caret is in here": the field itself, or — for a box that wraps its own
+// editable (MarkdownEditor) — anything inside it.
+export const fieldCss = (focused: ":focus" | ":focus-within") => css`
   font-family: inherit;
   font-size: 13px;
   color: ${({ theme }) => theme.colors.text};
@@ -19,10 +21,10 @@ const fieldCss = css`
   &::placeholder {
     color: ${({ theme }) => theme.colors.textSubtle};
   }
-  &:hover:not(:focus):not(:disabled) {
+  &:hover:not(${focused}):not(:disabled) {
     border-color: ${({ theme }) => theme.colors.borderStrong};
   }
-  &:focus {
+  &${focused} {
     border-color: ${({ theme }) => theme.colors.accent};
     box-shadow: 0 0 0 3px ${({ theme }) => tint(theme.colors.accent, 20)};
   }
@@ -31,20 +33,20 @@ const fieldCss = css`
 // Single-line fields are fully round; multi-line ones take the row radius,
 // since a tall pill stops reading as a pill.
 export const TextInput = styled.input`
-  ${fieldCss}
+  ${fieldCss(":focus")}
   border-radius: 999px;
   padding: 8px 14px;
 `;
 
 export const Select = styled.select`
-  ${fieldCss}
+  ${fieldCss(":focus")}
   border-radius: 999px;
   padding: 3px 10px;
   cursor: pointer;
 `;
 
 export const TextArea = styled.textarea`
-  ${fieldCss}
+  ${fieldCss(":focus")}
   width: 100%;
   resize: vertical;
   line-height: 1.55;
