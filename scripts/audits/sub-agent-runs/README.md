@@ -55,7 +55,7 @@ covered by qa-audit + session-audit.
 
 ```bash
 pnpm audit:sub-agent-runs                       # audit all new runs since the cursor
-pnpm audit:sub-agent-runs --dry-run             # zero-spend, zero-write, no cursor advance
+pnpm audit:sub-agent-runs --dry-run             # still calls the grader; no AdminNotes, no cursor advance
 pnpm audit:sub-agent-runs --only shortlist_jobs # one operation
 pnpm audit:sub-agent-runs --since-iso 2026-06-20T00:00:00Z   # ignore cursor, start from a date
 pnpm audit:sub-agent-runs --chunk-size 8 --model claude-sonnet-5-5

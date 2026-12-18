@@ -5,10 +5,8 @@
 // they appear) fall back to a generic note and are treated as zero-coverage.
 
 export const OPERATION_PURPOSE: Record<string, string> = {
-  name_extraction:
-    "Extract the company name(s) the user wants to track from their free-form message. Must not invent names or grab conversational noise.",
   scan_job:
-    "Give a per-job match/skip verdict for one posting against the user's thesis + profile, with a close reason on skip. Thesis-coherent, not keyword-matched.",
+    "Give an absolute could-this-be-shortlisted verdict for one posting against the user's thesis + profile, with a close reason on skip. Thesis-coherent, not keyword-matched.",
   profile_enrichment_check:
     "Decide whether the user's profile is enriched enough to leave profile-building, and if not, which slots are still missing. Correct ok/notOk + honest missing-slot labels.",
   enrich_job:
@@ -17,10 +15,8 @@ export const OPERATION_PURPOSE: Record<string, string> = {
     "Vision-verify whether a candidate favicon/logo actually belongs to the company: correct / wrong / uncertain (+ a better URL when wrong).",
   compact_summary:
     "Summarize an about-to-be-truncated transcript, capturing context that would otherwise be lost without restating durable state already in memory.",
-  company_suggestions:
-    "Suggest additional companies to watch that match the user's direction, without duplicating the existing watchlist or padding the roster.",
-  shortlist_reject_summary:
-    "After the user rejects shortlist picks, synthesize grounded per-job skip notes + decide whether any of it warrants a memory write.",
+  find_companies:
+    "Suggest companies to add to the watchlist that match the user's thesis and any direction from chat, without duplicating the watchlist, re-proposing the shape of companies they closed, or padding the list.",
   parse_resume:
     "Fold a résumé's text into the user's background note: a full transcription merged with what's already there, faithfully — no embellishment, no invented experience, no contact-info leakage, nothing from the existing note lost.",
   read_pdf:
@@ -28,15 +24,17 @@ export const OPERATION_PURPOSE: Record<string, string> = {
   memory_consolidation:
     "At compaction, write durable multi-path memory updates from the transcript (profile.md, companies/{slug}.md, …). Specific + warranted, no trivial writes.",
   application_drafting:
-    "Draft a cover letter / short answers grounded in the actual application form + the user's resume and reuse material — in the user's voice, no fabrication.",
+    "Draft one application artifact (the cover letter, or one short answer) grounded in the actual application form + the user's resume and reuse material — in the user's voice, no fabrication.",
   application_decider:
     "Route each application-form question to draft / skip / ask_user and produce a cover letter. Adjacency isn't support; a fill-in fact is skip even when the material has it; reuse a prior answer over re-asking.",
+  application_critic:
+    "Review a drafted application the way a recruiter would, knowing only the posting, the resume, and the user's other applications to the same company: flag unsupported or contradictory claims and generic, off-question, or wrong-company answers.",
   shortlist_jobs:
-    "Relatively rank a company's scanned roles and pick the ones worth shortlisting. Honor seniority/track, hard vetoes, and never fabricate fit.",
+    "Propose a pick / borderline / pass stance for each of a company's scanned roles, relative to each other. Honor seniority/track, hard vetoes, and never fabricate fit; a pass closes the role if the board is committed as-is.",
   pre_scan_job_batch:
     "Bulk-bucket a company's postings on metadata alone (location, domain, role type) before the expensive scan. Don't over-skip plausible roles.",
-  discovery_search:
-    "Web-search for companies matching the user's direction, deduped and inside the stated stage band. Direction-match, not generic name-dropping.",
   company_basic_info:
     "Web-search to rediscover a company's canonical careers/ATS URL + name + a rich description for the watchlist-add / fetch-jobs-for-company paths.",
+  board_recipe:
+    "For a careers page the deterministic readers couldn't parse, work out a declarative plan for reading it and verify it against the live board. Never emit postings, and never accept a plan that reads navigation or duplicates as jobs.",
 };

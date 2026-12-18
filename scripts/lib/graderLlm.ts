@@ -289,8 +289,15 @@ async function runAgentQuery(args: {
     },
   })) {
     if (message.type === "assistant" && message.error) {
+      // `error` is a coarse code (often just "unknown"); the API's own
+      // message, e.g. a model the bundled Claude Code is too old for, is
+      // the assistant text.
+      const detail = message.message.content
+        .map((b) => (b.type === "text" ? b.text : ""))
+        .join(" ")
+        .trim();
       throw new Error(
-        `Agent SDK error (${message.error}) — check CLAUDE_CODE_OAUTH_TOKEN / subscription access`,
+        `Agent SDK error (${message.error})${detail ? `: ${detail}` : ""}`,
       );
     }
     if (message.type === "result") {
