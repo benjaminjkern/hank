@@ -102,6 +102,7 @@ const WIDGET_CLEARANCE = 16;
 export function MessageList({
   messages,
   streaming,
+  runGoing,
   loadingOlder,
   scrollRef,
   onScroll,
@@ -112,6 +113,7 @@ export function MessageList({
 }: {
   messages: MessageView[];
   streaming: boolean;
+  runGoing: boolean;
   loadingOlder: boolean;
   scrollRef: RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -137,6 +139,7 @@ export function MessageList({
             key={m.id}
             message={m}
             streamingPlaceholder={streaming && i === messages.length - 1}
+            runTail={runGoing && i === messages.length - 1}
           />
         ))}
       </MessagesScroll>

@@ -17,11 +17,16 @@ import { UserMessageText } from "./UserMessageText";
 
 // Pipeline status line — emitted by the deterministic procedures for things
 // like "Running shortlist over 15 jobs". Distinct from regular agent text: a
-// quiet accent wash led by a dot, so it reads as a note about the work rather
-// than something Hank said. The
-// LLM sees these rendered to plain text on replay (loadSessionMessages converts
-// the pipeline_status block into a non-assistant provenance note).
-const StatusLine = styled.div`
+// quiet accent wash, so it reads as a note about the work rather than something
+// Hank said. The LLM sees these rendered to plain text on replay
+// (loadSessionMessages converts the pipeline_status block into a non-assistant
+// provenance note).
+//
+// A line names the work in hand until something follows it, so its marker says
+// which: a spinning ring while it's the last thing a live run has said, a check
+// once anything comes after it or the run ends. Both markers share one box, so
+// the line doesn't shift when it settles.
+const StatusLine = styled.div<{ $running: boolean }>`
   display: flex;
   align-items: center;
   gap: 8px;
@@ -36,21 +41,51 @@ const StatusLine = styled.div`
   max-width: 100%;
 
   &::before {
-    content: "";
     flex-shrink: 0;
-    width: 6px;
-    height: 6px;
+    box-sizing: border-box;
+    width: 10px;
+    height: 10px;
+    ${({ $running, theme }) =>
+      $running
+        ? `
+    content: "";
+    border: 1.5px solid ${tint(theme.colors.accent, 30)};
+    border-top-color: ${theme.colors.accent};
     border-radius: 50%;
-    background: ${({ theme }) => theme.colors.accent};
+    animation: statusLineSpin 0.8s linear infinite;
+  `
+        : `
+    content: "✓";
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 10px;
+    text-align: center;
+    color: ${theme.colors.accent};
+  `}
+  }
+  @keyframes statusLineSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  /* Still reads as running when it holds still: a ring, not a check. */
+  @media (prefers-reduced-motion: reduce) {
+    &::before {
+      animation: none;
+    }
   }
 `;
 
 export function SegmentView({
   segment,
   role,
+  running = false,
 }: {
   segment: Segment;
   role: "user" | "assistant";
+  // This segment is the last thing a live run has said. Only a status line
+  // shows it.
+  running?: boolean;
 }) {
   if (segment.kind === "tool") {
     return <ExpandableToolChip segment={segment} role={role} />;
@@ -63,7 +98,7 @@ export function SegmentView({
     // tools / focus-change seams) that split out into clickable chips at render.
     const parts = splitFocusRefTokens(segment.text);
     return (
-      <StatusLine>
+      <StatusLine $running={running} aria-busy={running}>
         {parts.map((p, i) =>
           p.kind === "focus-ref" ? (
             <FocusRefChip
