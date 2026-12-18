@@ -18,6 +18,9 @@ export interface Theme {
     // from `bgHover` so a hovered focused row still gets a visible delta
     // (otherwise focus + hover collide and the UI reads as broken).
     bgFocused: string;
+    // Highlighted-text wash: a soft lavender, lighter than `accent` so a
+    // selection doesn't shout. globals.css mirrors it for ::selection.
+    selection: string;
     // Status-tone palette. statusColors.ts maps every JobInteractionStatus /
     // CompanyStatus / OpportunityStatus into one of seven tones:
     //   focusNow   (Hank purple) — Hank's focus, mid-flight work the user actively drives
@@ -159,6 +162,7 @@ export const darkTheme: Theme = {
     success: "#7cd992",
     onAccent: "#0c0c0e",
     bgFocused: "#1f1a2a", // subtle accent-purple tint over bg
+    selection: "rgba(186, 150, 255, 0.32)",
     focusNow: "#a16dff", // Hank brand purple — carries the "deal with this now" cue
     notStarted: "#7a7a85", // dark grey — surfaced but not triaged
     resting: "#7cd992", // same as success — "In flight" (applied, ball in their court)
@@ -200,6 +204,7 @@ export const lightTheme: Theme = {
     success: "#3aa860",
     onAccent: "#ffffff",
     bgFocused: "#ede5f7", // subtle accent-purple tint over bg
+    selection: "rgba(176, 140, 252, 0.34)",
     focusNow: "#8b53f5", // Hank brand purple — same as accent
     notStarted: "#5a5a64", // dark grey
     resting: "#3aa860", // green — "In flight" (applied, ball in their court)

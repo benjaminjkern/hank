@@ -133,7 +133,7 @@ export const Input = styled.textarea<{
 
   &::selection {
     color: ${({ theme }) => theme.colors.text};
-    background: ${({ theme }) => tint(theme.colors.accent, 30)};
+    background: ${({ theme }) => theme.colors.selection};
   }
   /* iOS paints a disabled field's text with -webkit-text-fill-color, which
      plain color can't override. */
