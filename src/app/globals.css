@@ -126,11 +126,14 @@ html[data-theme="light"] :where(:focus-visible) {
    `!important` is load-bearing: every form field in the app is a
    styled-component, which means class-level specificity (0,1,0) beats a
    plain element selector (0,0,1). Without !important the styled-component's
-   font-size wins and iOS keeps zooming. */
+   font-size wins and iOS keeps zooming.
+   `[data-field-mirror]` is the composer's formatting layer (ComposerMirror),
+   which has to stay the same size as the textarea it draws for. */
 @media (max-width: 900px) {
   input,
   textarea,
-  select {
+  select,
+  [data-field-mirror] {
     font-size: 16px !important;
   }
 }

@@ -1,7 +1,35 @@
-import styled from "styled-components";
+import styled, { css } from "styled-components";
+
+// Code in a chat bubble, whichever side wrote it: Hank's markdown and the
+// user's own backticks and fences (UserMessageText) render the same chip and
+// block.
+const codeStyles = css`
+  code {
+    font-family: ${({ theme }) => theme.font.mono};
+    background: ${({ theme }) => theme.colors.bgMuted};
+    border: 1px solid ${({ theme }) => theme.colors.border};
+    border-radius: ${({ theme }) => theme.radius.sm};
+    padding: 1px 5px;
+    font-size: 12px;
+  }
+  pre {
+    background: ${({ theme }) => theme.colors.bgMuted};
+    border: 1px solid ${({ theme }) => theme.colors.border};
+    border-radius: ${({ theme }) => theme.radius.md};
+    padding: ${({ theme }) => theme.space.md};
+    overflow-x: auto;
+    margin: ${({ theme }) => theme.space.sm} 0;
+  }
+  pre code {
+    background: transparent;
+    border: none;
+    padding: 0;
+  }
+`;
 
 export const UserText = styled.div`
   white-space: pre-wrap;
+  ${codeStyles}
 `;
 
 // Tight inside-bubble markdown spacing: paragraphs collapse the bubble's own
@@ -49,27 +77,7 @@ export const MarkdownText = styled.div`
     color: ${({ theme }) => theme.colors.accent};
     text-decoration: underline;
   }
-  code {
-    font-family: ${({ theme }) => theme.font.mono};
-    background: ${({ theme }) => theme.colors.bgMuted};
-    border: 1px solid ${({ theme }) => theme.colors.border};
-    border-radius: ${({ theme }) => theme.radius.sm};
-    padding: 1px 5px;
-    font-size: 12px;
-  }
-  pre {
-    background: ${({ theme }) => theme.colors.bgMuted};
-    border: 1px solid ${({ theme }) => theme.colors.border};
-    border-radius: ${({ theme }) => theme.radius.md};
-    padding: ${({ theme }) => theme.space.md};
-    overflow-x: auto;
-    margin: ${({ theme }) => theme.space.sm} 0;
-  }
-  pre code {
-    background: transparent;
-    border: none;
-    padding: 0;
-  }
+  ${codeStyles}
   blockquote {
     margin: ${({ theme }) => theme.space.sm} 0;
     padding-left: ${({ theme }) => theme.space.md};

@@ -13,6 +13,7 @@ import { ExpandableError } from "./ExpandableError";
 import { ExpandableToolChip } from "./ExpandableToolChip";
 import { MarkdownText, UserText } from "./messageTextStyles";
 import { FocusRefChip, JobRefChip } from "./RefChips";
+import { UserMessageText } from "./UserMessageText";
 
 // Pipeline status line — emitted by the deterministic procedures for things
 // like "Running shortlist over 15 jobs". Distinct from regular agent text: a
@@ -94,8 +95,8 @@ export function SegmentView({
   // deterministic layer also emits on this channel when the line is prose rather
   // than a status ping). Split on focus-refs first, then run each remaining text
   // run through the job-ref splitter, so one flat list covers both. User text
-  // renders verbatim around the chips; assistant text runs each text piece
-  // through ReactMarkdown.
+  // renders with the composer's formatting (UserMessageText) around the chips;
+  // assistant text runs each text piece through ReactMarkdown.
   const pieces = splitFocusRefTokens(segment.text).flatMap(
     (p, i): InlinePiece[] =>
       p.kind === "text"
@@ -117,7 +118,13 @@ export function SegmentView({
   if (role === "user") {
     return (
       <UserText>
-        {pieces.map((p) => (p.kind === "text" ? p.text : chipFor(p)))}
+        {pieces.map((p) =>
+          p.kind === "text" ? (
+            <UserMessageText key={p.key} text={p.text} />
+          ) : (
+            chipFor(p)
+          ),
+        )}
       </UserText>
     );
   }

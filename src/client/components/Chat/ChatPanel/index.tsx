@@ -17,7 +17,10 @@ import { QueuedMessageChips } from "./QueuedMessageChips";
 import { RunNotice } from "./RunNotice";
 import { useChatScroll } from "./useChatScroll";
 import { useComposerText } from "./useComposerText";
-import { useComposerTextarea } from "./useComposerTextarea";
+import {
+  continueListAtCaret,
+  useComposerTextarea,
+} from "./useComposerTextarea";
 import { useFileDragDrop } from "./useFileDragDrop";
 import { useHopHankDance } from "./useHopHankDance";
 import { useWidgetOverlayHeight } from "./useWidgetOverlayHeight";
@@ -134,9 +137,14 @@ export function ChatPanel() {
   }
 
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key !== "Enter") return;
+    if (!e.shiftKey) {
       e.preventDefault();
       submit();
+      return;
+    }
+    if (!e.nativeEvent.isComposing && continueListAtCaret(e.currentTarget)) {
+      e.preventDefault();
     }
   }
 

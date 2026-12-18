@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { continueComposerList } from "./composerMarkdown";
 import { INPUT_MAX_HEIGHT, INPUT_MIN_HEIGHT } from "./inputBarStyles";
 
 function autosize(el: HTMLTextAreaElement | null) {
@@ -76,4 +77,26 @@ export function useComposerTextarea(text: string) {
   }, []);
 
   return inputRef;
+}
+
+// A new line typed on a list item carries the list on (or ends it, on an empty
+// item) — see continueComposerList. Returns whether it made the edit, so the
+// caller knows to swallow the keystroke.
+export function continueListAtCaret(el: HTMLTextAreaElement): boolean {
+  if (el.selectionStart !== el.selectionEnd) return false;
+  const edit = continueComposerList(el.value, el.selectionStart);
+  if (!edit) return false;
+  el.setSelectionRange(edit.from, edit.to);
+  // execCommand is deprecated but it's the only edit that lands on the
+  // browser's own undo stack, so Cmd+Z takes back the marker like typing.
+  // It fires the input event React's onChange listens for.
+  const done =
+    edit.insert === ""
+      ? document.execCommand("delete")
+      : document.execCommand("insertText", false, edit.insert);
+  if (!done) {
+    el.setRangeText(edit.insert, edit.from, edit.to, "end");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  return true;
 }
