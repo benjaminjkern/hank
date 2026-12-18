@@ -12,6 +12,7 @@ import { Button, IconButton } from "../Button";
 import { TextInput } from "../Field";
 
 import { RAW_BLOCK } from "./editorDocument";
+import { headingLabel } from "./extensions";
 
 import type { Editor } from "@tiptap/react";
 import type { MouseEvent, ReactNode } from "react";
@@ -206,9 +207,9 @@ export function FormatBubble({ editor }: { editor: Editor }) {
             <Divider />
             <Tool
               $on={on.heading1}
-              aria-label="Heading"
+              aria-label={headingLabel(1)}
               aria-pressed={on.heading1}
-              title="Heading"
+              title={headingLabel(1)}
               onClick={() =>
                 editor.chain().focus().toggleHeading({ level: 1 }).run()
               }
@@ -217,9 +218,9 @@ export function FormatBubble({ editor }: { editor: Editor }) {
             </Tool>
             <Tool
               $on={on.heading2}
-              aria-label="Subheading"
+              aria-label={headingLabel(2)}
               aria-pressed={on.heading2}
-              title="Subheading"
+              title={headingLabel(2)}
               onClick={() =>
                 editor.chain().focus().toggleHeading({ level: 2 }).run()
               }
