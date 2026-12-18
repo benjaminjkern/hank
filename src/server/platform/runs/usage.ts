@@ -2,6 +2,8 @@ import { prisma } from "@/server/db/prisma";
 import type { Prisma } from "@/server/generated/prisma/client";
 
 import { currentCaptureContext } from "./captureContext";
+import { costOf } from "./pricing";
+import { addServerKeySpend } from "./serverKeyBudget";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
@@ -80,21 +82,28 @@ export async function recordUsage(args: {
   const runId = args.runId ?? cc.runId ?? null;
   const messageId = args.messageId ?? cc.messageId ?? null;
   const parentToolUseId = args.parentToolUseId ?? cc.parentToolUseId ?? null;
+  const spent = {
+    model: args.model,
+    inputTokens: args.usage.input_tokens ?? 0,
+    outputTokens: args.usage.output_tokens ?? 0,
+    cacheCreationInputTokens: args.usage.cache_creation_input_tokens ?? 0,
+    cacheReadInputTokens: args.usage.cache_read_input_tokens ?? 0,
+    webSearchRequests: args.usage.server_tool_use?.web_search_requests ?? 0,
+  };
+  const billedToServer = args.billedToServer ?? true;
+  // Before the write, not after: the money is spent whether or not the row
+  // lands, and the account's budget has to know either way.
+  if (billedToServer) addServerKeySpend(args.userId, costOf(spent));
   try {
     await prisma.tokenUsage.create({
       data: {
         userId: args.userId,
         operation: args.operation,
-        model: args.model,
-        inputTokens: args.usage.input_tokens ?? 0,
-        outputTokens: args.usage.output_tokens ?? 0,
-        cacheCreationInputTokens: args.usage.cache_creation_input_tokens ?? 0,
-        cacheReadInputTokens: args.usage.cache_read_input_tokens ?? 0,
-        webSearchRequests: args.usage.server_tool_use?.web_search_requests ?? 0,
+        ...spent,
         sessionId: args.sessionId,
         notes: args.notes,
         toolName: args.toolName,
-        billedToServer: args.billedToServer ?? true,
+        billedToServer,
         runId,
         messageId,
         parentToolUseId,

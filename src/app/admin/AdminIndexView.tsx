@@ -10,6 +10,7 @@ type Props = {
   userCount: number;
   runsLast24h: number;
   boardReaders: number;
+  feedbackThisWeek: number;
 };
 
 const Page = styled.div`
@@ -102,6 +103,7 @@ export function AdminIndexView({
   userCount,
   runsLast24h,
   boardReaders,
+  feedbackThisWeek,
 }: Props) {
   return (
     <Page>
@@ -169,11 +171,23 @@ export function AdminIndexView({
           <CardLink href="/admin/users">
             <CardTitle>Users</CardTitle>
             <CardHint>
-              Manage who can use the server&apos;s Anthropic key as a fallback.
+              Who can use the server&apos;s API key and how much of it, who is
+              owed an email, and account deletion.
             </CardHint>
             <CardNumber>
               {userCount}
               <CardUnit>total</CardUnit>
+            </CardNumber>
+          </CardLink>
+          <CardLink href="/admin/feedback">
+            <CardTitle>Feedback</CardTitle>
+            <CardHint>
+              What users wrote in the Feedback box, and at the end of their
+              trial.
+            </CardHint>
+            <CardNumber $emphasized={feedbackThisWeek > 0}>
+              {feedbackThisWeek}
+              <CardUnit>this week</CardUnit>
             </CardNumber>
           </CardLink>
           <CardLink href="/admin/push-subscribe">

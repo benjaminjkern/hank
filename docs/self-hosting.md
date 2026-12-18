@@ -73,13 +73,17 @@ for how they handle API data; don't rely on this page for that.
 
 Stated plainly, because you'd otherwise find out later:
 
-- **No account deletion.** There is no self-serve delete, and no admin button.
-  Removing a user means deleting rows by hand.
+- **No self-serve account deletion.** A user can't delete their own account.
+  You can: the **Delete** button on `/admin/users` removes an account and
+  everything recorded about its owner in one step, which is how you honour a
+  deletion request.
 - **No data export.**
 - **No retention policy.** Nothing ages out. Transcripts, prompt captures, and
   résumé bytes persist until someone deletes them.
-- **No consent flow.** There is no terms-of-service gate or privacy notice at
-  sign-in.
+- **No terms of service or privacy policy.** An invite-gated instance shows
+  each person a short plain-language notice once, before they can start (see
+  below) — that is a disclosure, not a legal document, and an open instance
+  shows nothing at all.
 
 None of this matters for a single-user deployment. All of it matters the moment
 someone else's data is in your database.
@@ -114,8 +118,28 @@ closing the instance never locks you out of your own deployment):
    and no résumé upload. That's a much smaller footprint than an active account.
 3. The blocked chat offers them a **Request access** button, which records the
    ask and pushes you a notification.
-4. You grant it per user at `/admin/users`, where pending requests show how long
-   they've been waiting.
+4. You grant it at `/admin/users` — one at a time or a checked batch — where
+   pending requests show how long they've been waiting.
+5. The next time they open the app they're shown what they're agreeing to — it's
+   early, usage is limited, you can read their conversations, which AI providers
+   see their data, and that you'll delete it on request — and can't start until
+   they click **I agree**. The wording lives in
+   [src/shared/terms.ts](../src/shared/terms.ts); **read it and make it true for
+   your deployment**, and bump `TERMS_VERSION` when you change it so everyone is
+   asked again. Admin accounts are never asked.
+
+**A grant comes with a spending limit.** A newly granted account may spend $2 of
+your key; after that it can still read everything it made but can't send
+another message, and it's asked for feedback instead. Work already running may
+go up to $1 past the limit rather than being cut off mid-reply, and nothing
+goes further. `/admin/users` shows each account's spend, and lets you change
+the limit or switch it off per account. Accounts granted before the limit
+existed have none. See [docs/cost.md](cost.md#per-account-budget-on-the-server-key).
+
+**Hank sends no email.** The Invite and Follow up buttons on `/admin/users` open
+a draft in your own mail client and note that you sent it. Set
+`FEEDBACK_CALL_URL` to a booking link if you want the follow-up draft to offer
+a call.
 
 **Setting `ALLOW_USER_API_KEYS=true` opts out of all of that.** Anyone who can
 sign in can then use Hank on their own dime without your approval, which means

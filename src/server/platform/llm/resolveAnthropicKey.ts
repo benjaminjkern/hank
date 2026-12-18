@@ -1,5 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { hasServerKeyAccess } from "@/server/platform/deployment";
+import { assertUnderServerKeyCeiling } from "@/server/platform/runs/serverKeyBudget";
 
 import { decryptApiKey } from "./keyCrypto";
 
@@ -11,8 +12,9 @@ import { decryptApiKey } from "./keyCrypto";
 // Precedence:
 //   1. User's own decrypted key, if set
 //   2. process.env.ANTHROPIC_API_KEY, only when hasServerKeyAccess() says so —
-//      the user's canUseServerKey grant OR the instance-wide
-//      SERVER_KEY_BY_DEFAULT
+//      the user's canUseServerKey grant (with the terms agreed to) OR the
+//      instance-wide SERVER_KEY_BY_DEFAULT. An account with a budget is refused
+//      it at the ceiling (ServerKeyBudgetSpentError).
 //   3. NoAnthropicKeyError (route handlers translate this into a structured
 //      user-visible response)
 
@@ -38,6 +40,9 @@ export async function resolveAnthropicApiKeyWithSource(
     select: {
       anthropicKeyEncrypted: true,
       canUseServerKey: true,
+      termsAcceptedVersion: true,
+      isAdmin: true,
+      serverKeyBudgetUsd: true,
     },
   });
   if (!user) throw new NoAnthropicKeyError("User not found");
@@ -52,13 +57,14 @@ export async function resolveAnthropicApiKeyWithSource(
     };
   }
 
-  if (hasServerKeyAccess(user.canUseServerKey)) {
+  if (hasServerKeyAccess(user)) {
     const serverKey = process.env.ANTHROPIC_API_KEY;
     if (!serverKey) {
       throw new NoAnthropicKeyError(
         "Server key access is granted, but ANTHROPIC_API_KEY is not set",
       );
     }
+    await assertUnderServerKeyCeiling(userId, user.serverKeyBudgetUsd);
     return { key: serverKey, billedToServer: true };
   }
 

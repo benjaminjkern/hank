@@ -1,10 +1,11 @@
 // Per-persona isolation: mint an ephemeral User + ChatSession on the (shared,
-// PROD) database. The user gets canUseServerKey=true so Hank's
-// internal pipeline calls resolve the server ANTHROPIC_API_KEY (see
-// resolveAnthropicApiKey). Everything is tagged with the runId so teardown —
+// PROD) database. The user gets the server-key grant and the terms agreement
+// that goes with it, so Hank's internal pipeline calls resolve the server's
+// keys (see serverKeyAccess). Everything is tagged with the runId so teardown —
 // and a crash-recovery `--cleanup` — can find it.
 
 import { prisma } from "@/server/db/prisma";
+import { TERMS_VERSION } from "@/shared/terms";
 
 import { tagEmail, tagName, tagSessionSummary } from "../lib/tags";
 
@@ -25,6 +26,7 @@ export async function createPersonaSandbox(
       name: tagName(runId, personaId),
       // So Hank's in-process pipeline calls fall back to the server key.
       canUseServerKey: true,
+      termsAcceptedVersion: TERMS_VERSION,
     },
     select: { id: true },
   });

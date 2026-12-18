@@ -6,10 +6,19 @@ import styled from "styled-components";
 import { saveApiKey, saveDeepseekKey } from "@/app/settings/actions";
 import { requestAccessAction } from "@/app/settings/requestAccess";
 import { useChatStore, type ApiKeyBlockerReason } from "@/client/chatStore";
+import { TermsGate } from "@/client/components/TermsGate";
 import { Button, ButtonLink } from "@/client/components/ui/Button";
+import {
+  DialogActions,
+  DialogBackdrop,
+  DialogBody,
+  DialogCard,
+  DialogNote,
+  DialogTitle,
+} from "@/client/components/ui/Dialog";
 import { TextInput } from "@/client/components/ui/Field";
 
-// Full-viewport hard-blocking modal. Six trigger reasons across two providers
+// Full-viewport hard-blocking modal. Six key-fault reasons across two providers
 // map to their own headline + body copy; the inline paste form saves to the
 // matching provider (DeepSeek for the three deepseek reasons — the primary chat
 // key — Anthropic for the three vision reasons that arrive via the résumé
@@ -24,50 +33,10 @@ import { TextInput } from "@/client/components/ui/Field";
 //   no server access                → Request access (+ "use your own" if allowed)
 //   has server access, own keys on  → the paste form (their key, or the server's, failed)
 //   has server access, own keys off → nothing actionable; the instance's key is broken
-const Backdrop = styled.div`
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: ${({ theme }) => theme.space.xl};
-  z-index: 1000;
-  backdrop-filter: blur(4px);
-`;
-
-const Card = styled.div`
-  width: 100%;
-  max-width: 480px;
-  background: ${({ theme }) => theme.colors.bgPanel};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius.xl};
-  padding: ${({ theme }) => theme.space.xxl};
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.space.md};
-  box-shadow: ${({ theme }) => theme.shadow.lg};
-`;
-
-const Title = styled.h2`
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: ${({ theme }) => theme.colors.text};
-`;
-
-const Body = styled.p`
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: ${({ theme }) => theme.colors.textMuted};
-  a {
-    color: ${({ theme }) => theme.colors.accent};
-    text-decoration: underline;
-  }
-`;
-
+//
+// The two reasons that aren't a key fault go elsewhere: `terms_pending` is the
+// TermsGate, and `budget_spent` puts up no modal at all — the chat panel shows
+// its notice where the composer was, and the rest of the app stays usable.
 const Form = styled.form`
   display: flex;
   flex-direction: column;
@@ -84,17 +53,6 @@ const Input = styled(TextInput)`
   font-family: ${({ theme }) => theme.font.mono};
 `;
 
-const Hint = styled.div`
-  font-size: 12px;
-  color: ${({ theme }) => theme.colors.textSubtle};
-`;
-
-const Actions = styled.div`
-  display: flex;
-  gap: ${({ theme }) => theme.space.sm};
-  margin-top: ${({ theme }) => theme.space.xs};
-`;
-
 const Submit = styled(Button).attrs({ $variant: "primary" })``;
 
 // Reveals the paste-a-key form. Quiet until hovered, so it reads as the lesser
@@ -102,11 +60,6 @@ const Submit = styled(Button).attrs({ $variant: "primary" })``;
 const OwnKeyButton = styled(Button).attrs({ $variant: "ghost", $size: "xs" })`
   align-self: flex-start;
   margin-left: -9px;
-`;
-
-const ErrorText = styled.div`
-  color: ${({ theme }) => theme.colors.danger};
-  font-size: 12px;
 `;
 
 const SettingsLink = styled(ButtonLink).attrs({
@@ -119,7 +72,12 @@ const SettingsLink = styled(ButtonLink).attrs({
 
 type Copy = { title: string; body: React.ReactNode };
 
-function copyFor(reason: ApiKeyBlockerReason): Copy {
+type KeyFaultReason = Exclude<
+  ApiKeyBlockerReason,
+  "terms_pending" | "budget_spent"
+>;
+
+function copyFor(reason: KeyFaultReason): Copy {
   switch (reason) {
     case "missing":
       return {
@@ -234,7 +192,8 @@ export function ApiKeyBlockerModal({
   const [showKeyForm, setShowKeyForm] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  if (!reason) return null;
+  if (!reason || reason === "budget_spent") return null;
+  if (reason === "terms_pending") return <TermsGate />;
   const { title, body } = copyFor(reason);
   // Which provider this block belongs to. The three deepseek reasons save the
   // DeepSeek key (the primary chat credential); the three Anthropic reasons
@@ -286,20 +245,20 @@ export function ApiKeyBlockerModal({
   }
 
   return (
-    <Backdrop
+    <DialogBackdrop
       role="dialog"
       aria-modal="true"
       aria-labelledby="api-key-modal-title"
     >
-      <Card>
-        <Title id="api-key-modal-title">
+      <DialogCard>
+        <DialogTitle id="api-key-modal-title">
           {canRequestAccess
             ? "Request access to get started"
             : serverKeyFaulty
               ? "Hank is temporarily unavailable"
               : title}
-        </Title>
-        <Body>
+        </DialogTitle>
+        <DialogBody>
           {canRequestAccess ? (
             <>
               {ownKeyRejected
@@ -318,11 +277,11 @@ export function ApiKeyBlockerModal({
           ) : (
             body
           )}
-        </Body>
+        </DialogBody>
 
         {canRequestAccess ? (
           requestState === "idle" ? (
-            <Actions>
+            <DialogActions>
               <Submit
                 type="button"
                 disabled={pending}
@@ -330,13 +289,13 @@ export function ApiKeyBlockerModal({
               >
                 {pending ? "Sending…" : "Request access"}
               </Submit>
-            </Actions>
+            </DialogActions>
           ) : (
-            <Hint>
+            <DialogNote>
               {requestState === "sent"
                 ? "You're on the waitlist. You'll be able to chat as soon as you're approved — no need to ask again."
                 : "You're already on the waitlist from an earlier request. You'll be able to chat as soon as you're approved."}
-            </Hint>
+            </DialogNote>
           )
         ) : null}
 
@@ -357,12 +316,14 @@ export function ApiKeyBlockerModal({
               disabled={pending}
               autoFocus
             />
-            <Hint>Validated against {providerLabel} before saving.</Hint>
-            <Actions>
+            <DialogNote>
+              Validated against {providerLabel} before saving.
+            </DialogNote>
+            <DialogActions>
               <Submit type="submit" disabled={pending || !pasted.trim()}>
                 {pending ? "Validating…" : "Save and continue"}
               </Submit>
-            </Actions>
+            </DialogActions>
             <SettingsLink href="/settings">
               Manage keys in Settings
             </SettingsLink>
@@ -375,8 +336,8 @@ export function ApiKeyBlockerModal({
           </OwnKeyButton>
         ) : null}
 
-        {error && <ErrorText>{error}</ErrorText>}
-      </Card>
-    </Backdrop>
+        {error && <DialogNote $tone="danger">{error}</DialogNote>}
+      </DialogCard>
+    </DialogBackdrop>
   );
 }

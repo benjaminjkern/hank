@@ -31,7 +31,7 @@ Whichever one serves the model the call site named — a lookup in [`MODELS`](..
 `resolveAnthropicApiKey` / `resolveDeepseekApiKey` share identical precedence:
 
 1. the user's **own** decrypted key for that provider, if set — **always wins when present; the `canUseServerKey` flag does NOT gate it**;
-2. else the **server** key — only if `hasServerKeyAccess(user.canUseServerKey)` is true, i.e. the per-user grant OR the instance-wide `SERVER_KEY_BY_DEFAULT` (**one gate covers BOTH** server keys, `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` — no separate per-provider flag);
+2. else the **server** key — only if `hasServerKeyAccess(user)` is true: the instance-wide `SERVER_KEY_BY_DEFAULT`, or the per-user grant **plus** agreement to the current terms (admins exempt) (**one gate covers BOTH** server keys, `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` — no separate per-provider flag), **and** only while the account is under its spend ceiling — `assertUnderServerKeyCeiling` throws `ServerKeyBudgetSpentError` past it ([cost.md → Per-account budget](cost.md#per-account-budget-on-the-server-key));
 3. else throw `NoAnthropicKeyError` / `NoDeepseekKeyError` (code `NO_ANTHROPIC_KEY` / `NO_DEEPSEEK_KEY`).
 
 There is **no DeepSeek→Anthropic provider fallback**: a user missing a DeepSeek key gets a hard `NO_DEEPSEEK_KEY`, not a silent Anthropic call. That code flows through `runUserMessage` → the chat route → `apiKeyBlocker` in [chatStore.ts](../src/client/chatStore.ts) → the blocker modal.
@@ -65,6 +65,15 @@ There is **no DeepSeek→Anthropic provider fallback**: a user missing a DeepSee
 | `INVALID_ANTHROPIC_KEY` / `ANTHROPIC_NO_CREDIT`    | `invalid` / `no_credit` | Anthropic key |
 
 The mid-turn classifier is `classifyLlmError` in [chat/route.ts](../src/app/api/chat/route.ts): a bare `Anthropic.APIError` reaching the chat catch is a **DeepSeek** error (the main agent is DeepSeek; vision faults can't propagate here), so 401 → `INVALID_DEEPSEEK_KEY`, 402/balance → `DEEPSEEK_NO_CREDIT`. The three Anthropic reasons are unreachable from chat while `HANK_MODEL` names a DeepSeek model; they're kept for the vision surfaces and for that const ever moving.
+
+**Two more reasons ride the same signal and are not key faults**, so the modal doesn't offer a paste form for them:
+
+| Set by | Reason | What the user sees |
+| --- | --- | --- |
+| First load ([AppShell.tsx](../src/app/AppShell.tsx)), when `serverKeyAccess` is `"terms_pending"` | `terms_pending` | [`TermsGate`](../src/client/components/TermsGate.tsx) in the modal's place — the terms and one "I agree" button |
+| `SERVER_KEY_BUDGET_SPENT` (runUserMessage pre-flight), or `budgetSpent` on `/api/session` | `budget_spent` | No modal. [`BudgetSpentNotice`](../src/client/components/Chat/ChatPanel/BudgetSpentNotice.tsx) replaces the composer with a feedback form; everything else stays readable |
+
+`/api/session` reports `budgetSpent` on every refetch, so the notice appears at the end of the turn that spent the budget rather than on the next send, and lifts by itself when an admin raises the budget.
 
 ## The model lives with the sub-agent
 

@@ -226,10 +226,13 @@ type State = {
   // the right tab — either manually or via end-of-turn auto-switch.
   panelBadge: boolean;
   pendingAttachments: PendingAttachment[];
-  // Hard-blocking modal trigger. Set when the user has no key, when the saved
-  // key was rejected mid-turn, or when Anthropic returned a credit-balance
-  // error. `null` means chat is unblocked. The modal is the single fix path —
-  // we suppress the matching inline error message so it doesn't double up.
+  // Why the user can't chat, or `null` when they can. Set when they have no
+  // key, when the saved key was rejected mid-turn, when the provider returned a
+  // credit-balance error, when they still owe an agreement to the terms, or
+  // when their free usage has run out. Every reason but the last puts up the
+  // blocking modal, which is the single fix path — we suppress the matching
+  // inline error message so it doesn't double up. `budget_spent` leaves the app
+  // browsable and swaps the composer for a notice instead.
   apiKeyBlocker: ApiKeyBlockerReason | null;
   // Non-null only when an admin opened /admin/session/[sessionId] — the
   // session id of the user being inspected. Every read-side fetch in this
@@ -253,7 +256,11 @@ export type ApiKeyBlockerReason =
   | "no_credit" // Anthropic wallet dry (vision path)
   | "missing_deepseek" // DeepSeek key missing — the primary chat blocker
   | "invalid_deepseek" // DeepSeek key rejected mid-turn (chat)
-  | "deepseek_no_credit"; // DeepSeek wallet dry (chat)
+  | "deepseek_no_credit" // DeepSeek wallet dry (chat)
+  // The two that aren't about a key failing — the server's key is fine, and
+  // this account isn't being handed it:
+  | "terms_pending" // granted, but hasn't agreed to the terms yet
+  | "budget_spent"; // has used up its free usage
 
 type Actions = {
   hydrate: () => Promise<void>;
@@ -541,6 +548,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         messages: MessageView[];
         hasMore: boolean;
         runActive?: boolean;
+        budgetSpent?: boolean;
       };
 
       // A new turn (or session reset) started while this request was in
@@ -583,6 +591,16 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         // notice is now resolved.
         streamInterrupted: false,
       };
+      // The server's word on whether free usage has run out, taken both ways:
+      // it raises the blocker when a turn just spent the last of it, and lowers
+      // it once an admin has raised the budget. Any other blocker belongs to
+      // whoever raised it.
+      const blocker = get().apiKeyBlocker;
+      if (data.budgetSpent === true && blocker === null) {
+        next.apiKeyBlocker = "budget_spent";
+      } else if (data.budgetSpent === false && blocker === "budget_spent") {
+        next.apiKeyBlocker = null;
+      }
       // refetchSession deliberately leaves the panel alone — the URL is what
       // says which view is open, seeded server-side before hydrate() runs, and
       // post-hydration the end-of-turn `done` handler and affectsViewedState
@@ -1475,6 +1493,21 @@ export const useChatStore = create<State & Actions>((set, get) => ({
             ...(isWidgetMarker
               ? { deferredSend: { text } }
               : { restoreComposerText: trimmed }),
+          }));
+          continue;
+        }
+        // The account's free usage has run out, and the server refused the
+        // message before writing anything. Same shape as the refusal above —
+        // drop the optimistic pair, hand typed text back — except this one
+        // doesn't clear on its own, so it raises the blocker too.
+        if (ev.type === "error" && ev.code === "SERVER_KEY_BUDGET_SPENT") {
+          const isWidgetMarker = trimmed.startsWith("<!--widget-response:");
+          set((s) => ({
+            apiKeyBlocker: "budget_spent" as const,
+            messages: s.messages.filter(
+              (m) => m.id !== userId && m.id !== assistantId,
+            ),
+            ...(isWidgetMarker ? {} : { restoreComposerText: trimmed }),
           }));
           continue;
         }

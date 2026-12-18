@@ -2,7 +2,7 @@ import styled from "styled-components";
 
 import { tint } from "@/shared/theme";
 
-// The panel's on/off control: a pill holding a sliding track plus its label.
+// The on/off control: a pill holding a sliding track plus its label.
 // The label names what the switch controls and stays the same in both states;
 // the track position and accent-vs-muted color are what show whether it's on.
 

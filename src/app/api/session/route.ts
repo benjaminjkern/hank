@@ -4,6 +4,10 @@ import { getOrCreateActiveSession } from "@/server/agent/session";
 import { prisma } from "@/server/db/prisma";
 import { resolveViewedUser } from "@/server/platform/admin/viewerScope";
 import { getActiveRun } from "@/server/platform/agent/activeRuns";
+import {
+  isServerKeyBudgetSpent,
+  loadServerKeyBudget,
+} from "@/server/platform/runs/serverKeyBudget";
 import { loadChatTranscriptPage } from "@/server/views/chatTranscript";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +37,13 @@ export async function GET(req: Request) {
 
   return Response.json({
     sessionId: session.id,
+    // Whether this account's free usage has run out. Reported here, on the
+    // refetch every turn ends with, because the run that spends the last of it
+    // finishes normally — nothing in its stream says the next one is refused.
+    // An admin looking at someone else's session isn't the one being gated.
+    budgetSpent:
+      !impersonating &&
+      isServerKeyBudgetSpent(await loadServerKeyBudget(viewedUserId)),
     // True when a runUserMessage is in flight for this session right now —
     // including a run the server is still DRAINING after the client's SSE
     // stream dropped (the chat route deliberately finishes work for a gone

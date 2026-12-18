@@ -120,8 +120,8 @@ detail in [docs/self-hosting.md](docs/self-hosting.md).
 
 Hank is an actively developed prototype, built for my own job search
 and shared in case it's useful to others. It works end to end, but it isn't
-hardened for hostile multi-tenant use, and it currently has no account deletion,
-data export, or retention policy — read [SECURITY.md](SECURITY.md) and
+hardened for hostile multi-tenant use, and it currently has no self-serve
+account deletion, data export, or retention policy — read [SECURITY.md](SECURITY.md) and
 [docs/self-hosting.md](docs/self-hosting.md) before deploying it publicly.
 
 ## Contributing

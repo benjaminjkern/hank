@@ -14,6 +14,7 @@ export default async function AdminIndexPage() {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const dayAgo = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
+  const weekAgo = new Date(startOfToday.getTime() - 7 * 24 * 60 * 60 * 1000);
 
   const [
     openNotes,
@@ -23,6 +24,7 @@ export default async function AdminIndexPage() {
     userCount,
     recentRuns,
     boardReaders,
+    feedbackThisWeek,
   ] = await Promise.all([
     prisma.adminNote.count({ where: { dismissed: false } }),
     prisma.company.count({ where: { deletionRecommendedAt: { not: null } } }),
@@ -46,6 +48,7 @@ export default async function AdminIndexPage() {
       distinct: ["runId"],
     }),
     prisma.boardReader.count({ where: { recipe: { not: Prisma.DbNull } } }),
+    prisma.feedback.count({ where: { createdAt: { gte: weekAgo } } }),
   ]);
 
   const todayCost = todayRows.reduce((acc, r) => acc + costOf(r), 0);
@@ -58,6 +61,7 @@ export default async function AdminIndexPage() {
       userCount={userCount}
       runsLast24h={recentRuns.length}
       boardReaders={boardReaders}
+      feedbackThisWeek={feedbackThisWeek}
     />
   );
 }

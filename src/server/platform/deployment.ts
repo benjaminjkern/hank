@@ -1,3 +1,5 @@
+import { TERMS_VERSION } from "@/shared/terms";
+
 // How THIS instance is configured to be used — the three knobs that decide who
 // can sign in and whose API key pays. Read once at import; changing any of them
 // needs a restart.
@@ -52,9 +54,10 @@ export const oauthProviders = {
  *
  * true — the single-user default: the key in .env just works.
  * false — an account can only spend it once an admin grants
- * `User.canUseServerKey` at /admin/users. That grant IS the invite gate on a
- * public deployment: an ungranted user can sign in but can't run the agent, so
- * they never generate a transcript or a profile.
+ * `User.canUseServerKey` at /admin/users AND the account agrees to the terms
+ * (shared/terms.ts). That grant IS the invite gate on a public deployment: an
+ * ungranted user can sign in but can't run the agent, so they never generate a
+ * transcript or a profile.
  */
 export const serverKeyByDefault = envFlag("SERVER_KEY_BY_DEFAULT", true);
 
@@ -69,13 +72,45 @@ export const serverKeyByDefault = envFlag("SERVER_KEY_BY_DEFAULT", true);
 export const allowUserApiKeys = envFlag("ALLOW_USER_API_KEYS", false);
 
 /**
- * Whether `userGrant` (the `User.canUseServerKey` column) plus this instance's
- * policy add up to server-key access. The single answer to that question — the
- * key resolvers, the session callback, and the first-load chat gate all ask it
- * here rather than re-implementing the `||`.
+ * Where to send someone who would rather talk their feedback through — a
+ * booking page. Unset leaves the line out of the follow-up email.
  */
-export function hasServerKeyAccess(userGrant: boolean): boolean {
-  return userGrant || serverKeyByDefault;
+const feedbackCallUrlEnv = process.env.FEEDBACK_CALL_URL?.trim();
+export const feedbackCallUrl = feedbackCallUrlEnv ? feedbackCallUrlEnv : null;
+
+/** The `User` columns that decide server-key access. */
+export type ServerKeyGrant = {
+  canUseServerKey: boolean;
+  termsAcceptedVersion: string | null;
+  isAdmin: boolean;
+};
+
+/**
+ * Where an account stands with the server's API key:
+ *
+ * "granted" — it may spend it.
+ * "terms_pending" — an admin granted it, and it hasn't agreed to the current
+ * terms yet. Only the account itself can clear this.
+ * "none" — nobody granted it.
+ *
+ * The single answer to that question — the key resolvers, the session
+ * callback, and the first-load chat gate all ask it here rather than
+ * re-deriving it from the columns. The terms are the operator's promise to the
+ * people they let in, so an admin is never asked to agree to them.
+ */
+export function serverKeyAccess(
+  grant: ServerKeyGrant,
+): "granted" | "terms_pending" | "none" {
+  if (serverKeyByDefault) return "granted";
+  if (!grant.canUseServerKey) return "none";
+  if (grant.isAdmin || grant.termsAcceptedVersion === TERMS_VERSION) {
+    return "granted";
+  }
+  return "terms_pending";
+}
+
+export function hasServerKeyAccess(grant: ServerKeyGrant): boolean {
+  return serverKeyAccess(grant) === "granted";
 }
 
 // Local auth on a real deployment is the one combination that's dangerous

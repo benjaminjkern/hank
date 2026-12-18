@@ -8,6 +8,7 @@ import { NEGOTIATION_PANELS, type NegotiationPanel } from "@/shared/panelMode";
 import { DropOverlay } from "../DropOverlay";
 
 import { ChatHero } from "./ChatHero";
+import { BudgetSpentNotice } from "./BudgetSpentNotice";
 import { ComposerInputBar } from "./ComposerInputBar";
 import { Composer, Root, Spacer } from "./layoutStyles";
 import { MessageList } from "./MessageList";
@@ -74,11 +75,12 @@ export function ChatPanel() {
   const stageFiles = useChatStore((s) => s.stageFiles);
   const removePending = useChatStore((s) => s.removePending);
   const activePanel = useChatStore((s) => s.activePanel);
-  // The blocking modal is the canonical "can the user chat?" signal — when
-  // it's up the composer disables (defense in depth — the backdrop already
-  // intercepts clicks). Reading from store rather than a server-rendered
-  // prop means dismissing the modal after a successful key save unblocks
-  // the composer on the same tick, no page refresh required.
+  // The blocker is the canonical "can the user chat?" signal — while it's set
+  // the composer disables (defense in depth where the modal's backdrop already
+  // intercepts clicks), or gives way to the notice below when free usage has
+  // run out. Reading from store rather than a server-rendered prop means
+  // dismissing the modal after a successful key save unblocks the composer on
+  // the same tick, no page refresh required.
   const apiKeyBlocker = useChatStore((s) => s.apiKeyBlocker);
   // Admin view-session mode is read-only — composer disabled, no Send / Stop /
   // upload paths. Same gate covers the chip widget below.
@@ -189,40 +191,46 @@ export function ChatPanel() {
         streaming={streaming}
       />
       <Composer key="composer" $centered={isEmpty}>
-        <PanelEditChips
-          pendingPanelEdits={pendingPanelEdits}
-          panelScope={panelScope}
-          discarding={discarding}
-          setDiscarding={setDiscarding}
-          discardPanelEdits={discardPanelEdits}
-        />
-        <PendingAttachmentChips
-          pendingAttachments={pendingAttachments}
-          removePending={removePending}
-        />
-        <QueuedMessageChips
-          queuedMessages={queuedMessages}
-          unqueueMessage={unqueueMessage}
-        />
-        <ComposerInputBar
-          fileRef={fileRef}
-          onFile={onFile}
-          inputRef={inputRef}
-          text={text}
-          setText={setText}
-          onKey={onKey}
-          submit={submit}
-          stop={stop}
-          streaming={streaming}
-          canChat={canChat}
-          canSend={canSend}
-          readOnly={readOnly}
-          anyUploading={anyUploading}
-          hasPendingAttachments={pendingAttachments.length > 0}
-          animIndex={animIndex}
-          animTick={animTick}
-          pickNextAnim={pickNextAnim}
-        />
+        {apiKeyBlocker === "budget_spent" && !readOnly ? (
+          <BudgetSpentNotice />
+        ) : (
+          <>
+            <PanelEditChips
+              pendingPanelEdits={pendingPanelEdits}
+              panelScope={panelScope}
+              discarding={discarding}
+              setDiscarding={setDiscarding}
+              discardPanelEdits={discardPanelEdits}
+            />
+            <PendingAttachmentChips
+              pendingAttachments={pendingAttachments}
+              removePending={removePending}
+            />
+            <QueuedMessageChips
+              queuedMessages={queuedMessages}
+              unqueueMessage={unqueueMessage}
+            />
+            <ComposerInputBar
+              fileRef={fileRef}
+              onFile={onFile}
+              inputRef={inputRef}
+              text={text}
+              setText={setText}
+              onKey={onKey}
+              submit={submit}
+              stop={stop}
+              streaming={streaming}
+              canChat={canChat}
+              canSend={canSend}
+              readOnly={readOnly}
+              anyUploading={anyUploading}
+              hasPendingAttachments={pendingAttachments.length > 0}
+              animIndex={animIndex}
+              animTick={animTick}
+              pickNextAnim={pickNextAnim}
+            />
+          </>
+        )}
       </Composer>
       {isEmpty && <Spacer key="spacer-bottom" />}
       {dragDepth > 0 && <DropOverlay />}

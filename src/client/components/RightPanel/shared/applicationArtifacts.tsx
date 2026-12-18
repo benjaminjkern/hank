@@ -5,11 +5,10 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { Button } from "@/client/components/ui/Button";
+import { Switch } from "@/client/components/ui/Switch";
 import type { ShortAnswer } from "@/shared/applicationDrafts";
 import { tint } from "@/shared/theme";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
-
-import { Switch } from "./Switch";
 
 // The right panel's shared section chrome, plus the controls that act on a
 // drafted artifact WITHOUT editing its text: the "reuse when drafting" switch,

@@ -49,6 +49,23 @@ Adding a call site: add `recordUsage`, add the operation string to the `UsageOpe
 
 `TokenUsage` rows record tokens, not money flow — the `userId` says who triggered the call, not whose bill got hit. Which key paid is snapshotted per row in `TokenUsage.billedToServer` (`true` = server key, `false` = the user's own key); `/admin/usage` splits the dollar total into "billed to us" vs "billed to users' keys" on that flag, while `pnpm usage` reports the unsplit total.
 
+## Per-account budget on the server key
+
+An account can be capped on how much of the server's key it spends: `User.serverKeyBudgetUsd`, null = no cap. [`serverKeyBudget.ts`](../src/server/platform/runs/serverKeyBudget.ts) owns the whole thing. "Spent" is that account's `billedToServer` rows priced by `costOf` — the same number `/admin/usage` shows as "billed to us" for that user — so calls made on the user's own key never count.
+
+Two lines come from the one number:
+
+| Line | Where it is | What it stops | How |
+| --- | --- | --- | --- |
+| **Budget** | `serverKeyBudgetUsd` | A NEW chat message | `runUserMessage` checks `isServerKeyBudgetSpent` before opening a run and says `SERVER_KEY_BUDGET_SPENT`; nothing is written |
+| **Ceiling** | budget + `RUN_OVERSHOOT_USD` ($1) | Work already under way, on any path | Both key resolvers call `assertUnderServerKeyCeiling`; a chat run also registers `watchServerKeyCeiling`, which aborts it the way Stop does |
+
+The gap between them is deliberate: a reply that crosses the budget finishes instead of being cut off mid-thought, and the ceiling bounds how far past it one run can go. A typical message costs about $0.03 and the dearest observed about $0.16 (60 days to 2026-12), so the ceiling is a backstop, not something a normal run reaches. Paths that aren't a chat run (a résumé upload, a server action) are bounded by the ceiling only.
+
+The ceiling is checked before every LLM call, so both lines read an in-memory per-account tally rather than the table: seeded by one grouped query, advanced by `recordUsage` as each call is recorded, and re-read after 60s so spend this process didn't see (a script, another instance) can't skew it for long. On more than one server process the tallies are per process, which makes both lines approximate by up to a minute of another process's spend. The budget itself is read off the `User` row on every check, so an admin's change applies to the account's next call.
+
+`TRIAL_BUDGET_USD` ($2) is what a first grant caps an account at; the grant, the Cap switch, and the editable amount are all on [`/admin/users`](admin.md#users-adminusers).
+
 ## Investigation playbook
 
 Two entry points share one cost calculation (`costOf` in [pricing.ts](../src/server/platform/runs/pricing.ts)) — a disagreement is a same-file bug, not two implementations:

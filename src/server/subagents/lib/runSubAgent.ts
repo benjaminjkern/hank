@@ -66,6 +66,12 @@ export async function runSubAgent<TInput, TOutput, TResult>(
   // Harness-only; see `SubAgentRunOptions`. Production calls pass three args.
   opts?: SubAgentRunOptions,
 ): Promise<SubAgentResult<TResult>> {
+  // A run that is already stopping starts no new call. The API request would
+  // refuse an aborted signal anyway — but a stop that also takes the key away
+  // (the server-key budget ceiling) fails at the resolve below first, as an
+  // ordinary sub-agent failure, and a fan-out would then walk the rest of its
+  // list applying its failure policy to every item.
+  ctx.signal?.throwIfAborted();
   let resolved: ResolvedLlm;
   try {
     resolved = await resolveLlmClient(ctx.userId, { model: def.model });

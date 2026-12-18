@@ -26,6 +26,7 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../../../src/server/generated/prisma/client";
+import { TERMS_VERSION } from "../../../src/shared/terms";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
@@ -190,6 +191,9 @@ async function main() {
         anthropicKeyHint: sourceUser.anthropicKeyHint,
         anthropicKeyUpdatedAt: sourceUser.anthropicKeyUpdatedAt,
         canUseServerKey: sourceUser.canUseServerKey,
+        // On an invite-gated instance a grant alone isn't access — a non-admin
+        // account also has to have agreed to the terms.
+        termsAcceptedVersion: TERMS_VERSION,
       },
       select: { id: true },
     });
@@ -217,6 +221,7 @@ async function main() {
         anthropicKeyHint: sourceUser.anthropicKeyHint,
         anthropicKeyUpdatedAt: sourceUser.anthropicKeyUpdatedAt,
         canUseServerKey: sourceUser.canUseServerKey,
+        termsAcceptedVersion: TERMS_VERSION,
       },
     });
   }

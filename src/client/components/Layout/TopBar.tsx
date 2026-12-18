@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import styled from "styled-components";
+import { useState } from "react";
+import styled, { css } from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { iconButtonCss } from "@/client/components/ui/Button";
 import { pressable } from "@/client/components/ui/interaction";
 import { tint } from "@/shared/theme";
 
+import { FeedbackDialog } from "../Feedback/FeedbackDialog";
 import { GitHubMark } from "../GitHubMark";
 import { HankLogo } from "../HankLogo";
 
@@ -101,19 +103,36 @@ const Right = styled.div`
   flex-shrink: 0;
 `;
 
-const AdminLink = styled(Link)`
+// The quiet pill the bar's right-hand actions share.
+const barPill = css`
   font-size: 12px;
   font-weight: 600;
   padding: 5px 12px;
   border-radius: 999px;
   background: ${({ theme }) => theme.colors.bgMuted};
   color: ${({ theme }) => theme.colors.textMuted};
-  text-decoration: none;
   ${pressable}
 
   &:hover {
     background: ${({ theme }) => theme.colors.bgHover};
     color: ${({ theme }) => theme.colors.text};
+  }
+`;
+
+const AdminLink = styled(Link)`
+  ${barPill}
+  text-decoration: none;
+`;
+
+// Always in reach, so a thought gets written down while it's fresh. Dropped on
+// phones, where the bar has no room left — the account menu carries the same
+// action there.
+const FeedbackButton = styled.button`
+  ${barPill}
+  cursor: pointer;
+
+  @media (max-width: ${PHONE}) {
+    display: none;
   }
 `;
 
@@ -138,6 +157,7 @@ export function TopBar({ user }: { user: TopBarUser }) {
   const viewDocuments = useChatStore((s) => s.viewDocuments);
   const viewAnalytics = useChatStore((s) => s.viewAnalytics);
   const setActivePanel = useChatStore((s) => s.setActivePanel);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   // Bring the right panel into view: narrow viewports flip to the right tab,
   // wide viewports un-collapse it if the user had it stowed.
@@ -172,6 +192,9 @@ export function TopBar({ user }: { user: TopBarUser }) {
       </NavButton>
       <Spacer />
       <Right>
+        <FeedbackButton type="button" onClick={() => setFeedbackOpen(true)}>
+          Feedback
+        </FeedbackButton>
         {user.isAdmin && <AdminLink href="/admin">Admin</AdminLink>}
         <SourceLink
           href="https://github.com/benjaminjkern/hank"
@@ -183,8 +206,11 @@ export function TopBar({ user }: { user: TopBarUser }) {
           <GitHubMark />
         </SourceLink>
         <ThemeToggle />
-        <UserMenu user={user} />
+        <UserMenu user={user} onSendFeedback={() => setFeedbackOpen(true)} />
       </Right>
+      {feedbackOpen ? (
+        <FeedbackDialog onClose={() => setFeedbackOpen(false)} />
+      ) : null}
     </Bar>
   );
 }

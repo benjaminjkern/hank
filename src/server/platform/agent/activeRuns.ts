@@ -69,6 +69,15 @@ export function getActiveRun(
   return { userId: run.userId, controller: run.controller };
 }
 
+// Whether any session of this user's has a run going — for a caller that knows
+// the person, not which chat.
+export function userHasActiveRun(userId: string): boolean {
+  for (const run of activeRuns.values()) {
+    if (run.userId === userId && !run.controller.signal.aborted) return true;
+  }
+  return false;
+}
+
 // Hold a message for the session's live run. Null when there is no run to take
 // it — none at all, someone else's, or one already stopping — and the caller
 // sends it as a message of its own instead.

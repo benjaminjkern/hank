@@ -47,3 +47,4 @@ export async function resolveLlmClient(
 }
 
 export { NoAnthropicKeyError, NoDeepseekKeyError };
+export { ServerKeyBudgetSpentError } from "@/server/platform/runs/serverKeyBudget";

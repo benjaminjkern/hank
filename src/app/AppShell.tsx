@@ -10,6 +10,10 @@ import { PanelUrlSync } from "@/client/components/PanelUrlSync";
 import { RightPanel } from "@/client/components/RightPanel/RightPanel";
 import { auth } from "@/server/platform/auth/config";
 import { allowUserApiKeys } from "@/server/platform/deployment";
+import {
+  isServerKeyBudgetSpent,
+  loadServerKeyBudget,
+} from "@/server/platform/runs/serverKeyBudget";
 import { loadPanelView } from "@/server/views/panelView";
 import { parsePanelUrl } from "@/shared/panelUrl";
 import { initial } from "@/shared/utils/text";
@@ -37,14 +41,21 @@ export async function AppShell({ path }: { path: string }) {
   // in runUserMessage (which yields NO_DEEPSEEK_KEY → missing_deepseek). Worst
   // case here is a brief modal the first turn corrects.
   const canChat = session.user.hasDeepseekKey || session.user.canUseServerKey;
-  const initialPanel = await loadPanelView(
-    session.user.id,
-    parsePanelUrl(path),
-  );
+  const [initialPanel, budget] = await Promise.all([
+    loadPanelView(session.user.id, parsePanelUrl(path)),
+    loadServerKeyBudget(session.user.id),
+  ]);
+  const initialApiKeyBlocker = !canChat
+    ? session.user.termsPending
+      ? "terms_pending"
+      : "missing_deepseek"
+    : isServerKeyBudgetSpent(budget)
+      ? "budget_spent"
+      : null;
   return (
     <>
       <ChatHydrator
-        initialApiKeyBlocker={canChat ? null : "missing_deepseek"}
+        initialApiKeyBlocker={initialApiKeyBlocker}
         initialPanel={initialPanel}
         viewer={{
           initial: initial(user.name || user.email || "?"),

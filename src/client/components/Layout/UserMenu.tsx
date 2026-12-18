@@ -125,7 +125,13 @@ const ItemLink = styled(Link)`
   }
 `;
 
-export function UserMenu({ user }: { user: TopBarUser }) {
+export function UserMenu({
+  user,
+  onSendFeedback,
+}: {
+  user: TopBarUser;
+  onSendFeedback: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -174,6 +180,16 @@ export function UserMenu({ user }: { user: TopBarUser }) {
           >
             Settings
           </ItemLink>
+          <Item
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onSendFeedback();
+            }}
+          >
+            Send feedback
+          </Item>
           <form action={signOutAction}>
             <Item type="submit" role="menuitem">
               Sign out
