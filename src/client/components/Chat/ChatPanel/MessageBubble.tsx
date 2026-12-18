@@ -117,14 +117,18 @@ const TypingDots = styled.span`
 // bubble in the list (which would re-parse every assistant ReactMarkdown
 // block). The `message` prop is referentially stable from zustand, so the
 // shallow compare is a no-op except for the actually-changed bubble during
-// streaming. `streamingPlaceholder` is false for all but the last bubble, so
-// streaming flips don't ripple through earlier messages either.
+// streaming. `streamingPlaceholder` and `runTail` are false for all but the last
+// bubble, so streaming flips don't ripple through earlier messages either.
 export const MessageBubble = memo(function MessageBubble({
   message,
   streamingPlaceholder,
+  runTail,
 }: {
   message: MessageView;
   streamingPlaceholder: boolean;
+  // The last bubble while a run is going — streamed live or draining on the
+  // server — so its last segment is what the run is doing right now.
+  runTail: boolean;
 }) {
   // A single-text-segment user message may be a widget submission (the
   // <!--widget-response:…--> marker), which renders as a standalone card
@@ -206,7 +210,12 @@ export const MessageBubble = memo(function MessageBubble({
           </TypingDots>
         )}
       {message.segments.map((seg, i) => (
-        <SegmentView key={i} segment={seg} role={message.role} />
+        <SegmentView
+          key={i}
+          segment={seg}
+          role={message.role}
+          running={runTail && i === message.segments.length - 1}
+        />
       ))}
       {message.role === "assistant" && message.stoppedByUser && (
         // Cause-neutral: the stoppedByUser flag is set for a Stop press, a

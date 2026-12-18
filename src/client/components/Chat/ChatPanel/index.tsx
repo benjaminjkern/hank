@@ -173,6 +173,7 @@ export function ChatPanel() {
           key="messages"
           messages={messages}
           streaming={streaming}
+          runGoing={runGoing}
           loadingOlder={loadingOlder}
           scrollRef={scrollRef}
           onScroll={onScroll}
