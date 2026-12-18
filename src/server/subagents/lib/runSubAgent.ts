@@ -347,7 +347,9 @@ async function runSubAgentLoop<TOutput>(
                 // the def set forceOutputFromTurn) so we never come back
                 // empty-handed. Earlier turns leave the model free to call read
                 // tools. Thinking on → always "auto" (forcing is incompatible
-                // with extended thinking).
+                // with extended thinking). A model that rejects forcing gets
+                // "auto" from platform/llm/anthropic.ts, and the no-tool nudge
+                // below stands in for it.
                 tool_choice:
                   thinkingBudget !== null
                     ? { type: "auto" }
@@ -413,6 +415,17 @@ async function runSubAgentLoop<TOutput>(
     // just as badly (a summary that stops mid-sentence becomes the session's
     // running summary). Treat as failure so the caller can raise maxTokens /
     // chunk smaller / retry.
+    // A safety decline comes back as an ordinary response with no answer in
+    // it. Nudging would just ask the same question again.
+    if (resp.stop_reason === "refusal") {
+      return {
+        ok: false,
+        error: `sub-agent's model declined the request at turn ${turn} (stop_reason=refusal)`,
+        usage,
+        turns: turn,
+      };
+    }
+
     if (resp.stop_reason === "max_tokens") {
       return {
         ok: false,

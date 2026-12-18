@@ -6,7 +6,7 @@
 //   pnpm exec tsx scripts/regression/conversations/run.ts --cleanup --run <runId>
 //
 // Needs both server keys: DEEPSEEK_API_KEY for Hank-under-test (the ephemeral
-// users get canUseServerKey=true) and ANTHROPIC_API_KEY for the Opus 4.8
+// users get canUseServerKey=true) and ANTHROPIC_API_KEY for the Opus 5.5
 // persona simulator, whose client doesn't go through resolveLlmClient.
 //
 // Drives the real Hank pipeline in-process via runUserMessage against the
@@ -20,7 +20,11 @@ import { join } from "path";
 import { HANK_MODEL } from "@/server/agent/hank/call";
 import { prisma } from "@/server/db/prisma";
 
-import { runPersona, type PersonaRunResult } from "./agent/personaAgent";
+import {
+  PERSONA_MODEL,
+  runPersona,
+  type PersonaRunResult,
+} from "./agent/personaAgent";
 import { createPersonaSandbox } from "./isolation/setup";
 import {
   teardownUser,
@@ -116,7 +120,7 @@ async function main() {
   // --- live run ---
   if (!process.env.ANTHROPIC_API_KEY) {
     console.error(
-      "ANTHROPIC_API_KEY not set — the persona agent (Opus 4.8) needs the server key.",
+      "ANTHROPIC_API_KEY not set — the persona agent (Opus 5.5) needs the server key.",
     );
     await prisma.$disconnect();
     process.exit(1);
@@ -149,7 +153,7 @@ async function main() {
   const startedAtIso = nowIso();
   console.log(`\n=== QA audit run ${runId} ===`);
   console.log(`DB host: ${dbHost()}  (writes are torn down per persona)`);
-  console.log(`Hank model: ${HANK_MODEL}   Persona: claude-opus-4-8`);
+  console.log(`Hank model: ${HANK_MODEL}   Persona: ${PERSONA_MODEL}`);
   console.log(`Personas: ${personas.map((p) => p.id).join(", ")}`);
   console.log(
     `Max turns/persona: ${args.maxTurns}   Spend cap: $${args.spendCap.toFixed(2)}\n`,
@@ -298,7 +302,7 @@ async function main() {
     artifactsDir,
     {
       runId,
-      model: "claude-opus-4-8",
+      model: PERSONA_MODEL,
       maxTurns: args.maxTurns,
       spendCapUsd: args.spendCap,
       startedAtIso,

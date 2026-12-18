@@ -10,8 +10,8 @@
 // /lib/judge, which sets HANK_DISABLE_SUBAGENT_CAPTURE=1 — harmless in this
 // process, which reads SubAgentRun rows rather than producing them.)
 //
-// Operations with NO entry here (whats_next, eval_fit) have zero static
-// coverage: fixturesForOperation returns null and the auditor treats every real
+// Operations with NO entry here (whats_next, eval_fit, read_pdf) have zero
+// static coverage: fixturesForOperation returns null and the auditor treats every real
 // run of them as a coverage gap by definition. See the README's "un-audited
 // sub-agents" note.
 

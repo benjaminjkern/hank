@@ -1,6 +1,6 @@
 # LLM providers (DeepSeek sole, Anthropic vision-only)
 
-Hank runs **every** LLM call — the main chat agent AND all sub-agents — on **DeepSeek** (`deepseek-v4-pro` / `-flash`). DeepSeek exposes an _Anthropic-compatible_ Messages endpoint, so the same `@anthropic-ai/sdk` client talks to it with only `baseURL` + key + model swapped. **Anthropic (Claude) survives only for vision** (résumé parsing + logo verification), which DeepSeek's endpoint can't do.
+Hank runs **every** LLM call — the main chat agent AND all sub-agents — on **DeepSeek** (`deepseek-v4-pro` / `-flash`). DeepSeek exposes an _Anthropic-compatible_ Messages endpoint, so the same `@anthropic-ai/sdk` client talks to it with only `baseURL` + key + model swapped. **Anthropic (Claude) survives only for vision** (reading PDFs + logo verification), which DeepSeek's endpoint can't do. The one exception is `parse_resume`: it reads only text now (`read_pdf` reads the file first), but it stays on the Sonnet it was audited on until [its harness](../scripts/regression/sub-agents/parse-resume.ts) is re-run on DeepSeek.
 
 **There is no provider selection at all.** No per-user toggle, no env override, no capability flag: each call site names one model, and that model's provider serves it. The two vision sub-agents are on Anthropic because they name a Claude model — nothing routes them there.
 
@@ -8,7 +8,7 @@ Hank runs **every** LLM call — the main chat agent AND all sub-agents — on *
 
 ## The one rule: go through `resolveLlmClient`
 
-**Every Anthropic/DeepSeek client construction funnels through [`resolveLlmClient(userId, { model })`](../src/server/platform/llm/resolveClient.ts)** (the DeepSeek half — base URL, request normalization — lives beside it in [deepseek.ts](../src/server/platform/llm/deepseek.ts)) — never `new Anthropic({…})` at a call site. It returns `{ client, model, billedToServer }`: the client is pre-configured (right key, right baseURL, DeepSeek request defaults applied), `model` is the id you passed in, handed back so it goes to BOTH `messages.create/stream` AND `recordUsage`, and `billedToServer` (`true` = server key, `false` = user's own key) also threads into `recordUsage` for the admin usage split (see [cost.md](cost.md#server-key-vs-user-key-spend)). The only legitimate `new Anthropic` outside the factory is **key validation** at save time in [settings/actions.ts](../src/app/settings/actions.ts).
+**Every Anthropic/DeepSeek client construction funnels through [`resolveLlmClient(userId, { model })`](../src/server/platform/llm/resolveClient.ts)** (the DeepSeek half — base URL, request normalization — lives beside it in [deepseek.ts](../src/server/platform/llm/deepseek.ts); the per-model Claude normalization in [anthropic.ts](../src/server/platform/llm/anthropic.ts)) — never `new Anthropic({…})` at a call site. It returns `{ client, model, billedToServer }`: the client is pre-configured (right key, right baseURL, DeepSeek request defaults applied), `model` is the id you passed in, handed back so it goes to BOTH `messages.create/stream` AND `recordUsage`, and `billedToServer` (`true` = server key, `false` = user's own key) also threads into `recordUsage` for the admin usage split (see [cost.md](cost.md#server-key-vs-user-key-spend)). The only legitimate `new Anthropic` outside the factory is **key validation** at save time in [settings/actions.ts](../src/app/settings/actions.ts).
 
 ```ts
 const { client, model } = await resolveLlmClient(userId, { model: MODEL });
@@ -22,7 +22,7 @@ Resolution is two orthogonal decisions.
 
 ### Axis A — which provider runs this call
 
-Whichever one serves the model the call site named — a lookup in [`MODELS`](../src/server/platform/llm/models.ts), with no policy layer over it. `deepseek-v4-*` → DeepSeek, `claude-*` → Anthropic. The résumé parser and logo verifier name a Claude model because DeepSeek's endpoint rejects image/document content blocks; that is the whole of the "vision carve-out."
+Whichever one serves the model the call site named — a lookup in [`MODELS`](../src/server/platform/llm/models.ts), with no policy layer over it. `deepseek-v4-*` → DeepSeek, `claude-*` → Anthropic. The PDF reader (`read_pdf`) and logo verifier name a Claude model because DeepSeek's endpoint rejects image/document content blocks; that is the whole of the "vision carve-out." `read_pdf` is the only thing that reads a PDF. Everything downstream, Hank and the résumé merge included, gets its text.
 
 `LlmModel` is a closed union of the table's keys, so a typo'd id is a compile error rather than a request that goes to the wrong endpoint with the wrong key.
 
@@ -41,7 +41,7 @@ There is **no DeepSeek→Anthropic provider fallback**: a user missing a DeepSee
 | Call                               | Provider      | Key source (own → server-if-flag → throw)            |
 | ---------------------------------- | ------------- | ---------------------------------------------------- |
 | Core Hank chat + all subagents     | DeepSeek      | own `DEEPSEEK_API_KEY` → server `DEEPSEEK_API_KEY`   |
-| Résumé parse, logo verify (vision) | **Anthropic** | own `ANTHROPIC_API_KEY` → server `ANTHROPIC_API_KEY` |
+| PDF read, logo verify (vision); `parse_resume` | **Anthropic** | own `ANTHROPIC_API_KEY` → server `ANTHROPIC_API_KEY` |
 
 ### The dual-key consequence (onboarding)
 
@@ -49,6 +49,7 @@ There is **no DeepSeek→Anthropic provider fallback**: a user missing a DeepSee
 
 - Chat runs on DeepSeek. The chat pre-flight ([runUserMessage.ts](../src/server/agent/runtime/runUserMessage.ts)) resolves the DeepSeek key and says `NO_DEEPSEEK_KEY` if it's absent — this is the **authoritative** first-turn gate. The first-load gate in [page.tsx](../src/app/page.tsx) keys on `hasDeepseekKey || hasServerKeyAccess(...)` (best-effort; it can't see whether `DEEPSEEK_API_KEY` is set in the env, so the runtime gate is the real one).
 - Résumé upload without Anthropic → structured `{ ok:false, error }` from the [résumé route](../src/app/api/documents/resume/route.ts); the user just types their background (résumé is optional).
+- A PDF attached in chat without Anthropic → [`read_attachment`](../src/server/tools/registry/readAttachment.ts) returns an `is_error` result and Hank says he couldn't read it; the chat key-blocker never fires for it.
 - Logo verify without Anthropic → [logoVerifier.ts](../src/server/subagents/registry/logoVerifier.ts) returns `uncertain` / no write; the UI falls back to the monogram. A vision failure **never** reaches the chat key-blocker (its throws are swallowed / converted to `is_error` tool_results inside the agent loop).
 
 ### The key-blocker modal (six reasons, two providers)
@@ -79,7 +80,7 @@ const MODEL: LlmModel = "deepseek-v4-flash";
 | ------------------- | ------------------------------------------------------ |
 | `deepseek-v4-pro`   | default for anything unaudited                         |
 | `deepseek-v4-flash` | ~3× cheaper than pro; sub-agents that pass audit on it |
-| `claude-*`          | vision only — see the table in `models.ts`             |
+| `claude-*`          | vision, plus `parse_resume` until it's re-audited       |
 
 **Governing principle:** flash holds when the task self-verifies (e.g. `company_basic_info`'s URL hunt checks itself via `test_scrape`) or is bounded extraction/gating; use **pro** for grounded generation/coherence with **no self-verification loop** (flash fabricates or restarts the conversation there). Each pin carries its audit history as a comment above the const — read it and re-audit before moving one.
 
@@ -97,6 +98,14 @@ grep -rn -B4 "MODEL: LlmModel" src/server/subagents/registry src/server/agent/ha
 - **`cache_control` is silently ignored** (DeepSeek auto-caches by prefix). Our sub-agent cache markers no-op — harmless.
 - **Mid-array `role:"system"` messages are accepted** (verified against the live API) — this is why UI-provenance replay notes ride a `role:"system"` message (see [uiProvenance.ts](../src/server/agent/session/uiProvenance.ts)).
 - **Web search:** DeepSeek advertises `server_tool_use` + `web_search_tool_result`, so `find_companies`'s web search works (bills as tokens, not per-request).
+
+## Claude request rules (handled in [anthropic.ts](../src/server/platform/llm/anthropic.ts))
+
+Per model, in a `NORMALIZATIONS` table — a model with no row is sent as written.
+
+- **Sonnet 5.5 400s on a forced `tool_choice`** (`tool` / `any`), so a forced output schema goes out as `auto`. A reply that skips the schema is what [`runSubAgent`](../src/server/subagents/lib/runSubAgent.ts)'s nudge loop already handles for DeepSeek.
+- **Sonnet 5.5 400s on `thinking: {type: "disabled"}`** and thinks adaptively when `thinking` is omitted. A call site that sets no `thinking` gets `{type: "between_tools"}`, the model's off switch, so `reasoning: {mode: "none"}` still means no thinking. `reasoning: {mode: "thinking"}` can't run on it: `budget_tokens` is a 400 too.
+- **A refusal** (`stop_reason: "refusal"`) fails the sub-agent with that reason rather than parsing an empty reply. Server-side `fallbacks` are deliberately off: they answer on a different model than the one the call site names.
 
 ## Cost
 

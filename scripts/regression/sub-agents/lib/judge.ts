@@ -1,6 +1,6 @@
 // LLM-as-judge for sub-agent audits.
 //
-// One call to Claude Opus 4.8 per case. Given the sub-agent's input context +
+// One call to Claude Opus 5.5 per case. Given the sub-agent's input context +
 // output + a rubric (markdown), the judge returns a structured verdict the
 // audit runner can render into a report.
 //
@@ -33,8 +33,10 @@ import type Anthropic from "@anthropic-ai/sdk";
 // any audit script's main() drives a sub-agent.)
 process.env.HANK_DISABLE_SUBAGENT_CAPTURE = "1";
 
-const JUDGE_MODEL = "claude-opus-4-8";
-const MAX_TOKENS = 2000;
+const JUDGE_MODEL = "claude-opus-5-5";
+// The verdict JSON is short, but Opus 5.5 always thinks and that thinking counts
+// against this cap.
+const MAX_TOKENS = 16000;
 
 export type JudgeVerdict = "pass" | "warn" | "fail";
 
@@ -476,15 +478,13 @@ function arrayOfStrings(v: unknown): string[] {
     .slice(0, 10);
 }
 
-// Judge pricing — mirrors the canonical `opus` tier in
-// src/server/platform/runs/pricing.ts ($15/M input, $75/M output; cache_create =
-// input × 1.25, cache_read = input × 0.1). Keep in sync if JUDGE_MODEL changes
-// tier.
+// Judge pricing — mirrors the `claude-opus-5-5` row in
+// src/server/platform/runs/pricing.ts. Keep in sync if JUDGE_MODEL changes.
 const JUDGE_PRICE = {
-  input: 15,
-  cacheCreate: 18.75,
-  cacheRead: 1.5,
-  output: 75,
+  input: 4,
+  cacheCreate: 5,
+  cacheRead: 0.2,
+  output: 20,
 };
 
 export function judgeCost(u: Anthropic.Usage): number {

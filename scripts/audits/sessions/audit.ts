@@ -7,7 +7,7 @@
 //   pnpm audit:sessions
 //   pnpm audit:sessions --dry-run            # don't write AdminNotes or advance cursor
 //   pnpm audit:sessions --max-turns 20       # cap (default unlimited)
-//   pnpm audit:sessions --model claude-sonnet-4-6   # cheaper alternative to default Opus
+//   pnpm audit:sessions --model claude-sonnet-5-5   # cheaper alternative to default Opus
 //   pnpm audit:sessions --since-iso 2026-06-09T00:00:00Z   # override cursor
 //   pnpm audit:sessions --user-email someone@example.com   # different user
 

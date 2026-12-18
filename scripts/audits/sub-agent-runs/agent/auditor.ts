@@ -29,7 +29,7 @@ import type { SubAgentRunRow } from "../driver/loadRuns";
 import type { FixtureRegistryEntry } from "../fixtureRegistry";
 import type Anthropic from "@anthropic-ai/sdk";
 
-export const DEFAULT_MODEL = "claude-opus-4-8";
+export const DEFAULT_MODEL = "claude-opus-5-5";
 // Runs carry full input + output, so a run is heavier than a chat turn — keep
 // chunks small so a chunk fits comfortably under the output cap.
 export const DEFAULT_CHUNK_SIZE = 12;

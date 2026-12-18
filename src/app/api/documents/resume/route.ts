@@ -12,8 +12,10 @@ import {
   extractDocxText,
   isDocxUpload,
 } from "@/server/platform/storage/docx";
-import { mergeResumeIntoBackground } from "@/server/procedures/registry/attachResumeToProfile";
-import type { ParseResumeInput } from "@/server/subagents/registry/parseResume";
+import {
+  mergeResumeIntoBackground,
+  type ResumeSource,
+} from "@/server/procedures/registry/attachResumeToProfile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +25,7 @@ export const dynamic = "force-dynamic";
 // stored as that text, matching the Resume.fileBytes convention) — then hands off
 // to the same mergeResumeIntoBackground chain the agent's attach_resume_to_profile
 // tool uses, so an upload folds into the background identically either way.
-// Parsing is an Anthropic vision call, so this route owns its own error
+// Reading a PDF is an Anthropic vision call, so this route owns its own error
 // classification: it does NOT route through /api/chat, where the apiKeyBlocker
 // modal is wired up.
 export async function POST(req: Request) {
@@ -52,7 +54,7 @@ export async function POST(req: Request) {
   const rawBytes = new Uint8Array(await file.arrayBuffer());
 
   try {
-    let source: ParseResumeInput["source"];
+    let source: ResumeSource;
     let fileMime = file.type;
     let storeBytes = rawBytes;
 

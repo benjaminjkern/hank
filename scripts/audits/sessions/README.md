@@ -4,7 +4,7 @@ Real-data counterpart to [regression/conversations/](../../regression/conversati
 hand-written personas against a live ephemeral Hank, **session-audit replays the
 actual rows that user sessions wrote to prod** — `ChatMessage`, sub-agent
 `traces`, `pipeline_status` blocks, `pipeline_widget` blocks — and runs an
-Opus 4.8 auditor over the reconstructed visible surface plus the raw
+Opus 5.5 auditor over the reconstructed visible surface plus the raw
 tool I/O, per turn. **It also reconstructs the
 user-visible-but-out-of-chat surface** — the full drafted cover letters /
 short answers, recent-activity events, company/job notes, memory & document
@@ -30,7 +30,7 @@ pnpm audit:sessions                                  # resume from cursor
 pnpm audit:sessions --dry-run                        # zero spend, no DB writes
 pnpm audit:sessions --chunk-size 50                  # default; lower = cheaper chunks, more calls
 pnpm audit:sessions --max-turns 20                   # cap (default: unlimited)
-pnpm audit:sessions --model claude-sonnet-4-6        # cheaper (~3x) than default Opus 4.8
+pnpm audit:sessions --model claude-sonnet-5-5        # cheaper (~2x) than default Opus 5.5
 pnpm audit:sessions --since-iso 2026-06-10T00:00:00Z # override cursor
 pnpm audit:sessions --user-email someone@example.com # different user
 ```
@@ -172,7 +172,7 @@ Per-audit:
   "lastMessageCreatedAt": "2026-06-09T21:44:00.757Z",
   "lastAuditAt": "2026-06-10T00:00:00.000Z",
   "lastAuditFindings": 13,
-  "lastAuditModel": "claude-opus-4-8",
+  "lastAuditModel": "claude-opus-5-5",
   "userEmail": "admin@example.com"
 }
 ```
@@ -183,9 +183,9 @@ the old session, then the new session from the beginning.
 
 ## Cost
 
-≈$10–15 for a ~230-turn window on Opus 4.8; chunked so cost stays linear (the
+≈$10–15 for a ~230-turn window, measured on Opus 4.8 (Opus 5.5 is 20% cheaper per token); chunked so cost stays linear (the
 cached static reference + per-chunk slice, not quadratic history growth). Use
-`--model claude-sonnet-4-6` to cut ~3x further at some judgment quality — fine
+`--model claude-sonnet-5-5` to cut ~2x further at some judgment quality — fine
 for routine catch-up. Session-audit is 100% auditor spend, so billing the
 auditor to your Claude subscription moves the whole run off the API key — see
 [../lib/GRADER_BILLING.md](../../lib/GRADER_BILLING.md).

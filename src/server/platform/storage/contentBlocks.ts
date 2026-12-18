@@ -18,14 +18,7 @@ export function toAnthropicBlock(
       : Buffer.from(att.fileBytes);
 
   if (att.mediaKind === "pdf") {
-    return {
-      type: "document",
-      source: {
-        type: "base64",
-        media_type: "application/pdf",
-        data: bytes.toString("base64"),
-      },
-    };
+    return pdfDocumentBlock(bytes);
   }
 
   if (att.mediaKind === "image") {
@@ -41,15 +34,42 @@ export function toAnthropicBlock(
     };
   }
 
-  // text/* and application/json — decode as UTF-8, cap, wrap in text block
-  const decoded = bytes.toString("utf8");
-  const truncated = decoded.length > TEXT_INLINE_CAP;
-  const body = truncated ? decoded.slice(0, TEXT_INLINE_CAP) : decoded;
-  const suffix = truncated
-    ? `\n\n[…truncated, ${decoded.length - TEXT_INLINE_CAP} more chars]`
-    : "";
+  // text/* and application/json — decode as UTF-8 and inline it
   return {
     type: "text",
-    text: `<file name="${att.fileName}" mime="${att.fileMime}">\n${body}${suffix}\n</file>`,
+    text: renderFileText({
+      fileName: att.fileName,
+      fileMime: att.fileMime,
+      text: bytes.toString("utf8"),
+    }),
   };
+}
+
+export function pdfDocumentBlock(
+  bytes: Uint8Array,
+): Anthropic.DocumentBlockParam {
+  return {
+    type: "document",
+    source: {
+      type: "base64",
+      media_type: "application/pdf",
+      data: Buffer.from(bytes).toString("base64"),
+    },
+  };
+}
+
+// A file's text as a model reads it: tagged with its name, and capped so one
+// upload can't swamp the context. The cap is announced in the text, never
+// silent.
+export function renderFileText(file: {
+  fileName: string;
+  fileMime: string;
+  text: string;
+}): string {
+  const truncated = file.text.length > TEXT_INLINE_CAP;
+  const body = truncated ? file.text.slice(0, TEXT_INLINE_CAP) : file.text;
+  const suffix = truncated
+    ? `\n\n[…truncated, ${file.text.length - TEXT_INLINE_CAP} more chars]`
+    : "";
+  return `<file name="${file.fileName}" mime="${file.fileMime}">\n${body}${suffix}\n</file>`;
 }

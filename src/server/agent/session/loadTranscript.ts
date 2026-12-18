@@ -76,7 +76,8 @@ export async function loadSessionMessages(
   // for a short `[attached: name]` placeholder. Hank's model can't take a file
   // block (DeepSeek 400s on a base64 document source), and doesn't need one: he
   // reads the `<attachments>` manifest and hands the id to a tool that loads the
-  // bytes itself (`attach_resume_to_profile`).
+  // file itself (`read_attachment` for its text, `attach_resume_to_profile` for
+  // a résumé).
   const userMessageIds = rows
     .filter((r) => r.role === Role.USER)
     .map((r) => r.id);

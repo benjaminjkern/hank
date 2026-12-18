@@ -2,7 +2,7 @@
 
 The four **grader** agents — the `audits/sessions` **auditor**, the
 `audits/sub-agent-runs` **auditor**, the `regression/conversations` **persona
-simulator**, and the `regression/sub-agents` **judge** — all run on Opus 4.8. By
+simulator**, and the `regression/sub-agents` **judge** — all run on Opus 5.5. By
 default they bill to the Anthropic **API key** (pay-as-you-go). You can instead
 bill them to your **Claude subscription** (Max) so they spend tokens you already
 pay for.
@@ -10,15 +10,17 @@ pay for.
 **Scope — only the graders move.** The product code these harnesses drive stays
 on the API key regardless: the `regression/conversations` Hank-under-test
 (`runUserMessage` → `resolveLlmClient`) and each sub-agent-under-test. This is
-_only_ the Opus 4.8 grader calls.
+_only_ the Opus 5.5 grader calls.
 
 ## How it works
 
 [`scripts/lib/graderLlm.ts`](./graderLlm.ts) picks a backend and hands each
 harness a client with the same `messages.create(...)` shape it already uses:
 
-- **`api`** (default): a real `new Anthropic({ apiKey })` — forced `tool_choice`,
-  exact usage, `recordUsage` unchanged.
+- **`api`** (default): a real `new Anthropic({ apiKey })`, exact usage,
+  `recordUsage` unchanged. Opus 5.5 400s on a forced `tool_choice`, so a forced
+  call goes out as `auto` with the tool named in the system prompt, plus one
+  nudge if the reply calls no tool.
 - **`subscription`**: the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`)
   authenticated by a `CLAUDE_CODE_OAUTH_TOKEN`. The SDK's `query()` has no
   forced-`tool_choice` knob, so the grader prompts-for-JSON and parses the reply
@@ -98,4 +100,4 @@ persona (`--persona … --max-turns 3`).
   subscription path — the Agent SDK caches automatically. Under a subscription
   that affects rate-limit consumption, not dollars.
 - Requires the `claude` CLI wherever the harness runs, and a plan that includes
-  Opus 4.8 (Max does).
+  Opus 5.5 (Max does).

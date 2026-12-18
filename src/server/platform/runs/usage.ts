@@ -16,7 +16,8 @@ type AnthropicUsage = Anthropic.Usage & {
 export type UsageOperation =
   | "chat"
   | "compact_summary"
-  | "parse_resume"
+  | "parse_resume" // fold a résumé's text into the user's background note
+  | "read_pdf" // vision: transcribe one uploaded PDF to markdown (a chat attachment, or a résumé before parse_resume)
   // Do NOT reuse for the learned-board work: this key meant "an LLM read HTML
   // and emitted job postings", which is exactly what board_recipe refuses to do.
   | "scrape_html" // no code path emits it — kept so old rows resolve

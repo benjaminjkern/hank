@@ -10,7 +10,7 @@ import Anthropic from "@anthropic-ai/sdk";
 // https://api-docs.deepseek.com/guides/anthropic_api (2026-06-18):
 //   - text + thinking blocks: supported
 //   - server_tool_use + web_search_tool_result (web search): supported
-//   - image + document content blocks: NOT supported → resume-parse and
+//   - image + document content blocks: NOT supported → read_pdf and
 //     logo-verify name a Claude model for exactly this reason. As of 2026-11 a
 //     base64 document source is a hard 400 (it used to be swapped for an
 //     "[Unsupported Document]" placeholder), so no DeepSeek request may carry

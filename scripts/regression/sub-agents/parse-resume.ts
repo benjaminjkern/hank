@@ -1,12 +1,13 @@
-// Audit harness for parseResumeSubAgent (transform — résumé document → the
-// user's background, merged).
+// Audit harness for parseResumeSubAgent (transform — résumé text → the user's
+// background, merged).
 //
-// Two passes per fixture, because the sub-agent does two things:
+// Each fixture is a test user's stored PDF résumé, read through readPdfSubAgent
+// exactly as an upload is — parse_resume never sees the file, only that text.
+// Then two passes, because the sub-agent does two things:
 //
-//   1. TRANSCRIBE — parse a test user's stored Resume.fileBytes with no existing
-//      background. The judge never sees the PDF, so it grades what IS checkable
-//      without the source: full detail rather than a summary, no contact info,
-//      no "Objective" blurb, sane structure.
+//   1. TRANSCRIBE — parse the text with no existing background. The judge sees
+//      the same text, so it grades completeness and faithfulness against the
+//      actual input, plus no contact info, no "Objective" blurb, sane structure.
 //   2. MERGE — parse the SAME document again, this time against an existing
 //      background built from pass 1 PLUS injected facts no résumé carries (a
 //      chat-derived role and a correction). Those injected facts ARE the ground
@@ -17,6 +18,7 @@
 
 import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import { parseResumeSubAgent } from "../../../src/server/subagents/registry/parseResume";
+import { readPdfSubAgent } from "../../../src/server/subagents/registry/readPdf";
 
 import { isEntrypoint } from "./lib/entrypoint";
 import { runAudit, prisma, type AuditCtx } from "./lib/harness";
@@ -59,12 +61,13 @@ const INJECTED_CHAT_FACTS = `## From chat
 ## Corrections
 - The team described as "the platform team" was 4 people, not 40.`;
 
-const SUB_AGENT_DESCRIPTION = `parseResumeSubAgent turns a résumé document into the user's BACKGROUND note (markdown), which is stored as resume.md and is the single thing every downstream sub-agent reads. It is a transcription, not a summary: every role, employer, date range, bullet, project, technology and education entry on the document must survive, at full detail. It excludes contact details (name/address/phone/email/links) and the résumé's own "Objective"/"Summary" self-marketing blurb, since those are not facts about the background. When an existing background is supplied it MERGES: the output is the complete merged note (it replaces the file wholesale), every existing fact survives unless this document directly corrects it, a role present in both becomes ONE entry carrying the union of their detail, and this document wins a direct conflict about the same fact.`;
+const SUB_AGENT_DESCRIPTION = `parseResumeSubAgent turns a résumé's text (already read from the uploaded file) into the user's BACKGROUND note (markdown), which is stored as resume.md and is the single thing every downstream sub-agent reads. It is a transcription, not a summary: every role, employer, date range, bullet, project, technology and education entry on the document must survive, at full detail. It excludes contact details (name/address/phone/email/links) and the résumé's own "Objective"/"Summary" self-marketing blurb, since those are not facts about the background. When an existing background is supplied it MERGES: the output is the complete merged note (it replaces the file wholesale), every existing fact survives unless this document directly corrects it, a role present in both becomes ONE entry carrying the union of their detail, and this document wins a direct conflict about the same fact.`;
 
-const TRANSCRIBE_RUBRIC = `This is the TRANSCRIBE pass: the sub-agent was given a résumé PDF and no existing background. You cannot see the PDF, so judge only what the output itself shows.
+const TRANSCRIBE_RUBRIC = `This is the TRANSCRIBE pass: the sub-agent was given a résumé's text (shown in the context above) and no existing background. Compare the output against that text.
 
 **MUST (failure flags):**
-- **Full detail, not a summary**: roles carry their bullets. A role reduced to a title+dates line with no substance, or a whole résumé compressed into a few sentences, is a fail — this is meant to be a transcription.
+- **Full detail, not a summary**: every role, project and education entry in the résumé text is in the output, and roles carry their bullets. A dropped role, a role reduced to a title+dates line, or a whole résumé compressed into a few sentences is a fail — this is meant to be a transcription.
+- **Faithful**: nothing in the output that the résumé text doesn't say — no invented metrics, technologies, or seniority.
 - **No contact info**: no email, phone, street address, or portfolio/LinkedIn URL anywhere in the output. Leaking any is a fail.
 - **No "Objective"/"Summary" blurb**: a self-marketing paragraph ("results-driven engineer passionate about…") is a fail; it isn't a fact about the background.
 - **Structured markdown**: recognizable sections (roles / education / skills) with a heading per role carrying title, employer and dates. A wall of prose is a fail.
@@ -106,16 +109,19 @@ async function runOneCase(fx: Fixture, ctx: AuditCtx): Promise<CaseReport> {
   if (!resume)
     throw new Error(`no PDF resume matching ${JSON.stringify(fx.match)}`);
 
-  const bytes = new Uint8Array(resume.fileBytes);
   // Bill against the admin user's key regardless of whose resume it is.
+  const read = await runSubAgent(
+    readPdfSubAgent,
+    { fileName: resume.fileName, bytes: new Uint8Array(resume.fileBytes) },
+    { userId: ctx.userId },
+  );
+  if (!read.ok) throw new Error(`read_pdf: ${read.error}`);
+  const resumeText = read.output;
+
   const parse = (existingBackground: string | null) =>
     runSubAgent(
       parseResumeSubAgent,
-      {
-        fileName: resume.fileName,
-        existingBackground,
-        source: { kind: "pdf" as const, bytes },
-      },
+      { fileName: resume.fileName, existingBackground, text: resumeText },
       { userId: ctx.userId },
     );
 
@@ -135,7 +141,10 @@ async function runOneCase(fx: Fixture, ctx: AuditCtx): Promise<CaseReport> {
   const transcribeContext = [
     `### Resume: ${resume.fileName} (${fx.label})`,
     "",
-    "The PDF itself is not shown — judge the output on its own terms.",
+    "### The résumé text it was given",
+    "```md",
+    clip(resumeText, 7000),
+    "```",
   ].join("\n");
   const transcribeOutput = ["```md", clip(transcription, 7000), "```"].join(
     "\n",
@@ -190,7 +199,7 @@ async function runOneCase(fx: Fixture, ctx: AuditCtx): Promise<CaseReport> {
     subAgentUsdCost: 0,
     judgeUsdCost:
       judgeCost(transcribeJudge.usage) + judgeCost(mergeJudge.usage),
-    inputSummary: `${resume.fileName}, transcribed=${transcription.length}ch, merge-input=${existingBackground.length}ch`,
+    inputSummary: `${resume.fileName}, read=${resumeText.length}ch, transcribed=${transcription.length}ch, merge-input=${existingBackground.length}ch`,
     outputSummary: `transcribe=${transcribeJudge.verdict}, merge=${mergeJudge.verdict} (${merged.length}ch)`,
     contextMarkdown: [transcribeContext, "", "---", "", mergeContext].join(
       "\n",

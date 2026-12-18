@@ -1,6 +1,6 @@
 # QA-audit harness
 
-An Opus 4.8 agent role-plays a fleshed-out user persona and holds a real
+An Opus 5.5 agent role-plays a fleshed-out user persona and holds a real
 multi-turn conversation with the **live Hank pipeline** (driven in-process via
 `runUserMessage` — the same function `/api/chat` calls). Each turn the persona
 sees only a TEXT reconstruction of what a real user would see: Hank's chat

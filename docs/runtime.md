@@ -185,7 +185,8 @@ A **procedure** ([procedures/registry/](../src/server/procedures/registry/), one
 | `findCompanies/` | load profile + résumé + watchlist → `findCompanies` sub-agent → candidates on the discovery panel | `find_companies` (queues it) | — |
 | `commitDiscovery.ts` | add the checked companies (`runChecklistAdd`), record the passes, ask add-more | `commit_discovery` (queues it) | the panel's "Looks good" |
 | `whatsNext.ts` | rung-0 profile gate (`runProfileEnrichmentGate`) → the pure section loads; `runShowWhatsNext` renders it | `show_whats_next` (queues it) | finished walkthroughs, empty sends |
-| `attachResumeToProfile.ts` | load attachment → `parseResume` → `saveResume` | `attach_resume_to_profile` | — |
+| `attachResumeToProfile.ts` | load attachment → `readPdf` (a PDF; a .docx is already text) → `parseResume` → `saveResume`. `mergeResumeIntoBackground` is the second entry, from the file instead of an attachment | `attach_resume_to_profile` | the Documents page's résumé upload |
+| `readAttachment.ts` | load attachment → its text (`readPdf` for a PDF; images have no reader) | `read_attachment` | — |
 | `consolidateSessionMemory.ts` + `compactSession.ts` | `memoryConsolidation` → memory writes; then `compactSummary` → persist summary + advance the cutoff | — | `runWrapSegment`, `runCommitProfile` |
 | `wrapSegment.ts` | the two above, in order | — | `runChat`, after the last step, on `ended` or a long stretch |
 | `commitProfile.ts` | consolidate → verdict gate → compact | `commit_profile` | — |
@@ -198,7 +199,7 @@ A **procedure** ([procedures/registry/](../src/server/procedures/registry/), one
 
 Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run by the one entry point [`runSubAgent(def, input, ctx)`](../src/server/subagents/lib/runSubAgent.ts): declaring `readTools` (+ raising `maxTurns`, default 1) gives a read-tool loop, declaring `outputSchema` gives a structured payload, declaring neither gives a prose one-shot. See [sub-agents.md](sub-agents.md) for the transform-vs-judgement classification — a prompt-design call, not two mechanisms.
 
-**DeepSeek runs every one of these except the two vision calls**, which name a Claude model because DeepSeek rejects image blocks. The model lives at the call site and nothing may substitute it.
+**DeepSeek runs every one of these except three Claude calls**: the two vision ones, which need Claude because DeepSeek rejects image and document blocks, and `parseResumeSubAgent`, which reads only text but stays on the Sonnet it was audited on until its harness is re-run on DeepSeek. The model lives at the call site and nothing may substitute it.
 
 | Sub-agent | Model | Called by | Role |
 | --- | --- | --- | --- |
@@ -215,7 +216,8 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 | `memoryConsolidationSubAgent` | `deepseek-v4-pro` | `runConsolidateSessionMemory` | Push transcript facts into memory paths (returns writes; the caller applies them) |
 | `compactSummarySubAgent` | `deepseek-v4-flash` | `runCompactSession` | Condense the about-to-be-truncated slice into the running summary |
 | `logoVerifierSubAgent` | `claude-haiku-4-5` | `runVerifyCompanyLogo` | **Vision** — is this logo actually this company's? |
-| `parseResumeSubAgent` | `claude-sonnet-4-6` | `runAttachResumeToProfile`, the resume upload route | **Vision** — parse an uploaded resume |
+| `readPdfSubAgent` | `claude-sonnet-5-5` | `runReadAttachment`, `mergeResumeIntoBackground` | **Vision** — transcribe one PDF to markdown. The only thing that reads a PDF |
+| `parseResumeSubAgent` | `claude-sonnet-5-5` | `mergeResumeIntoBackground` | Fold a résumé's text into the `resume.md` background (the whole merged note) |
 
 ## Profile intake + `runCommitProfile`
 
