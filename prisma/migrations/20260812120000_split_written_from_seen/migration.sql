@@ -28,7 +28,11 @@ WHERE "proposedDrafts" IS NOT NULL;
 -- Match questions the way the app does (normalizeForCompare in src/utils/text.ts:
 -- lowercase, collapse whitespace, trim). Defined once, called on both sides of
 -- every join below, so the two halves can't drift.
-CREATE FUNCTION pg_temp.norm_q(s text) RETURNS text
+--
+-- OR REPLACE because a temp function lasts for the session, and an empty
+-- database applies every migration in ONE session: 20260811120000 has already
+-- defined this one by the time this file runs there.
+CREATE OR REPLACE FUNCTION pg_temp.norm_q(s text) RETURNS text
   LANGUAGE sql IMMUTABLE AS
   $$ SELECT btrim(regexp_replace(lower(s), '\s+', ' ', 'g')) $$;
 

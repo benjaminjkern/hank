@@ -17,7 +17,7 @@ jobs:
     env:
       # Prisma's generator reads `env("DATABASE_URL")` from the datasource
       # block, so it must be set — but codegen never opens a connection, so a
-      # placeholder is enough. No CI job here talks to a real database.
+      # placeholder is enough for this job.
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
 
     steps:
@@ -48,3 +48,54 @@ jobs:
 
       - name: Typecheck
         run: pnpm exec tsc --noEmit
+
+  migrate:
+    name: Migrate an empty database
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same image and credentials as docker-compose.yml.
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hank
+          POSTGRES_PASSWORD: hank
+          POSTGRES_DB: hank_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hank -d hank_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://hank:hank@localhost:5432/hank_ci?schema=public
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The README's quick start, on a database that has never seen a
+      # migration. The whole chain runs in ONE session here, which is the only
+      # place two migrations can trip over each other's leftovers.
+      - name: Apply every migration
+        run: pnpm db:migrate
+
+      # The migrations are written by hand, so nothing else checks that they
+      # add up to the schema the code is typed against.
+      - name: Check the result matches schema.prisma
+        run: >-
+          pnpm exec prisma migrate diff
+          --from-config-datasource
+          --to-schema prisma/schema.prisma
+          --exit-code
