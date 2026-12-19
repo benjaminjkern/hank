@@ -42,6 +42,22 @@ export function isScrapeStale(lastScrapedJobsAt: Date | null): boolean {
   return Date.now() - lastScrapedJobsAt.getTime() > SCRAPE_STALENESS_MS;
 }
 
+// The block note is user-facing: it shows on the company page, the dashboard
+// and the set-aside status line, so it says what happened in plain words and
+// never carries the reader's raw error (that goes to the server log).
+function blockNoteFor(kind: ScrapeFailureKind | undefined): string {
+  switch (kind) {
+    case "no_reader":
+      return "Their careers page isn't a job board I know how to read.";
+    case "reader_broken":
+      return "The way I was reading their board stopped working.";
+    case "upstream":
+      return "Their board didn't load when I checked.";
+    default:
+      return "I couldn't read their board.";
+  }
+}
+
 type RefreshBoardResult =
   | { wrapped: true; endedCompanyId: string }
   // Genuinely-new postings this fetch created. Step 1 narrates "N new"
@@ -119,8 +135,11 @@ export async function refreshBoard(
         reconVerdict === "needs_auth"
           ? CompanyBlockReason.AUTH_WALLED
           : CompanyBlockReason.CANNOT_SCRAPE,
-      note: `scrape failed: ${fetched.error}`,
+      note: blockNoteFor(fetched.kind),
     };
+    console.warn(
+      `[refreshBoard] ${displayName} board unreadable (${fetched.kind ?? "unknown"}): ${fetched.error}`,
+    );
     await blockCompany({ userId: args.userId, companyId, ...blocked });
     await sayStateChange(
       args.say,
@@ -165,6 +184,10 @@ export async function refreshBoard(
     await args.say(
       statusEvent(
         `Found ${fetched.totalJobs} job posting${fetched.totalJobs === 1 ? "" : "s"}${fetched.newJobInteractions > 0 ? ` (${fetched.newJobInteractions} new)` : ""}${
+          fetched.truncatedAt
+            ? ` — their board has more than I can read in one go, so this is the first ${fetched.totalJobs}`
+            : ""
+        }${
           fetched.learned
             ? " — their site isn't one of the standard job boards, so I'm reading it directly"
             : ""

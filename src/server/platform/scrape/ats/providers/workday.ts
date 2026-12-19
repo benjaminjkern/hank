@@ -11,6 +11,20 @@ import type { ScrapeResult, ScrapedJob } from "../../types";
 
 const WORKDAY_RE =
   /^https?:\/\/([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/?#]+)/i;
+
+// Workday also serves every board from a shared host,
+// {shard}.myworkdaysite.com/recruiting/{tenant}/{site}, which answers the same
+// /wday/cxs API as the tenant's own {tenant}.{shard}.myworkdayjobs.com host.
+// Rewriting to the tenant host lets one set of patterns handle both.
+const WORKDAY_SITE_HOST_RE =
+  /^https?:\/\/(wd\d+)\.myworkdaysite\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?recruiting\/([a-z0-9-]+)\/([^/?#]+)(.*)$/i;
+
+function toTenantHost(url: string): string {
+  const m = url.match(WORKDAY_SITE_HOST_RE);
+  if (!m) return url;
+  const [, shard, tenant, site, rest] = m;
+  return `https://${tenant}.${shard.toLowerCase()}.myworkdayjobs.com/${site}${rest}`;
+}
 // Pull the canonical Workday board URL out of a fetched careers page's HTML.
 //
 // Workday boards live at {tenant}.{shard}.myworkdayjobs.com/{site}, where the
@@ -302,7 +316,7 @@ type WorkdayQuestionnaire = { id?: string; questions?: WorkdayQuestion[] };
 async function fetchWorkdayQuestions(
   jobSourceUrl: string,
 ): Promise<ApplicationQuestionsEnvelope> {
-  const m = jobSourceUrl.match(WORKDAY_JOB_RE);
+  const m = toTenantHost(jobSourceUrl).match(WORKDAY_JOB_RE);
   if (!m) {
     return {
       status: "error",
@@ -380,7 +394,8 @@ async function fetchWorkdayQuestions(
 
 export const workday: AtsProviderModule = {
   provider: "workday",
-  detect(url) {
+  detect(rawUrl) {
+    const url = toTenantHost(rawUrl);
     const m = url.match(WORKDAY_RE);
     if (!m) return null;
     const tenant = m[1];
@@ -395,7 +410,7 @@ export const workday: AtsProviderModule = {
     };
   },
   matchesQuestions(url) {
-    return WORKDAY_RE.test(url);
+    return WORKDAY_RE.test(toTenantHost(url));
   },
   fetchQuestions(url) {
     return fetchWorkdayQuestions(url);

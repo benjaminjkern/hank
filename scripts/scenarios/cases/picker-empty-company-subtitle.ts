@@ -10,7 +10,7 @@ const scenario: Scenario = {
   name: "picker-empty-company-subtitle",
   cost: "cheap",
   describe:
-    "When a NEW CompanyInteraction has lastScrapedJobsAt=null AND its Company has zero Job rows, the picker subtitle should say 'Needs scraping — let me try' instead of 'Just added'. Uses a stub Company created + torn down for the scenario.",
+    "When a NEW CompanyInteraction has lastScrapedJobsAt=null AND its Company has zero Job rows, the picker subtitle should say 'Just added — haven't seen their roles yet' instead of 'Just added'. Uses a stub Company created + torn down for the scenario.",
   async run() {
     const notes: string[] = [];
     // Create a synthetic Company + CompanyInteraction. Use a random slug so
@@ -49,7 +49,7 @@ const scenario: Scenario = {
       notes.push(`row found: ${!!row}`);
       const subtitleOk =
         row?.kind === "company" &&
-        row.subtitle === "Needs scraping — let me try";
+        row.subtitle === "Just added — haven't seen their roles yet";
       if (row?.kind === "company") {
         notes.push(`subtitle: ${JSON.stringify(row.subtitle)}`);
       }

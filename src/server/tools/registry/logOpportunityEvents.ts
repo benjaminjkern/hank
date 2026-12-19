@@ -34,7 +34,7 @@ export const logOpportunityEventsTool: ToolDef<{
   name: "log_opportunity_events",
   affectsViewedState: true,
   description:
-    "Log one or more timeline events on Opportunities (leads/conversations). Batched — pass an array; one transaction. CALL_SCHEDULED → lead status → SCREENING. CALL_HAPPENED → keeps SCREENING. NEXT_STEP_RECEIVED → lead status → AWAITING. CLOSED → lead status → CLOSED (set `closedReason` via update_opportunity). NOTE = freeform observation. A pitched role's own status lives on the linked JobInteraction's Event timeline, not here. Status auto-cache is denormalized; the event log is truth.",
+    "Log one or more timeline events on Opportunities (leads/conversations). Batched — pass an array; one transaction. CALL_SCHEDULED → lead status → SCREENING. CALL_HAPPENED → keeps SCREENING. NEXT_STEP_RECEIVED → lead status → AWAITING; log it only when a next step actually came in (a reply, a scheduling link, a take-home). If the user is simply waiting to hear back and nothing new arrived, don't log an event — set the lead's status to AWAITING with update_opportunity instead. CLOSED → lead status → CLOSED (set `closedReason` via update_opportunity). NOTE = freeform observation. A pitched role's own status lives on the linked JobInteraction's Event timeline, not here. Status auto-cache is denormalized; the event log is truth.",
   parser: z.object({
     events: z.array(LogOpportunityEventItemSchema).min(1),
   }),

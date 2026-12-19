@@ -134,6 +134,7 @@ type GemDetailResponse = {
   data?: {
     oatsExternalJobPosting?: GemJobPosting | null;
     oatsJobPostFieldsAndQuestions?: {
+      fields?: Array<{ fieldType?: string; isRequired?: boolean }>;
       questions?: GemPublicQuestion[];
     } | null;
   };
@@ -271,7 +272,13 @@ async function fetchGemQuestions(
       fetchedAt: new Date().toISOString(),
     };
   }
-  const rawQuestions = res.data?.oatsJobPostFieldsAndQuestions?.questions ?? [];
+  const form = res.data?.oatsJobPostFieldsAndQuestions;
+  // The cover letter is a built-in field (fieldType COVER_LETTER), not one of
+  // the custom questions, so it drives the envelope flag rather than a row.
+  const coverLetter = (form?.fields ?? []).some(
+    (f) => f.fieldType === "COVER_LETTER",
+  );
+  const rawQuestions = form?.questions ?? [];
   const questions: ApplicationQuestion[] = [];
   for (const q of rawQuestions) {
     const text = decodeEntities(q.text ?? "").trim();
@@ -282,8 +289,17 @@ async function fetchGemQuestions(
     questions.push(item);
   }
   if (questions.length === 0)
-    return { status: "empty", fetchedAt: new Date().toISOString() };
-  return { status: "ok", questions, fetchedAt: new Date().toISOString() };
+    return {
+      status: "empty",
+      coverLetter,
+      fetchedAt: new Date().toISOString(),
+    };
+  return {
+    status: "ok",
+    questions,
+    coverLetter,
+    fetchedAt: new Date().toISOString(),
+  };
 }
 
 export const gem: AtsProviderModule = {
