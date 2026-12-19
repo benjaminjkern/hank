@@ -32,10 +32,13 @@ export function summarizeCloseRationales(labels: string[]): string | null {
   // "N were <label>" rather than "N <label>", because the labels aren't all
   // noun phrases — "in Europe" and "too senior" only read as English with the
   // verb, and it's also what keeps a group of one from saying "1 sales roles".
+  const verb = (n: number) => (n === 1 ? "was" : "were");
   const shown = ranked.slice(0, MAX_GROUPS);
-  const parts = shown.map(([label, n]) => `${n} were ${label}`);
+  const parts = shown.map(([label, n]) => `${n} ${verb(n)} ${label}`);
   const remainder = ranked.slice(MAX_GROUPS).reduce((sum, [, n]) => sum + n, 0);
-  if (remainder > 0) parts.push(`${remainder} were out for other reasons`);
+  if (remainder > 0) {
+    parts.push(`${remainder} ${verb(remainder)} out for other reasons`);
+  }
 
   if (parts.length === 1) return parts[0];
   return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;

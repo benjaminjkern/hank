@@ -216,9 +216,10 @@ export const runShortlist = procedure(
       args,
     );
     if (!result.ok) {
+      console.warn(`[runShortlist] shortlist_jobs failed: ${result.error}`);
       await args.say({
         type: "text",
-        text: `Shortlist failed: ${result.error}`,
+        text: "I couldn't finish weighing these roles just now. Try again in a moment.",
       });
       return;
     }

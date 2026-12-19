@@ -269,11 +269,19 @@ export const runCompanyWalkthrough = procedure(
           return {};
         }
         if (scan.total > 0) {
+          // A role whose posting errored or had no body is neither a fit nor set
+          // aside; it reaches the board on its listing alone. Counting it as
+          // "read in full" is what made the line not add up.
+          const unread = scan.total - scan.matched - scan.skipped;
           const setAside =
             scan.skipped > 0 ? `, set ${scan.skipped} aside as off-thesis` : "";
+          const unreadNote =
+            unread > 0
+              ? ` ${unread} ${unread === 1 ? "posting" : "postings"} I couldn't open, so I'll weigh ${unread === 1 ? "it" : "those"} from the listing alone.`
+              : "";
           await args.say(
             statusEvent(
-              `Read ${scan.total} in full — ${scan.matched} look like a fit${setAside}.`,
+              `Read ${scan.total - unread} in full — ${scan.matched} look like a fit${setAside}.${unreadNote}`,
             ),
           );
         }
@@ -452,17 +460,18 @@ export const runCompanyWalkthrough = procedure(
             select: { closeSummaryLabel: true },
           })
         : [];
-      const detail = summarizeCloseRationales(
-        closed.flatMap((row) => {
-          const label = row.closeSummaryLabel?.trim();
-          return label ? [label] : [];
-        }),
-      );
+      const labels = closed.flatMap((row) => {
+        const label = row.closeSummaryLabel?.trim();
+        return label ? [label] : [];
+      });
+      const detail = summarizeCloseRationales(labels);
       // Only claim a number when it's the number this pass actually went through.
       const reasoning =
-        detail && closed.length > 0
-          ? `I went through ${who}'s ${closed.length} open role${closed.length === 1 ? "" : "s"} and none line up with what you're looking for right now — ${detail}. I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen any of those or close ${who} out.`
-          : `I went through ${who}'s open roles, but none line up with what you're looking for right now. I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen any of those or close ${who} out.`;
+        detail && closed.length === 1
+          ? `I went through ${who}'s one open role and it doesn't line up with what you're looking for right now (${labels[0]}). I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen it or close ${who} out.`
+          : detail && closed.length > 0
+            ? `I went through ${who}'s ${closed.length} open roles and none line up with what you're looking for right now — ${detail}. I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen any of those or close ${who} out.`
+            : `I went through ${who}'s open roles, but none line up with what you're looking for right now. I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen any of those or close ${who} out.`;
       await args.say({ type: "text", text: reasoning });
       // Walkthrough wrap: land the right engagement tail (IN_FLIGHT/IN_PROCESS if
       // apps went out this round, else CAUGHT_UP) instead of forcing CAUGHT_UP.
@@ -472,10 +481,12 @@ export const runCompanyWalkthrough = procedure(
       return await companyEnded(args);
     }
 
-    // Otherwise the user genuinely worked through it — wrap up as caught up.
+    // Otherwise the user genuinely worked through it — wrap up as caught up,
+    // deriving the tail so an application still out keeps the company in flight.
     const { status } = await caughtUpCompany({
       userId: args.userId,
       companyId,
+      derive: true,
     });
     const company = await prisma.company.findUnique({
       where: { id: companyId },

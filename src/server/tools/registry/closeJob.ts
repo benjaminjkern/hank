@@ -49,6 +49,6 @@ export const closeJobTool: ToolDef<{
     });
     // Record-only — focus is ephemeral, so nothing advances on its own; the
     // system prompt has Hank call company_walkthrough if the user is moving on.
-    return { content: `Job skipped (${input.reason}).` };
+    return { content: `Role closed (${input.reason}).` };
   },
 };

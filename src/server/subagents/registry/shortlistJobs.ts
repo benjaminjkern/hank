@@ -222,6 +222,10 @@ If you can't name which of those applies, it's a \`pick\` or a \`pass\`.
 # Reasons render to the user
 Write every \`reason\` and the \`proposalNote\` in natural English — no stance labels ("pick"/"pass"/"borderline" as jargon), no scan jargon ("STRONG"), no status vocabulary, no tool names. They appear next to each role on the board.
 
+Each reason has to stand on its own beside its role:
+- Name another role by its title, never by its number in the pool above ("#9", "role 3") — the user sees no numbers.
+- Don't repeat the shorthand the user's notes use for their own strategy (a coined label like "honest-adjacent framing", or a word like "spine" used as jargon). Say what it means for this role in plain words.
+
 # What you're working from
 Everything you need is above: the pool with its scan verdicts, what the company does, the user's profile and resume summary, the notes on this company, and any note on an individual role. You have no tools and one turn — read it, reason it through in \`analysis\`, and commit. Where the context genuinely doesn't settle a question, that uncertainty is what \`borderline\` is for; never invent the missing fact.`;
 

@@ -30,6 +30,7 @@
 
 import { bulkUpdate, type Database } from "@/server/db/bulkUpdate";
 import { prisma } from "@/server/db/prisma";
+import { refreshCompaniesEngagement } from "@/server/entities/companies/engagement";
 import {
   logCompanyEvents,
   type CompanyEventInput,
@@ -208,6 +209,27 @@ export async function planJobEvents(
       update.stanceAt = null;
     }
 
+    // Reason clear-on-transition: a close reason belongs to CLOSED and a defer
+    // reason to DEFERRED, so leaving either status drops it — an applied role
+    // must not keep the "not a match" it was once closed with. A writer that
+    // sets a reason passes the fields explicitly, which suppresses this.
+    if (update.status !== undefined) {
+      if (
+        update.status !== JobInteractionStatus.CLOSED &&
+        !("closeReason" in update)
+      ) {
+        update.closeReason = null;
+        update.closeNote = null;
+      }
+      if (
+        update.status !== JobInteractionStatus.DEFERRED &&
+        !("deferReason" in update)
+      ) {
+        update.deferReason = null;
+        update.deferNote = null;
+      }
+    }
+
     if (Object.keys(update).length > 0) {
       // Two events on the same role in one batch merge into one flip — the last
       // one wins, which is the order they were applied in anyway.
@@ -287,6 +309,15 @@ export async function logJobEvents(args: {
   if (args.items.length === 0) return [];
   const plan = await planJobEvents(args.userId, args.items);
   await prisma.$transaction((tx) => plan.write(tx));
+  // A role moving (applied, a reply, an interview, a rejection) can move its
+  // company between in flight / in process / caught up. A no-op for a company
+  // held in any other status.
+  await refreshCompaniesEngagement(
+    args.userId,
+    plan.results
+      .filter((r) => r.statusChangedTo !== undefined)
+      .map((r) => r.companyId),
+  );
   return plan.results;
 }
 

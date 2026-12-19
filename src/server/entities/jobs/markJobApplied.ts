@@ -6,7 +6,6 @@
 // refuses APPLIED so it can't take a second path.
 
 import { prisma } from "@/server/db/prisma";
-import { refreshCompanyEngagement } from "@/server/entities/companies/engagement";
 import { logJobEvent } from "@/server/entities/jobs/logJobEvents";
 import {
   ApplyChannel,
@@ -88,14 +87,6 @@ export async function markJobApplied(
       },
     },
   });
-
-  // Recompute the company's auto-derived engagement status. No-op while the
-  // company is manually held (APPLYING mid-walkthrough / PAUSED / …); the effect
-  // shows for a historical apply logged at an already-CAUGHT_UP company
-  // (→ IN_FLIGHT). The walkthrough wrap forces the tail on APPLYING exit.
-  if (res.companyId) {
-    await refreshCompanyEngagement(args.userId, res.companyId);
-  }
 
   let nextJobId: string | null = null;
   if (res.companyId) {

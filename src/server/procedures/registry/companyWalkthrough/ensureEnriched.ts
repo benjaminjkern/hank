@@ -88,7 +88,13 @@ export async function ensureEnriched(
           `I hit a snag looking up ${displayName}'s job page — I'll set it aside for now and you can try again later.`,
         ),
       );
-      return await setAside(CompanyBlockReason.OTHER, result.outcome.error);
+      console.warn(
+        `[ensureEnriched] ${displayName} lookup failed: ${result.outcome.error}`,
+      );
+      return await setAside(
+        CompanyBlockReason.OTHER,
+        "I hit a snag looking up their job page.",
+      );
 
     case "cannot_scrape":
       // The chain already wrote BLOCKED/CANNOT_SCRAPE — narrate and wrap.
@@ -104,7 +110,7 @@ export async function ensureEnriched(
           companyId,
           companyName: displayName,
           reason: CompanyBlockReason.CANNOT_SCRAPE,
-          note: result.outcome.reason,
+          note: "I couldn't find a job board for them that I can read.",
         }),
       );
       return { wrapped: true, endedCompanyId: companyId };

@@ -15,7 +15,7 @@
 // are MANUALLY HELD: a job event won't auto-move them. A held company re-enters
 // the derived tail only when the walkthrough wraps (APPLYING → derived, forced)
 // or on a revive. That's why the two entry points differ:
-//   * refreshCompanyEngagement — event-driven, NO-OP unless already in the tail.
+//   * refreshCompaniesEngagement — event-driven, NO-OP unless already in the tail.
 //   * computeCompanyEngagement  — pure compute the wrap uses to FORCE a tail set.
 
 import { prisma } from "@/server/db/prisma";
@@ -42,7 +42,7 @@ const ENGAGED_JOB_STATUSES: JobInteractionStatus[] = [
 ];
 
 // Company statuses that are auto-derived from job pipeline state. A company in
-// any OTHER status is manually held and left alone by refreshCompanyEngagement.
+// any OTHER status is manually held and left alone by refreshCompaniesEngagement.
 const AUTO_MANAGED_COMPANY_STATUSES: CompanyStatus[] = [
   CompanyStatus.IN_FLIGHT,
   CompanyStatus.IN_PROCESS,
@@ -62,7 +62,7 @@ function deriveCompanyEngagement(
 
 // Compute the engagement status for a company by reading its jobs. Used by the
 // walkthrough wrap to FORCE a tail state (the company is leaving APPLYING, which
-// isn't auto-managed, so refreshCompanyEngagement wouldn't touch it).
+// isn't auto-managed, so refreshCompaniesEngagement wouldn't touch it).
 export async function computeCompanyEngagement(
   userId: string,
   companyId: string,
@@ -77,8 +77,9 @@ export async function computeCompanyEngagement(
 
 // Event-driven refresh: recompute + persist engagement for a set of companies,
 // but ONLY for those currently in the auto-managed tail (never overrides a
-// manually-held APPLYING / PAUSED / BLOCKED / CLOSED / NEW / READY). Call after
-// any job pipeline event lands (log_job_events, mark_job_applied, REJECTED, …).
+// manually-held APPLYING / PAUSED / BLOCKED / CLOSED / NEW / READY). logJobEvents
+// runs it after every batch, so every job event path (log_job_events,
+// mark_job_applied, close/defer) gets it.
 // A job with no company (agency-pitched, companyId null) has no company to
 // refresh. Best-effort: swallows its own errors so it never breaks the event
 // write.
@@ -86,7 +87,7 @@ export async function computeCompanyEngagement(
 // Cost is FLAT in the number of companies — two reads and at most three writes,
 // because there are only three engagement statuses to move a company to, so the
 // updates group by target rather than going out one per company.
-async function refreshCompaniesEngagement(
+export async function refreshCompaniesEngagement(
   userId: string,
   companyIds: Array<string | null | undefined>,
   db: Db = prisma,
@@ -142,14 +143,4 @@ async function refreshCompaniesEngagement(
     // best-effort — engagement is a denormalized cache; a failed refresh just
     // means the next job event (or a panel read) recomputes it.
   }
-}
-
-// Single-company convenience. One implementation, so the batch and the singular
-// can't drift.
-export async function refreshCompanyEngagement(
-  userId: string,
-  companyId: string,
-  db: Db = prisma,
-): Promise<void> {
-  await refreshCompaniesEngagement(userId, [companyId], db);
 }

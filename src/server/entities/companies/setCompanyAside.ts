@@ -205,7 +205,7 @@ export async function caughtUpCompany(args: {
   });
   // Only CAUGHT_UP is an explicit company event. IN_FLIGHT / IN_PROCESS are the
   // auto engagement tail — already implied by the per-role APPLIED/RESPONDED rows
-  // on the feed, so they don't get their own event (refreshCompanyEngagement
+  // on the feed, so they don't get their own event (refreshCompaniesEngagement
   // writes none either).
   if (status === CompanyStatus.CAUGHT_UP) {
     await logCompanyEvent({

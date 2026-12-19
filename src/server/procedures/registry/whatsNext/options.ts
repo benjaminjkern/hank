@@ -416,7 +416,7 @@ async function loadBacklog(userId: string): Promise<NextOptionRow[]> {
 
   const readyRows: NextOptionRow[] = ready.map((c) => {
     const subtitle = needsScrape(c.lastScrapedJobsAt, c.company._count.jobs)
-      ? "Needs a re-scrape"
+      ? "Haven't seen their roles yet"
       : (readySubtitles.get(c.companyId) ?? "Ready to walk through");
     return {
       kind: "company",
@@ -431,7 +431,7 @@ async function loadBacklog(userId: string): Promise<NextOptionRow[]> {
 
   const newRows: NextOptionRow[] = brandNew.map((c) => {
     const subtitle = needsScrape(c.lastScrapedJobsAt, c.company._count.jobs)
-      ? "Needs scraping — let me try"
+      ? "Just added — haven't seen their roles yet"
       : "Just added";
     return {
       kind: "company",

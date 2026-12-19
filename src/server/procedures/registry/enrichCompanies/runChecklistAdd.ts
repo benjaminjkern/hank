@@ -47,7 +47,7 @@ function lineFor(result: CompanyEnrichResult): string | null {
     case "already_enriched":
       return `✓ Added ${result.name}.`;
     case "cannot_scrape":
-      return `I couldn't find a readable job board for ${result.name} — they're on your list, but I've set them aside. If you have their careers link, send it over.`;
+      return `I couldn't find a readable job board for ${result.name} — they're on your list, set aside for now, and I can try again anytime.`;
     case "hunter_failed":
       return `I couldn't look up ${result.name} just now — they're on your list and we can try again.`;
     case "not_found":

@@ -277,7 +277,15 @@ async function fetchAshbyQuestions(
       fetchedAt: new Date().toISOString(),
     };
   }
-  const [, slug, jobPostingId] = m;
+  const [, rawSlug, jobPostingId] = m;
+  // Org names with spaces arrive URL-encoded ("The%20Browser%20Company"); the
+  // GraphQL variable wants the plain name, and the encoded form finds nothing.
+  let slug = rawSlug;
+  try {
+    slug = decodeURIComponent(rawSlug);
+  } catch {
+    // Malformed escape — query with the slug as given.
+  }
   try {
     let json = await postAshbyQuery(slug, jobPostingId, ASHBY_FULL_QUERY);
     if ("httpError" in json) {
@@ -305,7 +313,17 @@ async function fetchAshbyQuestions(
         };
       }
     }
-    const form = json.data?.jobPosting?.applicationForm;
+    // No posting at all is a lookup that failed, not a form with no
+    // questions — "empty" is cached for good, so only a posting that loaded
+    // without a form may claim it.
+    if (!json.data?.jobPosting) {
+      return {
+        status: "error",
+        error: `ashby returned no posting for ${slug}/${jobPostingId}`,
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+    const form = json.data.jobPosting.applicationForm;
     if (!form) return { status: "empty", fetchedAt: new Date().toISOString() };
 
     const questions: ApplicationQuestion[] = [];
