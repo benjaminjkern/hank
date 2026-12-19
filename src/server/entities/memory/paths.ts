@@ -21,8 +21,9 @@
 //
 // NO ids are ever shown to the agent — every entity is addressed by its slug
 // (they're easy to get wrong as cuids). The regexes stay permissive enough to
-// also match a legacy cuid path so pre-migration rows still resolve; resolveFK
-// (store.ts) accepts slug-or-id when populating the FK column.
+// also match a cuid path: a note outlives its entity, so a note whose job was
+// deleted before it got a slug keeps its cuid path. resolveFK (store.ts)
+// accepts slug-or-id when populating the FK column.
 //
 // Paths are addressed by the agent as strings; storage is rows on MemoryNote
 // keyed by (userId, path). When a path matches a Company/Job/Opportunity/Contact

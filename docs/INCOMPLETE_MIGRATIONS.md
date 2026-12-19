@@ -16,28 +16,6 @@ Each entry states: **what** the old shape is, **why** it's still here, **what st
 
 These are refactors where the code moved but the rows didn't. Each is a "lazy backfill" that only fixes a row when something happens to touch it — so rows nothing touches stay wrong forever. **This is the category that matters most**: it's invisible until a query returns the old shape.
 
-### A1. `Job.slug` — 11,225 of 19,700 jobs have no slug (57%)
-
-- **Migration:** `20260630190000_add_entity_slugs` (applied). Docs ([docs/entity-slugs.md](entity-slugs.md)) describe slugs as the agent's addressing scheme — "a wrong slug is visibly wrong; a transposed cuid is undetectable."
-- **Why still here:** no one-shot backfill was ever written. Two lazy paths mint on touch: [jobSlug.ts:47](../src/server/entities/jobs/jobSlug.ts#L47) ("lazily backfills a legacy null-slug job the scrape path touches") and [upsertScrapedJobs.ts:113](../src/server/entities/jobs/upsertScrapedJobs.ts#L113).
-- **Depends on it:** every `resolve*BySlug` keeps a cuid fallback, and memory paths accept slug-**or**-cuid ([paths.ts:31](../src/server/entities/memory/paths.ts#L31), [store.ts:135](../src/server/entities/memory/store.ts#L135)) purely for these rows. 309 of the null-slug jobs have a `JobInteraction`, i.e. are user-reachable today.
-- **Remaining:** write a one-shot backfill script minting `Job.slug` for all nulls (reuse `mintJobSlug`, batch + retry on P2002) → run against prod → make `Job.slug` non-null in the schema + migration → delete both lazy-backfill branches → drop the cuid fallback in `resolveJobBySlug` and the cuid branch in `paths.ts`/`store.ts`.
-
-```sql
-select count(*) from "Job" where slug is null;
-```
-
-### A2. `Contact.slug` (7 of 17 null) and `Opportunity.slug` (3 of 7 null)
-
-- Same migration, same gap, much smaller. Both are small enough to backfill in one statement.
-- **Remaining:** backfill both → non-null in schema + migration → drop their cuid fallbacks.
-
-### A3. `MemoryNote` paths still cuid-addressed — 7 rows
-
-- **Migration:** `20260710130000_memory_paths_to_slugs` (applied) moved memory paths to `jobs/{slug}.md`. 7 notes still carry a cuid path.
-- **Depends on it:** the slug-**or**-cuid acceptance in [paths.ts:31](../src/server/entities/memory/paths.ts#L31) and `resolveFK` in [store.ts:135](../src/server/entities/memory/store.ts#L135).
-- **Remaining:** rewrite the 7 paths (blocked on A1 — the jobs behind them may be slug-less) → drop the cuid branch.
-
 ### A4. `JobEventType.DRAFT_USED` — 485 rows, no longer emitted
 
 - Draft usage tracking is gone entirely — the `*UsedAt` columns that replaced this event were themselves dropped in `20260729120000_drop_draft_used_at`. The events remain and nothing reads them.
@@ -94,7 +72,7 @@ Each survived the sweep because deleting it costs something a reader would want 
 | --- | --- | --- |
 | `ShortAnswerSchema` | [entities/jobs/jobInteractionInputs.ts](../src/server/entities/jobs/jobInteractionInputs.ts) | The `{question, answer}` shape exists three times: this zod schema, the `ShortAnswer` **type** in [shared/applicationDrafts.ts](../src/shared/applicationDrafts.ts) (9 consumers), and an inline copy in the job-interaction PATCH route. Wiring the route to this schema removes the duplicate; deleting it means AGENTS.md needs a new example, since it cites this one by name. |
 | `humanJobDeferReason` | [entities/jobs/humanJobReasonLabels.ts](../src/server/entities/jobs/humanJobReasonLabels.ts) | Orphaned when `narrateJobDefer` went. Deleting it also strands `JOB_DEFER_REASON_LABELS`, the `Record<JobDeferReason, string>` that makes adding a defer reason without a label a compile error. The accessor is dead; the exhaustiveness guard isn't. |
-| `looksLikeCuid` | [shared/utils/slugify.ts](../src/shared/utils/slugify.ts) | Its own comment says it's "a cheap hint, never the sole arbiter" and that resolvers try slug-first-then-id — which they do, without it. Still nominally in scope for §A1's slug backfill. |
+| `looksLikeCuid` | [shared/utils/slugify.ts](../src/shared/utils/slugify.ts) | Its own comment says it's "a cheap hint, never the sole arbiter" and that resolvers try slug-first-then-id — which they do, without it. |
 | `opportunityNotePath` | [memory/store.ts](../src/server/entities/memory/store.ts) | `companyNotePath` / `jobNotePath` have 13 and 10 callers; this one never got any, because no opportunity sub-agent exists. `getFocusedOpportunity` builds the same string inline from an already-loaded slug, so they aren't swappable without a wasted query. |
 | `urlOrigin` | [utils/url.ts](../src/shared/utils/url.ts) | Sibling `urlHost` has 4 callers and AGENTS.md's `utils/` inventory names them as a pair. `utils/` is explicitly allowed to be a drawer — but the rule says "a single caller is fine," and this has none. |
 

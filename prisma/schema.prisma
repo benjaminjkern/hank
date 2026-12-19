@@ -429,8 +429,8 @@ model Job {
   companyName String? // human-readable label when companyId is null; cleared once set
   title      String
   // Global slug the agent uses instead of the cuid (e.g. "stripe-senior-swe").
-  // Minted once at creation (src/server/entities/jobs/jobSlug.ts); resolvers fall back to id
-  // when null. See docs/entity-slugs.md.
+  // Minted once at creation (src/server/entities/jobs/jobSlug.ts). Null only between a
+  // row's insert and its mint, which runs after the create commits. See docs/entity-slugs.md.
   slug       String?  @unique
   // Nullable for manually-added jobs with no public URL; unique-when-set dedupes
   // scraper upserts.
