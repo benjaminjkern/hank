@@ -402,7 +402,7 @@ async function persistScrapedJobs(args: {
   // a sourceUrl already owned by another company keeps that company.
   const existing = await prisma.job.findMany({
     where: { sourceUrl: { in: args.jobs.map((j) => j.sourceUrl) } },
-    select: { id: true, sourceUrl: true, slug: true, companyId: true },
+    select: { id: true, sourceUrl: true, companyId: true },
   });
 
   // A URL another company already owns means this reader's locator is reading
@@ -492,13 +492,9 @@ async function persistScrapedJobs(args: {
   }
 
   // ── Slugs ─────────────────────────────────────────────────────────────
-  // Every new row (created with slug=null), plus a lazy backfill of any legacy
-  // null-slug row this scrape touched. Immutable once set — a title change on
-  // re-scrape does NOT re-slug (the slug is a stable permalink).
-  const needsSlug = new Set(
-    existing.flatMap((r) => (r.slug == null ? [r.id] : [])),
-  );
-  for (const row of created) needsSlug.add(row.id);
+  // Every new row (created with slug=null). Immutable once set — a title change
+  // on re-scrape does NOT re-slug (the slug is a stable permalink).
+  const needsSlug = new Set(created.map((row) => row.id));
   await mintJobSlugs(
     args.jobs.flatMap((job) => {
       const jobId = idBySourceUrl.get(job.sourceUrl);
