@@ -264,7 +264,7 @@ export function NextJobPickerWidget({ payload }: Props) {
 }
 
 // Subtitle line for the confirm card — location/comp for a shortlisted job,
-// the defer reason + revisit date for a deferred one.
+// location + defer reason for a deferred one.
 function itemSubtitle(item: JobItem): string {
   if (item.bucket === "shortlisted") {
     return [item.row.location, item.row.compensation]
@@ -275,8 +275,10 @@ function itemSubtitle(item: JobItem): string {
 }
 
 function deferredSubtitle(row: NextJobPickerDeferredRow): string {
-  if (row.deferReason) return formatDeferReason(row.deferReason);
-  return "Deferred";
+  const reason = row.deferReason
+    ? formatDeferReason(row.deferReason)
+    : "Deferred";
+  return [row.location, reason].filter(Boolean).join(" · ");
 }
 
 function formatDeferReason(reason: string): string {

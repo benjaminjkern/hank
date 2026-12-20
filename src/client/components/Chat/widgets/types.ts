@@ -70,6 +70,9 @@ export type NextJobPickerShortlistedRow = {
 export type NextJobPickerDeferredRow = {
   jobId: string;
   title: string;
+  // One role is often posted once per country under the same title, so the
+  // location is what tells two deferred rows apart.
+  location: string | null;
   // Structured reason (JobDeferReason enum name) — kept as a string so the
   // client doesn't bind to the Prisma enum. Usually OUTRANKED.
   deferReason: string | null;

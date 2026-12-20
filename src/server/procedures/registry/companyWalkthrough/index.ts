@@ -542,6 +542,7 @@ async function loadPickableJobs(
   deferred: Array<{
     jobId: string;
     title: string;
+    location: string | null;
     deferReason: string | null;
   }>;
 }> {
@@ -574,7 +575,7 @@ async function loadPickableJobs(
       select: {
         jobId: true,
         deferReason: true,
-        job: { select: { title: true } },
+        job: { select: { title: true, locationAndArrangement: true } },
       },
     }),
   ]);
@@ -588,6 +589,7 @@ async function loadPickableJobs(
     deferred: deferred.map((row) => ({
       jobId: row.jobId,
       title: row.job.title,
+      location: row.job.locationAndArrangement,
       deferReason: row.deferReason,
     })),
   };
