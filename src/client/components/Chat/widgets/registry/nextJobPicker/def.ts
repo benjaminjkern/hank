@@ -8,16 +8,7 @@ import type { NextJobPickerPayload } from "../../types";
 export const nextJobPickerDef = defineWidget<NextJobPickerPayload>({
   kind: "next_job_picker",
   toText: (p) => {
-    const rows = [
-      ...p.shortlisted.map((r) => ({
-        jobId: r.jobId,
-        label: `${r.title}${r.location ? ` — ${r.location}` : ""}${r.compensation ? `, ${r.compensation}` : ""}`,
-      })),
-      ...p.deferred.map((r) => ({
-        jobId: r.jobId,
-        label: `${r.title} (deferred earlier)`,
-      })),
-    ];
+    const rows = pickerRows(p);
     const lines = rows.map((r, i) => `  ${i + 1}. ${r.label}`);
     return (
       `[Which role at ${p.companyName} do you want to work on?\n${lines.join("\n")}\n` +
@@ -29,16 +20,7 @@ export const nextJobPickerDef = defineWidget<NextJobPickerPayload>({
       'widget_action with optionRef = a role number to work on it, or "done" to finish this company. Or send_message.',
     multiSelect: false,
     translate: (p, action) => {
-      const rows = [
-        ...p.shortlisted.map((r) => ({
-          jobId: r.jobId,
-          label: `${r.title}${r.location ? ` — ${r.location}` : ""}${r.compensation ? `, ${r.compensation}` : ""}`,
-        })),
-        ...p.deferred.map((r) => ({
-          jobId: r.jobId,
-          label: `${r.title} (deferred earlier)`,
-        })),
-      ];
+      const rows = pickerRows(p);
       const r = normRef(action.optionRef);
       if (
         r.startsWith("done") ||
@@ -73,3 +55,19 @@ export const nextJobPickerDef = defineWidget<NextJobPickerPayload>({
     },
   },
 });
+
+// The numbered list the text projection shows and the harness picks from, in
+// one order so a number means the same row in both. A role posted once per
+// country shares its title, so both buckets carry the location.
+function pickerRows(p: NextJobPickerPayload) {
+  return [
+    ...p.shortlisted.map((r) => ({
+      jobId: r.jobId,
+      label: `${r.title}${r.location ? ` — ${r.location}` : ""}${r.compensation ? `, ${r.compensation}` : ""}`,
+    })),
+    ...p.deferred.map((r) => ({
+      jobId: r.jobId,
+      label: `${r.title}${r.location ? ` — ${r.location}` : ""} (deferred earlier)`,
+    })),
+  ];
+}

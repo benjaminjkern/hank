@@ -50,7 +50,12 @@ export const updateOpportunityTool: ToolDef<{
       .nullable()
       .optional()
       .describe("ISO datetime, or null to clear."),
-    notes: z.string().optional(),
+    notes: z
+      .string()
+      .optional()
+      .describe(
+        "REPLACES the lead's whole notes field — it does not append. The result shows what was there before; if any of it should stay, call again with it included. For something that happened, log_opportunity_events is usually the better home.",
+      ),
     closedReason: z.string().optional(),
     sourceJob: z
       .string()
@@ -119,8 +124,11 @@ export const updateOpportunityTool: ToolDef<{
       return { content: "no fields to update" };
     }
 
+    const updated = `updated ${opportunityResolved.value.slug ?? opportunityId} fields: ${result.changedFields.join(", ")}`;
     return {
-      content: `updated ${opportunityResolved.value.slug ?? opportunityId} fields: ${result.changedFields.join(", ")}`,
+      content: result.replacedNotes
+        ? `${updated}\nThe notes were replaced. They previously read:\n${result.replacedNotes}\nIf any of that should stay, call update_opportunity again with it included.`
+        : updated,
     };
   },
 };

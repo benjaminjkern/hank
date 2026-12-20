@@ -29,7 +29,15 @@ export type UpdateOpportunityPatch = {
 };
 
 export type UpdateOpportunityResult =
-  { ok: true; changedFields: string[] } | { ok: false; reason: "not_found" };
+  | {
+      ok: true;
+      changedFields: string[];
+      // What a notes patch overwrote, when there was something there and it
+      // differed — notes are replaced wholesale, so this is the only record of
+      // what the lead said before.
+      replacedNotes: string | null;
+    }
+  | { ok: false; reason: "not_found" };
 
 export async function updateOpportunity(args: {
   userId: string;
@@ -40,7 +48,7 @@ export async function updateOpportunity(args: {
 
   const existing = await prisma.opportunity.findFirst({
     where: { id: opportunityId, userId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, notes: true },
   });
   if (!existing) return { ok: false, reason: "not_found" };
 
@@ -79,7 +87,15 @@ export async function updateOpportunity(args: {
     changedFields.push("sourceJob");
   }
 
-  if (changedFields.length === 0) return { ok: true, changedFields };
+  const replacedNotes =
+    patch.notes !== undefined &&
+    existing.notes?.trim() &&
+    existing.notes !== patch.notes
+      ? existing.notes
+      : null;
+
+  if (changedFields.length === 0)
+    return { ok: true, changedFields, replacedNotes };
 
   // Audit a direct status set via the single OpportunityEvent seam.
   // STATUS_CHANGED isn't in the auto-cache map, so it records without moving the
@@ -101,5 +117,5 @@ export async function updateOpportunity(args: {
     await plan?.write(tx);
   });
 
-  return { ok: true, changedFields };
+  return { ok: true, changedFields, replacedNotes };
 }

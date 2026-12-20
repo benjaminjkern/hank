@@ -59,7 +59,7 @@ export const createOpportunitiesTool: ToolDef<{
   name: "create_opportunities",
   affectsViewedState: true,
   description:
-    "Create one or more Opportunities — each is a **lead** for one inbound conversation (recruiter outreach, referral, intro). Batched — pass an array; one transaction. The pitched/discussed roles inside each lead are regular Jobs: after creating the opportunities, call `create_jobs([{opportunity, ...}, ...])` once per pitched role (pass the returned lead slug). Per-item `label` describes the lead, not a single role — e.g. 'McKenley Talent → Arcadia'. Auto-emits INBOUND_RECEIVED for each. If `nextStepAt` is set on an item, also auto-emits CALL_SCHEDULED and bumps status to SCREENING. Default status is OPEN. `sourceJob` is for when the inbound was triggered by a real existing tracked role (its slug); leave null for agency-posting inbounds.",
+    "Create one or more Opportunities — each is a **lead** for one inbound conversation (recruiter outreach, referral, intro). Batched — pass an array; one transaction. The pitched/discussed roles inside each lead are regular Jobs: after creating the opportunities, call `create_jobs([{opportunity, ...}, ...])` once per pitched role (pass the returned lead slug). Per-item `label` describes the lead, not a single role — e.g. 'McKenley Talent → Arcadia'. Auto-emits INBOUND_RECEIVED for each. If `nextStepAt` is set on an item, also auto-emits CALL_SCHEDULED and bumps status to SCREENING. Default status is OPEN. `sourceJob` is for when the inbound was triggered by a real existing tracked role (its slug); leave null for agency-posting inbounds. Check list_opportunities first when the user may be continuing a conversation you already saved — news about an existing lead is an event on it (log_opportunity_events), not a new lead.",
   parser: z.object({
     opportunities: z.array(CreateOpportunityItemSchema).min(1),
   }),
@@ -139,7 +139,11 @@ export const createOpportunitiesTool: ToolDef<{
       const nextNote = c.nextStepAt
         ? ` nextStepAt=${c.nextStepAt.toISOString()}`
         : "";
-      return `- ${c.slug ?? c.id} "${c.label}" status=${c.status}${nextNote}`;
+      const overlap =
+        c.overlapsWith.length > 0
+          ? `\n  ⚠ already open with the same contact or role: ${c.overlapsWith.map((o) => `${o.slug ?? "?"} "${o.label}"`).join("; ")}. If it's the same conversation, close this new one and keep working in that lead.`
+          : "";
+      return `- ${c.slug ?? c.id} "${c.label}" status=${c.status}${nextNote}${overlap}`;
     });
     return {
       content: `created ${created.length} opportunit${created.length === 1 ? "y" : "ies"}:\n${lines.join("\n")}\nAdd pitched roles via create_jobs([{opportunity, title, company|companyName, ...}, ...]).`,

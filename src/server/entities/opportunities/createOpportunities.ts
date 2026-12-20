@@ -35,6 +35,10 @@ export type CreatedOpportunity = {
   slug: string | null;
   status: OpportunityStatus;
   nextStepAt: Date | null;
+  // Open leads that already share a contact or the triggering role with this
+  // one — most likely the same conversation logged twice. Reported, not
+  // refused: one recruiter can genuinely run two conversations.
+  overlapsWith: Array<{ slug: string | null; label: string }>;
 };
 
 export async function createOpportunities(args: {
@@ -43,6 +47,7 @@ export async function createOpportunities(args: {
 }): Promise<CreatedOpportunity[]> {
   const { userId, items } = args;
 
+  const overlaps = await findOverlappingOpenLeads(userId, items);
   const now = new Date();
   const rows = items.map((item) => ({
     userId,
@@ -76,15 +81,12 @@ export async function createOpportunities(args: {
       );
     }
 
-    const links = opps.flatMap((opp, i) => {
-      const contactIds = new Set<string>();
-      if (items[i].primaryContactId) contactIds.add(items[i].primaryContactId);
-      for (const id of items[i].contactIds) contactIds.add(id);
-      return [...contactIds].map((contactId) => ({
+    const links = opps.flatMap((opp, i) =>
+      itemContactIds(items[i]).map((contactId) => ({
         opportunityId: opp.id,
         contactId,
-      }));
-    });
+      })),
+    );
     if (links.length > 0) {
       await tx.opportunityContact.createMany({
         data: links,
@@ -122,6 +124,7 @@ export async function createOpportunities(args: {
       slug: null as string | null,
       status: rows[i].status,
       nextStepAt: items[i].nextStepAt,
+      overlapsWith: overlaps[i],
     }));
   });
 
@@ -140,4 +143,66 @@ export async function createOpportunities(args: {
   created.forEach((c, i) => (c.slug = slugs[i]));
 
   return created;
+}
+
+function itemContactIds(item: CreateOpportunityInput): string[] {
+  return [
+    ...new Set([
+      ...(item.primaryContactId ? [item.primaryContactId] : []),
+      ...item.contactIds,
+    ]),
+  ];
+}
+
+// The open leads each item shares a contact or its triggering role with. One
+// read for the whole batch, matched per item here.
+async function findOverlappingOpenLeads(
+  userId: string,
+  items: CreateOpportunityInput[],
+): Promise<CreatedOpportunity["overlapsWith"][]> {
+  const contactIds = [...new Set(items.flatMap(itemContactIds))];
+  const sourceIds = [
+    ...new Set(
+      items
+        .map((item) => item.sourceJobInteractionId)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  if (contactIds.length === 0 && sourceIds.length === 0) {
+    return items.map(() => []);
+  }
+  const open = await prisma.opportunity.findMany({
+    where: {
+      userId,
+      status: { not: OpportunityStatus.CLOSED },
+      OR: [
+        { primaryContactId: { in: contactIds } },
+        { opportunityContacts: { some: { contactId: { in: contactIds } } } },
+        { sourceJobInteractionId: { in: sourceIds } },
+        { jobInteractions: { some: { id: { in: sourceIds } } } },
+      ],
+    },
+    select: {
+      slug: true,
+      label: true,
+      primaryContactId: true,
+      sourceJobInteractionId: true,
+      opportunityContacts: { select: { contactId: true } },
+      jobInteractions: { select: { id: true } },
+    },
+  });
+  return items.map((item) => {
+    const contacts = new Set(itemContactIds(item));
+    const source = item.sourceJobInteractionId;
+    return open
+      .filter(
+        (o) =>
+          (o.primaryContactId !== null && contacts.has(o.primaryContactId)) ||
+          o.opportunityContacts.some((c) => contacts.has(c.contactId)) ||
+          (source !== null &&
+            (o.sourceJobInteractionId === source ||
+              o.jobInteractions.some((j) => j.id === source))),
+      )
+      .map((o) => ({ slug: o.slug, label: o.label }));
+  });
 }
