@@ -10,7 +10,7 @@ The only tools whose _results_ meaningfully add cost are the ones that dump a lo
 
 ## Cache_create dominates the bill, not cache_read
 
-Most input tokens flow through `cache_read`, which tempts the conclusion "cache is working, we're fine." That misses the unit economics: `cache_create` is **12.5× the per-token cost of cache_read** (see the pricing table). So even when most input is cache_read, the majority of the bill is cache_create.
+Most input tokens flow through `cache_read`, which tempts the conclusion "cache is working, we're fine." That misses the unit economics: on the main agent's model (V4 Pro) a token that isn't a cache hit costs **30× a cache hit**, and 50× on V4.1 Flash (see [Pricing](#pricing)). On Claude that's `cache_create`; DeepSeek has no cache writes and bills it as plain input. So even when most input is cache_read, most of the bill is the new content.
 
 **The lever is "how much new content arrives per turn," not "how much history persists."** New content per turn = the latest user message + any tool results that just came back, and tool results dominate. Every `scrape_jobs_for_company` call adds its payload to cache_create on the next turn, then to cache_read on every subsequent turn — which is why the big-result tools above drive spend.
 
@@ -18,28 +18,29 @@ Most input tokens flow through `cache_read`, which tempts the conclusion "cache 
 
 All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src/server/platform/runs/usage.ts). Tools that touch the network but never call Anthropic (ATS scrapers incl. the headless ones, application-question fetchers, `fetch_url`, all DB-only tools) produce **zero LLM cost** and are correctly absent. If a new tool doesn't call `client.messages.*`, don't add `recordUsage` to it.
 
-| Operation                  | Model      | Call site / notes                                                                                              |
-| -------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------- |
-| `chat`                     | deepseek-v4-pro | 1 per agent turn in a chat message |
-| `profile_enrichment_check` | haiku-4-5       | 0–1 per `runWhatsNext` — rung-0 verdict gate; pre-gate skips most calls |
-| `compact_summary`          | haiku-4-5       | 1 per compaction (summary pass) |
-| `memory_consolidation`     | sonnet-4-6      | 1 per wrap — tool loop; runs BEFORE compaction, from `runConsolidateSessionMemory` |
-| `read_pdf`                 | sonnet-5-5      | 1 per PDF read: each PDF résumé upload, each `read_attachment` on a PDF (vision → Anthropic) |
-| `parse_resume`             | deepseek-v4-pro | 1 per resume upload (text only; a PDF is read by `read_pdf` first) |
-| `logo_verifier`            | haiku-4-5       | 1 per company enriched (vision → Anthropic) |
-| `shortlist_jobs`           | deepseek-v4-flash | 1 per round — transform (no tools). Was a judgement tool loop, and every captured prod run spent ≥1 extra turn re-sending a ~15k-token context; front-loading what it read cut the round to a single call |
-| `application_decider`      | deepseek-v4-flash | 1 per job — draft/skip/ask_user verdict; cached on `JobInteraction.draftDecision`; gates `application_drafting`. Transform (no tools): it decides whether a usable prior EXISTS, so it's shown a catalog of past work rather than the bodies — reading those is `application_drafting`'s job |
-| `application_drafting`     | deepseek-v4-flash | 1–4 per draft — judgement; only fires for the decider's `draft`-verdict items. The extra turns are `read_reusable_application` fetching a comparable prior letter/answer, which is the whole reason it's a loop |
-| `application_critic`       | sonnet-4-6      | 1 per draft — post-draft recruiter-lens critic; feeds revisions back to the drafter |
-| `find_companies`           | sonnet-4-6      | 1–12 per call — grow-the-watchlist judgement; `web_search` (10-use budget) + `fetch_url` available (decides). Merges the former `discovery_search` + `company_suggestions` |
-| `company_basic_info`       | sonnet-4-6      | 1–20 per call — judgement + web_search/scrape probe tools (free); high `maxTurns` (giving up early is costly) |
-| `enrich_job`               | sonnet-4-6      | scan pass 1 — user-independent enrichment (body → summary + scalars), cached on `Job` |
-| `scan_job`               | sonnet-4-6      | scan pass 2 — per-user match verdict (summary + thesis → SCANNED / CLOSED) |
-| `pre_scan_job_batch`           | sonnet-4-6      | 1–15 per call — PRE_SCAN pt1 (metadata-only bucketing); skipped on cold-start |
+| Operation                  | Model             | Call site / notes |
+| -------------------------- | ----------------- | ----------------- |
+| `chat`                     | deepseek-v4-pro   | 1 per agent turn in a chat message |
+| `profile_enrichment_check` | deepseek-flash    | 0–1 per `runWhatsNext` — rung-0 verdict gate; pre-gate skips most calls |
+| `compact_summary`          | deepseek-flash    | 1 per compaction (summary pass) |
+| `memory_consolidation`     | deepseek-v4-pro   | 1 per wrap — runs BEFORE compaction, from `runConsolidateSessionMemory` |
+| `read_pdf`                 | claude-sonnet-5-5 | 1 per PDF read: each PDF résumé upload, each `read_attachment` on a PDF (vision → Anthropic) |
+| `parse_resume`             | deepseek-v4-pro   | 1 per resume upload (text only; a PDF is read by `read_pdf` first) |
+| `logo_verifier`            | claude-haiku-4-5  | 1 per company enriched (vision → Anthropic) |
+| `board_recipe`             | deepseek-v4-pro   | 2–8 per board no wired provider recognizes — authors a read-plan, never postings |
+| `shortlist_jobs`           | deepseek-flash    | 1 per round — transform (no tools). Was a judgement tool loop, and every captured prod run spent ≥1 extra turn re-sending a ~15k-token context; front-loading what it read cut the round to a single call |
+| `application_decider`      | deepseek-flash    | 1 per job — draft/skip/ask_user verdict; cached on `JobInteraction.draftDecision`; gates `application_drafting`. Transform (no tools): it decides whether a usable prior EXISTS, so it's shown a catalog of past work rather than the bodies — reading those is `application_drafting`'s job |
+| `application_drafting`     | deepseek-flash    | 1–4 per draft — judgement; only fires for the decider's `draft`-verdict items. The extra turns are `read_reusable_application` fetching a comparable prior letter/answer, which is the whole reason it's a loop |
+| `application_critic`       | deepseek-v4-pro   | 1 per draft — post-draft recruiter-lens critic; feeds revisions back to the drafter |
+| `find_companies`           | deepseek-flash    | 1–12 per call — grow-the-watchlist judgement; `web_search` (10-use budget) + `fetch_url` available (decides). Merges the former `discovery_search` + `company_suggestions` |
+| `company_basic_info`       | deepseek-flash    | 1–20 per call — judgement + web_search/scrape probe tools (free); high `maxTurns` (giving up early is costly) |
+| `enrich_job`               | deepseek-v4-pro   | scan pass 1 — user-independent enrichment (body → summary + scalars), cached on `Job` |
+| `scan_job`                 | deepseek-flash    | scan pass 2 — per-user match verdict (summary + thesis → SCANNED / CLOSED) |
+| `pre_scan_job_batch`       | deepseek-flash    | 1–15 per call — PRE_SCAN pt1 (metadata-only bucketing); skipped on cold-start |
 
 **Legacy operations** — old `TokenUsage` rows only, no live emitter: `prescan_deep`, `whats_next`, `eval_fit`, `scrape_html`, `users_distill`, `rescan`, `company_hunter` (alias of `company_basic_info`). The `UsageOperation` union in [track.ts](../src/server/platform/runs/usage.ts) keeps them so old rows still price. Harness-side keys (`qa_audit_persona`, `session_audit`, `subagent_runtime_audit`) are dev spend, not product.
 
-**Model column caveat (post-DeepSeek migration):** except the two **vision** rows (`read_pdf`, `logo_verifier`), which run on the named Anthropic model, every operation runs on **DeepSeek** — `deepseek-v4-pro` or `-flash` per the `MODEL: LlmModel` each sub-agent declares in its own file. Any `sonnet-4-6` / `haiku-4-5` name on another row is the historical Anthropic tier that op used to run on, before the model became a single declared id; `recordUsage` records what actually ran, so `pnpm usage` prices correctly regardless. See [llm-providers.md](llm-providers.md).
+**The model column is today's pin.** Each sub-agent declares its own `MODEL: LlmModel` ([llm-providers.md](llm-providers.md)); a row records the model that actually ran, so older rows name older tiers (`claude-sonnet-4-6`, `claude-haiku-4-5`, `deepseek-v4-flash`) and are priced as such.
 
 Two reading notes: **tool-loop sub-agents fire N rows per call** (one `TokenUsage` row per turn, disambiguated by `turn=N` in `notes` — sum all of them); **a session wrap is two sequential calls** (`memory_consolidation`, then `compact_summary`). It fires at deterministic boundaries (`runWrapSegment` when a company or discovery round ends, `runCommitProfile`), and on a long stretch: when the replayed history is still past `LONG_STRETCH_CHARS` after old long blocks are snipped (see [memory.md → Snipped blocks](memory.md)).
 
@@ -47,11 +48,11 @@ Adding a call site: add `recordUsage`, add the operation string to the `UsageOpe
 
 ## Server-key vs user-key spend
 
-`TokenUsage` rows record tokens, not money flow — the `userId` says who triggered the call, not whose bill got hit. Which key paid is snapshotted per row in `TokenUsage.billedToServer` (`true` = server key, `false` = the user's own key); `/admin/usage` splits the dollar total into "billed to us" vs "billed to users' keys" on that flag, while `pnpm usage` reports the unsplit total.
+`TokenUsage` rows record what a call cost (`costUsd`), not whose money it was — the `userId` says who triggered the call, not whose bill got hit. Which key paid is snapshotted per row in `TokenUsage.billedToServer` (`true` = server key, `false` = the user's own key); `/admin/usage` splits the dollar total into "billed to us" vs "billed to users' keys" on that flag, while `pnpm usage` reports the unsplit total.
 
 ## Per-account budget on the server key
 
-An account can be capped on how much of the server's key it spends: `User.serverKeyBudgetUsd`, null = no cap. [`serverKeyBudget.ts`](../src/server/platform/runs/serverKeyBudget.ts) owns the whole thing. "Spent" is that account's `billedToServer` rows priced by `costOf` — the same number `/admin/usage` shows as "billed to us" for that user — so calls made on the user's own key never count.
+An account can be capped on how much of the server's key it spends: `User.serverKeyBudgetUsd`, null = no cap. [`serverKeyBudget.ts`](../src/server/platform/runs/serverKeyBudget.ts) owns the whole thing. "Spent" is the sum of that account's `billedToServer` rows' `costUsd` — the same number `/admin/usage` shows as "billed to us" for that user — so calls made on the user's own key never count.
 
 Two lines come from the one number:
 
@@ -60,7 +61,7 @@ Two lines come from the one number:
 | **Budget** | `serverKeyBudgetUsd` | A NEW chat message | `runUserMessage` checks `isServerKeyBudgetSpent` before opening a run and says `SERVER_KEY_BUDGET_SPENT`; nothing is written |
 | **Ceiling** | budget + `RUN_OVERSHOOT_USD` ($1) | Work already under way, on any path | Both key resolvers call `assertUnderServerKeyCeiling`; a chat run also registers `watchServerKeyCeiling`, which aborts it the way Stop does |
 
-The gap between them is deliberate: a reply that crosses the budget finishes instead of being cut off mid-thought, and the ceiling bounds how far past it one run can go. A typical message costs about $0.03 and the dearest observed about $0.16 (60 days to 2026-12), so the ceiling is a backstop, not something a normal run reaches. Paths that aren't a chat run (a résumé upload, a server action) are bounded by the ceiling only.
+The gap between them is deliberate: a reply that crosses the budget finishes instead of being cut off mid-thought, and the ceiling bounds how far past it one run can go. A typical message costs about $0.05 and the dearest observed about $0.33 (60 days to 2026-12-18), so the ceiling is a backstop, not something a normal run reaches. Paths that aren't a chat run (a résumé upload, a server action) are bounded by the ceiling only.
 
 The ceiling is checked before every LLM call, so both lines read an in-memory per-account tally rather than the table: seeded by one grouped query, advanced by `recordUsage` as each call is recorded, and re-read after 60s so spend this process didn't see (a script, another instance) can't skew it for long. On more than one server process the tallies are per process, which makes both lines approximate by up to a minute of another process's spend. The budget itself is read off the `User` row on every check, so an admin's change applies to the account's next call.
 
@@ -68,26 +69,44 @@ The ceiling is checked before every LLM call, so both lines read an in-memory pe
 
 ## Investigation playbook
 
-Two entry points share one cost calculation (`costOf` in [pricing.ts](../src/server/platform/runs/pricing.ts)) — a disagreement is a same-file bug, not two implementations:
+Every entry point sums the same stamped column, `TokenUsage.costUsd` (see [Pricing](#pricing)), so they can't disagree:
 
 - **`pnpm usage`** ([scripts/cost/usage.ts](../scripts/cost/usage.ts)) — CLI, aggregates by `(operation × model)`.
 - **`/admin/usage`** ([src/app/admin/usage/](../src/app/admin/usage/)) — same numbers in the browser.
 
-When a spike shows up: (1) check the token-type breakdown — high `cache_create` means new content is landing (a `scrape_jobs_for_company` on a big board, a chain of `read_job_description`), high `cache_read` means the conversation ran long without compaction; (2) cross-reference tool-result sizes via a `LENGTH(content::text)` query over `ChatMessage` role=TOOL for the day; (3) check whether `compact_summary` ran between companies. If `pnpm usage` and the Anthropic dashboard disagree by >5%, suspect a call site not going through `recordUsage` (grep `client.messages.` vs `recordUsage` callers) or a swallowed insert (`[usage] recordUsage failed:` in stderr).
+When a spike shows up: (1) check the token-type breakdown — high `cache_create` means new content is landing (a `scrape_jobs_for_company` on a big board, a chain of `read_job_description`), high `cache_read` means the conversation ran long without compaction; (2) cross-reference tool-result sizes via a `LENGTH(content::text)` query over `ChatMessage` role=TOOL for the day; (3) check whether `compact_summary` ran between companies. If `pnpm usage` and the provider's dashboard (DeepSeek's usage page, the Anthropic console) disagree by >5%, suspect a call site not going through `recordUsage` (grep `client.messages.` vs `recordUsage` callers), a swallowed insert (`[usage] recordUsage failed:` in stderr), or a price change `pnpm prices:check` hasn't been run against.
 
-## Pricing source of truth
+## Pricing
 
-[src/server/platform/runs/pricing.ts](../src/server/platform/runs/pricing.ts) holds the rate table, keyed by model-id substring, imported by both entry points. Update it when Anthropic/DeepSeek publish new prices. Claude rates ($/M tokens; web search $10/1k requests):
+**A call's cost is stamped on its row when it is recorded.** [`recordUsage`](../src/server/platform/runs/usage.ts) prices the call with `costOf` from [pricing.ts](../src/server/platform/runs/pricing.ts) at the instant it writes the row, and stores it as `TokenUsage.costUsd` (with `createdAt` set to that same instant). Nothing reprices a row on read. Two facts force this rather than pricing on every read:
 
-| Model      | input   | cache_create | cache_read | output  |
-| ---------- | ------- | ------------ | ---------- | ------- |
-| Opus 5.5   | $4 / M  | $5 / M       | $0.20 / M  | $20 / M |
-| Opus 4.7   | $15 / M | $18.75 / M   | $1.50 / M  | $75 / M |
-| Sonnet 5.5 | $2 / M  | $2.50 / M    | $0.10 / M  | $10 / M |
-| Sonnet 4.6 | $3 / M  | $3.75 / M    | $0.30 / M  | $15 / M |
-| Haiku 4.5  | $1 / M  | $1.25 / M    | $0.10 / M  | $5 / M  |
+- **Providers re-price.** DeepSeek has changed its rates four times since this app first called it. A single rate table applied on read prices every past call at today's rates.
+- **DeepSeek charges double in peak hours**: 01:00–04:00 and 06:00–10:00 UTC (09:00–12:00 and 14:00–18:00 Beijing), Monday to Friday, except Chinese public holidays. That's US weekday evenings, so the same tokens cost twice as much depending on when they were spent.
 
-DeepSeek (`deepseek-v4-pro` / `-flash`) and `fable` rates live in the same table; DeepSeek `cache_create == input` (no cache-write surcharge) and bills web search as tokens, not per-request.
+So `pricing.ts` holds each model's **price history**: a list of eras, each in force from its `from` until the next one, the DeepSeek ones marked with which days their peak hours apply on. `CN_HOLIDAYS_BY_YEAR` lists the holidays that are off-peak. The table is typed over every `LlmModel`, so a model added to `MODELS` without a price fails to compile. A model with no price (another deployment's old row) is charged Sonnet 4.6 rates and logs a warning.
+
+**When a price changes, add an era starting at the moment the change took effect. Don't edit the current one.** Rows already written keep what they cost either way. Editing an era only matters for a backfill, which is a migration: [20261218180000_token_usage_cost](../prisma/migrations/20261218180000_token_usage_cost/migration.sql) is the worked example, and it checks out against `costOf` row for row.
+
+**`pnpm prices:check`** ([scripts/cost/check-prices.ts](../scripts/cost/check-prices.ts)) reads DeepSeek's and Anthropic's pricing pages and the published Chinese holiday schedule, and fails when the code disagrees with them:
+
+- a DeepSeek model the app runs that DeepSeek no longer lists, or lists only as a retired alias it routes to a newer model (the response's `model` field echoes whatever was requested, so a call can't tell);
+- a current rate in `pricing.ts` that differs from the provider's page;
+- a change to the peak-hour or web-search rules `pricing.ts` implements;
+- this year's holidays missing, or next year's once they're published.
+
+It reads no database, calls no LLM and needs no key, so it's free to run. It also [runs daily in CI](../.github/workflows/prices.yml), where a failure emails whoever last edited the schedule.
+
+Rates today ($/M tokens; Anthropic web search is $10 per 1k searches):
+
+| Model | input | cache write | cache hit | output |
+| --- | --- | --- | --- | --- |
+| deepseek-flash (V4.1 Flash), off-peak / peak | $0.15 / $0.30 | — | $0.003 / $0.006 | $0.60 / $1.20 |
+| deepseek-v4-pro, off-peak / peak | $0.66 / $1.32 | — | $0.022 / $0.044 | $1.98 / $3.96 |
+| claude-sonnet-5-5 | $2 | $2.50 | $0.10 | $10 |
+| claude-haiku-4-5 | $1 | $1.25 | $0.10 | $5 |
+| claude-opus-5-5 (graders and personas) | $4 | $5 | $0.20 | $20 |
+
+DeepSeek reports no cache writes: it caches by prefix with no write surcharge. Its server-side web search was billed per search ($0.75 per 1k) only between 1 and 18 November 2026. Before and after that, search results are billed as input tokens only.
 
 ## Cost ideas backlog
 

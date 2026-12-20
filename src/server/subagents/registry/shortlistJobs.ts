@@ -46,8 +46,9 @@ import type {
 } from "@/server/subagents/lib/types";
 import { USER_FACING_VOICE } from "@/server/subagents/lib/voice";
 
-// flash 4/0/0 against self-contained fixtures (2026-06-19).
-const MODEL: LlmModel = "deepseek-v4-flash";
+// V4 Flash 4/0/0 against self-contained fixtures (2026-06-19). V4 Flash was
+// retired 2026-09-10; this runs V4.1 Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 4096;
 
 // One role as the model sees it.

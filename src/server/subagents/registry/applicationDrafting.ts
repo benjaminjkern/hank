@@ -28,9 +28,10 @@ import { readReusableApplicationTool } from "@/server/tools/registry/readReusabl
 
 // TUNED for flash: the two-step gap-check (name the JD's gap-competencies, then
 // verify no first-person claim of a gap) takes the fabrication trap to 3/3 on
-// flash (was ~50% fail). The prompt is correct regardless of tier — it was
-// unregressed on the model this ran on before.
-const MODEL: LlmModel = "deepseek-v4-flash";
+// V4 Flash (was ~50% fail). The prompt is correct regardless of tier — it was
+// unregressed on the model this ran on before. V4 Flash was retired
+// 2026-09-10; this runs V4.1 Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 8192;
 // A draft needs 1-4 targeted reads of past applications, then it commits. The
 // prompt below interpolates this so the budget it states can't drift from the

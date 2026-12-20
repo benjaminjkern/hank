@@ -11,7 +11,7 @@ import { encryptApiKey, keyHint } from "@/server/platform/llm/keyCrypto";
 import type { LlmModel } from "@/server/platform/llm/models";
 
 // The cheapest DeepSeek model — this is a one-token auth ping, not real work.
-const DEEPSEEK_VALIDATION_MODEL: LlmModel = "deepseek-v4-flash";
+const DEEPSEEK_VALIDATION_MODEL: LlmModel = "deepseek-flash";
 
 export type SaveApiKeyResult = { ok: true } | { ok: false; error: string };
 

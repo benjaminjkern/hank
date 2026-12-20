@@ -41,9 +41,10 @@ import { fetchUrlTool } from "@/server/tools/registry/fetchUrl";
 import type Anthropic from "@anthropic-ai/sdk";
 
 // Grow-the-watchlist sub-agent. Web search self-grounds (candidates trace to
-// real results) and the memory-synthesis half matched the top tier, so flash is
-// the pin. Re-audit if quality slips.
-const MODEL: LlmModel = "deepseek-v4-flash";
+// real results) and the memory-synthesis half matched the top tier on V4 Flash,
+// so flash is the pin. V4 Flash was retired 2026-09-10; this runs V4.1 Flash,
+// not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 4096;
 const MAX_TURNS = 12;
 const MAX_WEB_SEARCH_USES = 10;

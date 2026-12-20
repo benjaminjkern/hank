@@ -1,6 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { requireAdmin } from "@/server/platform/auth/requireAdmin";
-import { costOf, priceFor } from "@/server/platform/runs/pricing";
+import { ratesAt } from "@/server/platform/runs/pricing";
 import { nowMs } from "@/shared/utils/now";
 
 import { AdminUsageView, type UsageSummary } from "./AdminUsageView";
@@ -36,6 +36,7 @@ type Row = {
   cacheCreationInputTokens: number;
   cacheReadInputTokens: number;
   webSearchRequests: number;
+  costUsd: number;
   sessionId: string | null;
   notes: string | null;
   billedToServer: boolean;
@@ -106,6 +107,7 @@ export default async function AdminUsagePage({
       cacheCreationInputTokens: true,
       cacheReadInputTokens: true,
       webSearchRequests: true,
+      costUsd: true,
       sessionId: true,
       notes: true,
       billedToServer: true,
@@ -162,7 +164,7 @@ export default async function AdminUsagePage({
   const dailyMap = new Map<string, number>();
 
   for (const r of rows) {
-    const c = costOf(r);
+    const c = r.costUsd;
     const t = r.createdAt.getTime();
     totalAll += c;
     if (t >= thirtyAgo) total30 += c;
@@ -171,7 +173,7 @@ export default async function AdminUsagePage({
     if (r.billedToServer) billedToUs += c;
     else billedToUsers += c;
 
-    const p = priceFor(r.model);
+    const p = ratesAt(r.model, r.createdAt);
     cacheSavings +=
       (r.cacheReadInputTokens / 1_000_000) * (p.input - p.cacheRead);
     cacheReadTotal += r.cacheReadInputTokens;
@@ -246,7 +248,7 @@ export default async function AdminUsagePage({
       output: r.outputTokens,
       cacheCreate: r.cacheCreationInputTokens,
       cacheRead: r.cacheReadInputTokens,
-      cost: costOf(r),
+      cost: r.costUsd,
       notes: r.notes,
       sessionId: r.sessionId,
       billedToServer: r.billedToServer,

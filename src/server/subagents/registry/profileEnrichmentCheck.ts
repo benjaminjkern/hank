@@ -21,8 +21,9 @@ import type {
 } from "@/server/subagents/lib/types";
 import { USER_FACING_VOICE } from "@/server/subagents/lib/voice";
 
-// flash 6/0/0 — bounded gating over two memory slots, nothing to fabricate.
-const MODEL: LlmModel = "deepseek-v4-flash";
+// V4 Flash 6/0/0 — bounded gating over two memory slots, nothing to fabricate.
+// V4 Flash was retired 2026-09-10; this runs V4.1 Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 512;
 
 // `enriched`, not `ok` — the run either succeeded or didn't (that's the result's

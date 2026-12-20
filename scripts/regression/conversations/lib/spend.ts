@@ -36,6 +36,7 @@ export class SpendAccountant {
     if (!usage) return;
     this.personaCost += costOf({
       model,
+      at: new Date(),
       inputTokens: usage.input_tokens ?? 0,
       outputTokens: usage.output_tokens ?? 0,
       cacheCreationInputTokens: usage.cache_creation_input_tokens ?? 0,
@@ -54,16 +55,9 @@ export class SpendAccountant {
         userId: { in: userIds },
         operation: { not: "qa_audit_persona" },
       },
-      select: {
-        model: true,
-        inputTokens: true,
-        outputTokens: true,
-        cacheCreationInputTokens: true,
-        cacheReadInputTokens: true,
-        webSearchRequests: true,
-      },
+      select: { costUsd: true },
     });
-    this.hankCost = rows.reduce((sum, r) => sum + costOf(r), 0);
+    this.hankCost = rows.reduce((sum, r) => sum + r.costUsd, 0);
   }
 
   total(): number {

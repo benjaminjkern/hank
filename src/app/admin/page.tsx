@@ -1,7 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { Prisma } from "@/server/generated/prisma/client";
 import { requireAdmin } from "@/server/platform/auth/requireAdmin";
-import { costOf } from "@/server/platform/runs/pricing";
 import { money } from "@/shared/utils/format";
 
 import { AdminIndexView } from "./AdminIndexView";
@@ -20,7 +19,7 @@ export default async function AdminIndexPage() {
     openNotes,
     companyRecs,
     jobRecs,
-    todayRows,
+    todaySpend,
     userCount,
     recentRuns,
     boardReaders,
@@ -29,16 +28,9 @@ export default async function AdminIndexPage() {
     prisma.adminNote.count({ where: { dismissed: false } }),
     prisma.company.count({ where: { deletionRecommendedAt: { not: null } } }),
     prisma.job.count({ where: { deletionRecommendedAt: { not: null } } }),
-    prisma.tokenUsage.findMany({
+    prisma.tokenUsage.aggregate({
       where: { createdAt: { gte: startOfToday } },
-      select: {
-        model: true,
-        inputTokens: true,
-        outputTokens: true,
-        cacheCreationInputTokens: true,
-        cacheReadInputTokens: true,
-        webSearchRequests: true,
-      },
+      _sum: { costUsd: true },
     }),
     prisma.user.count(),
     // Distinct runIds seen in the last 24h — the run-tree inspector's headline.
@@ -51,7 +43,7 @@ export default async function AdminIndexPage() {
     prisma.feedback.count({ where: { createdAt: { gte: weekAgo } } }),
   ]);
 
-  const todayCost = todayRows.reduce((acc, r) => acc + costOf(r), 0);
+  const todayCost = todaySpend._sum.costUsd ?? 0;
 
   return (
     <AdminIndexView

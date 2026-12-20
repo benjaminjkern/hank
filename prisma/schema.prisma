@@ -941,6 +941,10 @@ model TokenUsage {
   cacheCreationInputTokens Int      @default(0)
   cacheReadInputTokens     Int      @default(0)
   webSearchRequests        Int      @default(0)
+  // What the call cost in USD, priced by `costOf` at `createdAt` when the row
+  // is written. Stored rather than derived because a price depends on when the
+  // call was made: providers re-price, and DeepSeek doubles in its peak hours.
+  costUsd                  Float
   sessionId                String?
   notes                    String?
   // First tool_use block in the assistant reply for chat ops, and the first

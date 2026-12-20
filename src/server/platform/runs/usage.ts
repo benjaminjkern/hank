@@ -90,16 +90,21 @@ export async function recordUsage(args: {
     cacheReadInputTokens: args.usage.cache_read_input_tokens ?? 0,
     webSearchRequests: args.usage.server_tool_use?.web_search_requests ?? 0,
   };
+  // The row's time and the time it's priced at are one instant.
+  const createdAt = new Date();
+  const costUsd = costOf({ ...spent, at: createdAt });
   const billedToServer = args.billedToServer ?? true;
   // Before the write, not after: the money is spent whether or not the row
   // lands, and the account's budget has to know either way.
-  if (billedToServer) addServerKeySpend(args.userId, costOf(spent));
+  if (billedToServer) addServerKeySpend(args.userId, costUsd);
   try {
     await prisma.tokenUsage.create({
       data: {
         userId: args.userId,
         operation: args.operation,
         ...spent,
+        createdAt,
+        costUsd,
         sessionId: args.sessionId,
         notes: args.notes,
         toolName: args.toolName,

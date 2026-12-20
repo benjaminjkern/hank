@@ -1,7 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import type { Prisma } from "@/server/generated/prisma/client";
 import { requireAdmin } from "@/server/platform/auth/requireAdmin";
-import { costOf } from "@/server/platform/runs/pricing";
 
 import { RunsIndexView } from "./RunsIndexView";
 
@@ -84,12 +83,7 @@ export default async function AdminRunsPage({
           select: {
             runId: true,
             notes: true,
-            model: true,
-            inputTokens: true,
-            outputTokens: true,
-            cacheCreationInputTokens: true,
-            cacheReadInputTokens: true,
-            webSearchRequests: true,
+            costUsd: true,
             operation: true,
           },
         })
@@ -107,7 +101,7 @@ export default async function AdminRunsPage({
   const turnsByRun = new Map<string, number>();
   for (const u of usageRows) {
     if (!u.runId) continue;
-    costByRun.set(u.runId, (costByRun.get(u.runId) ?? 0) + costOf(u));
+    costByRun.set(u.runId, (costByRun.get(u.runId) ?? 0) + u.costUsd);
     if (!flowByRun.get(u.runId)) flowByRun.set(u.runId, flowFromNotes(u.notes));
     if (u.operation === "chat") {
       turnsByRun.set(u.runId, (turnsByRun.get(u.runId) ?? 0) + 1);

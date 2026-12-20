@@ -20,6 +20,8 @@
 // pinned field matches what the sub-agent produced. See `expectedFields` on
 // JudgeArgs and `checkExpectedFields` below.
 
+import { costOf } from "@/server/platform/runs/pricing";
+
 import { getGraderClient, type GraderClient } from "../../../lib/graderLlm";
 
 import type Anthropic from "@anthropic-ai/sdk";
@@ -478,20 +480,14 @@ function arrayOfStrings(v: unknown): string[] {
     .slice(0, 10);
 }
 
-// Judge pricing — mirrors the `claude-opus-5-5` row in
-// src/server/platform/runs/pricing.ts. Keep in sync if JUDGE_MODEL changes.
-const JUDGE_PRICE = {
-  input: 4,
-  cacheCreate: 5,
-  cacheRead: 0.2,
-  output: 20,
-};
-
 export function judgeCost(u: Anthropic.Usage): number {
-  return (
-    ((u.input_tokens ?? 0) / 1e6) * JUDGE_PRICE.input +
-    ((u.output_tokens ?? 0) / 1e6) * JUDGE_PRICE.output +
-    ((u.cache_creation_input_tokens ?? 0) / 1e6) * JUDGE_PRICE.cacheCreate +
-    ((u.cache_read_input_tokens ?? 0) / 1e6) * JUDGE_PRICE.cacheRead
-  );
+  return costOf({
+    model: JUDGE_MODEL,
+    at: new Date(),
+    inputTokens: u.input_tokens ?? 0,
+    outputTokens: u.output_tokens ?? 0,
+    cacheCreationInputTokens: u.cache_creation_input_tokens ?? 0,
+    cacheReadInputTokens: u.cache_read_input_tokens ?? 0,
+    webSearchRequests: 0,
+  });
 }
