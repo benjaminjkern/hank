@@ -40,9 +40,11 @@ export type ListSource =
   // shape on the long tail, because every SSR framework ships its data this way.
   | { kind: "embedded"; url: string; blob: EmbeddedBlob }
   // Repeated DOM rows. Last resort among the HTML shapes: class names churn far
-  // faster than data keys do. Rows are matched HTML, not objects, so their
-  // fields use `selector` specs — a `path` or `template` spec has nothing to
-  // read against until a detail fetch merges one in.
+  // faster than data keys do, which is why a row of links is better selected
+  // by where it points (`a[href^=/jobs/]`) — fields.ts has the grammar. Rows
+  // are matched HTML, not objects, so their fields use `selector` specs — a
+  // `path` or `template` spec has nothing to read against until a detail fetch
+  // merges one in.
   | { kind: "html"; url: string; rowSelector: string }
   // An RSS/Atom/vendor XML feed. Rows are flattened to plain objects by
   // generic/feed.ts, so their fields are addressed by `path` exactly like JSON.

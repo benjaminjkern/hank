@@ -12,7 +12,12 @@
 // together is what made five near-identical enrich paths drift apart.
 
 import { prisma } from "@/server/db/prisma";
+import { CompanyBlockReason } from "@/server/generated/prisma/client";
 import type { RunContext } from "@/server/platform/runContext";
+import { testScrape } from "@/server/platform/scrape";
+import { detectAts } from "@/server/platform/scrape/ats";
+import { MIN_REAL_JOBS } from "@/server/platform/scrape/ats/shared";
+import { withScrapeSignal } from "@/server/platform/scrape/scrapeSignal";
 import { runReconBoard } from "@/server/procedures/registry/reconBoard";
 import { runVerifyCompanyLogo } from "@/server/procedures/registry/verifyCompanyLogo";
 import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
@@ -22,7 +27,7 @@ import { companyLogoUrl } from "@/shared/companyLogo";
 
 import { applyLogoVerdict } from "./applyLogoVerdict";
 import { commitHuntedUrl } from "./commitHuntedUrl";
-import { beginHunting, clearHunting, markCannotScrape } from "./statusWrites";
+import { beginHunting, clearHunting, markBlocked } from "./statusWrites";
 
 import type { CompanyEnrichResult, CompanyToEnrich } from "./types";
 
@@ -174,8 +179,7 @@ type HuntFound = {
 };
 
 // Run the URL hunter. Either yields the payload to commit, or ends the chain —
-// the three non-found outcomes have nothing to commit and differ only in who
-// cleans up after them.
+// the outcomes with nothing to commit differ in who cleans up after them.
 async function hunt(
   company: CompanyToEnrich,
   row: CompanyRow,
@@ -202,51 +206,105 @@ async function hunt(
   // Transient (API error / timeout / turn exhaustion) — leave the row alone so a
   // retry is a retry, not a revive.
   if (!hunter.ok) return stop({ kind: "hunter_failed", error: hunter.error });
+  const output = hunter.output;
 
-  if (hunter.output.outcome === "cannot_scrape") {
-    const gaveUp = hunter.output;
+  if (output.outcome === "found") return { ok: true, found: output };
+
+  // Needs a human: guessing which of several real companies was meant is the
+  // exact bug this outcome exists to prevent. No status write — the caller has
+  // the context to know whether it can ask.
+  if (output.outcome === "ambiguous") {
+    return stop({ kind: "ambiguous", candidates: output.candidates });
+  }
+
+  // Nothing to read, so nothing to check and nothing for recon to work out.
+  if (output.outcome === "no_board") {
+    await markBlocked({
+      companyId: company.companyId,
+      userId: args.userId,
+      blockReason: output.parentCompany
+        ? CompanyBlockReason.NO_OWN_BOARD
+        : CompanyBlockReason.NO_PUBLIC_BOARD,
+      blockNote: output.parentCompany
+        ? `Their roles are posted by ${output.parentCompany}. ${output.reason}`
+        : output.reason,
+    });
+    return stop({
+      kind: "no_board",
+      reason: output.reason,
+      parentCompany: output.parentCompany,
+    });
+  }
+
+  // What's left is a claim about one URL — "this is their board and it's
+  // quiet", or "this is the closest I got and it wouldn't read" — and either is
+  // settled by reading that URL rather than by taking the hunter's word for it.
+  const boardUrl =
+    output.outcome === "no_openings"
+      ? output.sourceUrl
+      : output.bestCandidateUrl;
+  const reason =
+    output.outcome === "no_openings"
+      ? "I found their careers page but couldn't read any openings off it."
+      : output.reason;
+  const foundAt = (sourceUrl: string): { ok: true; found: HuntFound } => ({
+    ok: true,
+    // The hunter's own identity findings ride along; a blank description is
+    // honest when it never worked out who they are, and a later enrich fills it.
+    found: {
+      sourceUrl,
+      canonicalName: output.canonicalName ?? row.name,
+      shortDescription: output.shortDescription ?? "",
+      longNotes: output.longNotes,
+    },
+  });
+
+  if (boardUrl && detectAts(boardUrl)) {
+    const read = await withScrapeSignal(args.signal, () =>
+      testScrape(boardUrl),
+    );
+    args.signal?.throwIfAborted();
+    // A quiet board is this company's on the hunter's say-so that their own
+    // site led to it. One it gave up on has to carry real postings, the same
+    // bar as a board it reported found.
+    if (
+      read.ok &&
+      (output.outcome === "no_openings" || read.jobCount >= MIN_REAL_JOBS)
+    ) {
+      return foundAt(read.boardUrl);
+    }
+    // Rate limited, or down for a minute. That is about the minute, so the row
+    // is left exactly as a failed lookup leaves it and the next try is clean.
+    if (!read.ok && read.transient) {
+      return stop({
+        kind: "hunter_failed",
+        error: `their board couldn't be reached: ${read.error}`,
+      });
+    }
+    // A board we already have a reader for, and the reader came back empty:
+    // there is no better read-plan to work out, so recon has nothing to add.
+  } else if (boardUrl) {
     // Last chance before the company is set aside. This is the ONLY moment
     // recon can reach a company whose board nothing recognizes: giving up here
     // writes no sourceUrl, and every later escalation (the scrape paths, the
     // backfill script) is keyed on having one — so without this branch such a
     // company is BLOCKED permanently, unreachable by anything downstream.
-    if (gaveUp.bestCandidateUrl) {
-      const recon = await runReconBoard({
-        ...args,
-        companyId: company.companyId,
-        companyName: gaveUp.canonicalName ?? row.name,
-        sourceUrl: gaveUp.bestCandidateUrl,
-      });
-      if (recon.kind === "learned") {
-        // Recon proved the board readable, so the page the hunter gave up on IS
-        // this company's board — commit it exactly as a found one. The hunter's
-        // own identity findings ride along; a blank description is honest when
-        // it never worked out who they are, and enrichment can fill it later.
-        return {
-          ok: true,
-          found: {
-            sourceUrl: gaveUp.bestCandidateUrl,
-            canonicalName: gaveUp.canonicalName ?? row.name,
-            shortDescription: gaveUp.shortDescription ?? "",
-            longNotes: gaveUp.longNotes,
-          },
-        };
-      }
-    }
-    await markCannotScrape({
+    const recon = await runReconBoard({
+      ...args,
       companyId: company.companyId,
-      userId: args.userId,
-      reason: gaveUp.reason,
+      companyName: output.canonicalName ?? row.name,
+      sourceUrl: boardUrl,
     });
-    return stop({ kind: "cannot_scrape", reason: gaveUp.reason });
+    // Recon proved the board readable, so the page the hunter gave up on IS
+    // this company's board — commit it exactly as a found one.
+    if (recon.kind === "learned") return foundAt(boardUrl);
   }
 
-  // Needs a human: guessing which of several real companies was meant is the
-  // exact bug this outcome exists to prevent. No status write — the caller has
-  // the context to know whether it can ask.
-  if (hunter.output.outcome === "ambiguous") {
-    return stop({ kind: "ambiguous", candidates: hunter.output.candidates });
-  }
-
-  return { ok: true, found: hunter.output };
+  await markBlocked({
+    companyId: company.companyId,
+    userId: args.userId,
+    blockReason: CompanyBlockReason.CANNOT_SCRAPE,
+    blockNote: reason,
+  });
+  return stop({ kind: "cannot_scrape", reason });
 }

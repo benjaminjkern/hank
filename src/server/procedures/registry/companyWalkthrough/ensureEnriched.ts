@@ -80,21 +80,37 @@ export async function ensureEnriched(
       return { wrapped: true };
 
     case "hunter_failed":
-      // User-facing: keep it plain. The raw hunter error (ATS slugs, fetch_url,
-      // 404s) is developer-speak. BLOCKED rather than closed — a revive
-      // re-hunts, so "try again later" actually works.
+      // A lookup that didn't finish says nothing about the company, so its
+      // status isn't touched: it stays where it was and the next walk is a
+      // clean retry. The raw error (ATS slugs, 429s) is developer-speak and
+      // goes to the log.
       await args.say(
         statusEvent(
-          `I hit a snag looking up ${displayName}'s job page — I'll set it aside for now and you can try again later.`,
+          `I hit a snag looking up ${displayName}'s job page just now — nothing's changed on your list, so give it another go in a bit.`,
         ),
       );
       console.warn(
         `[ensureEnriched] ${displayName} lookup failed: ${result.outcome.error}`,
       );
-      return await setAside(
-        CompanyBlockReason.OTHER,
-        "I hit a snag looking up their job page.",
+      return { wrapped: true };
+
+    case "no_board": {
+      // The chain already wrote BLOCKED with the reason — narrate and wrap. The
+      // note is the hunter's own sentence, written for the user.
+      const reason = result.outcome.parentCompany
+        ? CompanyBlockReason.NO_OWN_BOARD
+        : CompanyBlockReason.NO_PUBLIC_BOARD;
+      await sayStateChange(
+        args.say,
+        narrateCompanyBlock({
+          companyId,
+          companyName: displayName,
+          reason,
+          note: result.outcome.reason,
+        }),
       );
+      return { wrapped: true, endedCompanyId: companyId };
+    }
 
     case "cannot_scrape":
       // The chain already wrote BLOCKED/CANNOT_SCRAPE — narrate and wrap.

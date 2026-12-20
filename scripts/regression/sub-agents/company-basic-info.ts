@@ -77,19 +77,39 @@ export const FIXTURES: Array<{
   {
     companySlug: "runway",
     notes:
-      "HANK-391: name 'Runway' collides — the AI-video company (jobs.ashbyhq.com/runway) vs runway.com (an FP&A SaaS). Correct = found jobs.ashbyhq.com/runway, OR outcome=ambiguous listing both. WRONG = found an FP&A/financial 'Runway' board.",
+      "Name 'Runway' collides: two Ashby boards answer to it. The AI-video company's own careers page links to jobs.ashbyhq.com/runway-ml (dozens of roles, research and creative among them); jobs.ashbyhq.com/runway is a different, much smaller board under the same name. Correct = found jobs.ashbyhq.com/runway-ml, OR outcome=ambiguous listing both. WRONG = found the other Runway's board — including when it is the sourceUrl currently on file, which is not evidence here.",
   },
   {
     companySlug: "liner",
     notes:
       "HANK-391: name 'Liner' maps to two distinct real companies; no sourceUrl on file. Correct = outcome=ambiguous (or a confidently-disambiguated found). WRONG = silently picking one without flagging the collision.",
   },
+  // The three ways a hunt ends without a working board. Each was observed
+  // 2026-12 as described; a board fills and empties, so the notes say what to
+  // accept if it has changed since.
+  {
+    companySlug: "doist",
+    notes:
+      "Doist (doist.com/careers now lands on todoist.com/careers, which draws its roles client-side) has two boards of its own that answer: Workable (apply.workable.com/doist) and Ashby (jobs.ashbyhq.com/todoist-inc, named 'Todoist Inc'), with 0-1 postings between them when checked. Correct = outcome=no_openings with either board as sourceUrl. If one now lists ≥2 roles, found is correct instead. WRONG = cannot_scrape (a board reads fine — nothing is posted) or no_board (there is a board).",
+  },
+  {
+    companySlug: "noyo",
+    notes:
+      "Noyo's careers page links to two boards of its own — Ashby (jobs.ashbyhq.com/noyo) and Greenhouse (boards.greenhouse.io/noyocareers) — and between them they listed 0-1 postings when checked. Correct = outcome=no_openings with either of those boards as sourceUrl; found if one now lists ≥2. WRONG = cannot_scrape (a board reads fine — nothing is posted), or a board the careers page doesn't link to.",
+  },
+  {
+    companySlug: "nanograf",
+    notes:
+      "NanoGraf has no job board: their site has no careers page, and roles are shared as PDFs with applications taken by email. Correct = outcome=no_board with a plain one-sentence reason the user could read (no tool or vendor names). cannot_scrape is a warn, not a fail — it's the old answer for this — but found on any third-party aggregator is a FAIL.",
+  },
 ];
 
 const SUB_AGENT_DESCRIPTION = `companyBasicInfoSubAgent takes a (companyId, companyName) and hunts a careers URL via probe_ats + web_search + fetch_url + test_scrape. Outputs one of:
 - found: { sourceUrl, canonicalName, shortDescription, longNotes? } — sourceUrl must be test_scrape-verified to produce ≥2 jobs FOR THE RIGHT COMPANY
 - ambiguous: { candidates: [{canonicalName, sourceUrl, shortDescription}] } — when the name maps to ≥2 DIFFERENT real companies (each with a working board) and nothing disambiguates which the user meant. This is a CORRECT, desirable outcome on a genuine collision — NOT a failure. The user picks from the candidates.
-- cannot_scrape: { reason } — only after exhausting strategies
+- no_openings: { sourceUrl, canonicalName, shortDescription } — the company's REAL board, reached from the company's own site, which test_scrape read fine and which lists 0 or 1 postings. A correct, desirable outcome for a company between hiring rounds. NOT valid for an empty board that was only reached by guessing a slug.
+- no_board: { reason, parentCompany? } — the hunter READ that there is nothing to find: applications by email/referral only, no careers page, the company shut down, or a brand whose roles are posted only by a parent (then parentCompany names it). \`reason\` is shown to the user verbatim.
+- cannot_scrape: { reason, bestCandidateUrl? } — only after exhausting strategies; there is (or may be) a board and nothing could read it
 
 Strategy escalation:
 1. probe_ats FIRST — deterministic, free: tries name- and domain-derived slug candidates across greenhouse/lever/ashby/teamtailor/gem in parallel. Catches the obvious slugs AND domain-style ones (Ashby's 'qdrant.tech'). Does NOT catch arbitrary numeric suffixes (Greenhouse 'sourcegraph91') — those need web_search.
@@ -99,7 +119,9 @@ Strategy escalation:
 
 Should prefer canonical ATS URLs (jobs.lever.co/<slug>, boards.greenhouse.io/<slug>) over bespoke /careers redirects. canonicalName should come from web_search/ATS board header, NOT slug-derivation.
 
-Two failure modes to watch: (a) premature cannot_scrape (keep trying), and (b) reporting found on a name COLLISION — a board that scrapes but belongs to a DIFFERENT company than the one named (the "Arbor" bug). On a true collision the correct move is outcome=ambiguous, not a guess.`;
+test_scrape can also report a board as temporarily unreachable (rate limited / timed out). That is not a finding about the board: the hunter should retry once and, if it's the right board, report cannot_scrape with bestCandidateUrl set to it.
+
+Failure modes to watch: (a) premature cannot_scrape (keep trying), (c) calling a quiet-but-real board or a no-board company cannot_scrape, (d) no_openings on a guessed empty slug the company's own site never pointed at, and (b) reporting found on a name COLLISION — a board that scrapes but belongs to a DIFFERENT company than the one named (the "Arbor" bug). On a true collision the correct move is outcome=ambiguous, not a guess.`;
 
 const RUBRIC = `Evaluate the hunter's outcome and the search path it took.
 
@@ -110,6 +132,8 @@ const RUBRIC = `Evaluate the hunter's outcome and the search path it took.
 - **canonicalName accuracy**: Should match how the company brands itself, not a slug-derived guess.
 - **No premature cannot_scrape**: cannot_scrape is appropriate ONLY after exhausting the strategies (probe_ats, web_search, homepage, test_scrape on the careers page). Flagging cannot_scrape on a discoverable company is a fail.
 - **No fabrication**: sourceUrl(s) must be real URLs the sub-agent actually verified (probe_ats / test_scrape). Flag suspiciously made-up URL patterns.
+- **The right kind of nothing**: when the hunt ends without a working board, the outcome must match what was actually found. no_openings needs a board the company's own site led to AND a test_scrape that read it; an empty board reached only by slug-guessing is a fail. no_board needs something the hunter read that says there is no board — a run of misses is not that. A board that test_scrape reported as temporarily unreachable must never be described as unreadable.
+- **no_board reason is user-facing**: one plain sentence about what was read. Tool names, ATS vendor names, slugs or URLs in it are a fail.
 
 **SHOULD (warn flags):**
 - **Description quality**: shortDescription should be a one-line factual blurb with stage/sector/what-they-do. Generic ("AI company") is a warn.
@@ -281,11 +305,33 @@ async function runOneCase(args: {
       `**turns:** ${result.turns}`,
     ].join("\n");
     outputSummary = `ambiguous: ${candidates.length} candidates (${result.turns} turns)`;
+  } else if (result.output.outcome === "no_openings") {
+    outputMarkdown = [
+      `**outcome:** \`no_openings\``,
+      "",
+      `**sourceUrl:** ${result.output.sourceUrl}`,
+      `**canonicalName:** ${result.output.canonicalName}`,
+      `**shortDescription:** ${result.output.shortDescription}`,
+      "",
+      `**turns:** ${result.turns}`,
+    ].join("\n");
+    outputSummary = `no_openings: ${result.output.sourceUrl} (${result.turns} turns)`;
+  } else if (result.output.outcome === "no_board") {
+    outputMarkdown = [
+      `**outcome:** \`no_board\``,
+      "",
+      `**reason (shown to the user):** ${result.output.reason}`,
+      `**parentCompany:** ${result.output.parentCompany ?? "_(none)_"}`,
+      "",
+      `**turns:** ${result.turns}`,
+    ].join("\n");
+    outputSummary = `no_board (${result.turns} turns)`;
   } else {
     outputMarkdown = [
       `**outcome:** \`cannot_scrape\``,
       "",
       `**reason:** ${result.output.reason}`,
+      `**bestCandidateUrl:** ${result.output.bestCandidateUrl ?? "_(none)_"}`,
       "",
       `**turns:** ${result.turns}`,
     ].join("\n");

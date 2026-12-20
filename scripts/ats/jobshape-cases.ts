@@ -1,5 +1,7 @@
-// Offline regression for the generic probe's inference core: does an array of
-// objects look like a list of job postings, and which key holds what?
+// Offline regression for the scraper's pure decisions: does an array of
+// objects look like a list of job postings and which key holds what, whose
+// board is this, which postings belong to it, and which board does a URL or a
+// careers page point at?
 //
 // No network, no DB, no LLM, no `.env` — free to run, and the fastest signal we
 // have on the piece where a mistake is SILENT. A false positive here doesn't
@@ -9,6 +11,10 @@
 //
 //   pnpm ats:jobshape
 
+import {
+  detectAts,
+  findEmbeddedBoards,
+} from "../../src/server/platform/scrape/ats";
 import { harvestBlobs } from "../../src/server/platform/scrape/generic/blobs";
 import { parseFeedItems } from "../../src/server/platform/scrape/generic/feed";
 import {
@@ -16,8 +22,17 @@ import {
   looksLikeJobArray,
   type JobKeyMapping,
 } from "../../src/server/platform/scrape/generic/jobShape";
+import { outlineOf } from "../../src/server/platform/scrape/generic/outline";
 import { boardPathScope } from "../../src/server/platform/scrape/generic/sitemap";
-import { boardIdentifiesCompany } from "../../src/server/platform/scrape/recipe/boardIdentity";
+import {
+  boardIdentifiesCompany,
+  hostNamesCompany,
+} from "../../src/server/platform/scrape/recipe/boardIdentity";
+import { findElements } from "../../src/server/platform/scrape/recipe/fields";
+import { validateRecipeRun } from "../../src/server/platform/scrape/recipe/validate";
+
+import type { BoardRecipe } from "../../src/server/platform/scrape/recipe/types";
+import type { ScrapedJob } from "../../src/server/platform/scrape/types";
 
 type Case = {
   name: string;
@@ -385,6 +400,419 @@ function runIdentityChecks(): { pass: number; fail: number } {
   return { pass, fail };
 }
 
+// The own-host rule. A yes here WAIVES the validator's domain and path checks,
+// so the rejects are the half that matters: a sub-brand on its parent's site,
+// a tenant on a shared board, and a name the host only abbreviates must all
+// stay held to the board's own path.
+const OWN_HOST_CASES: Array<{ name: string; url: string; own: boolean }> = [
+  { name: "Agratas", url: "https://careers.agratas.com/jobs/1", own: true },
+  {
+    name: "Joby Aviation",
+    url: "https://careers-jobyaviation.icims.com/jobs/1",
+    own: true,
+  },
+  { name: "Pricefx", url: "https://www.pricefx.com/careers/role", own: true },
+  // An acronym in the name counts only as a whole host label.
+  {
+    name: "Electronic Arts (EA)",
+    url: "https://jobs.ea.com/en_US/careers/JobDetail/1",
+    own: true,
+  },
+  {
+    name: "Electronic Arts (EA)",
+    url: "https://www.teamwork.com/careers/1",
+    own: false,
+  },
+  {
+    name: "Fixie AI",
+    url: "https://jobs.madrona.com/companies/fixie-ai",
+    own: false,
+  },
+  {
+    name: "Meta Reality Labs",
+    url: "https://www.metacareers.com/jobs/1",
+    own: false,
+  },
+  // The host abbreviates the name, which reads the same as someone else's.
+  {
+    name: "Battery Innovation Center",
+    url: "https://www.bicindiana.com/careers",
+    own: false,
+  },
+  { name: "TaiSan", url: "https://jobs.gohire.io/taisan-abc/role", own: false },
+  { name: "Whym", url: "https://worklatam.com/jobs/1", own: false },
+];
+
+function runOwnHostChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of OWN_HOST_CASES) {
+    const got = hostNamesCompany(c.url, c.name);
+    const host = new URL(c.url).host;
+    if (got === c.own) {
+      pass++;
+      console.log(
+        `  PASS  ${c.name} on ${host} — ${got ? "own host" : "not theirs alone"}`,
+      );
+    } else {
+      fail++;
+      console.log(
+        `  FAIL  ${c.name} on ${host} — ${got ? "own host" : "not theirs alone"}, expected ${c.own ? "own host" : "not theirs alone"}`,
+      );
+    }
+  }
+  return { pass, fail };
+}
+
+// Which postings a learned reader may file under a company. The recipe itself
+// is irrelevant to these checks beyond not being list-only.
+const ANY_RECIPE: BoardRecipe = {
+  version: 1,
+  list: { kind: "html", url: "https://example.com", rowSelector: "a" },
+  itemsPath: "",
+  fields: { title: { selector: "a" }, sourceUrl: { selector: "a" } },
+};
+
+function postingsAt(urls: string[]): ScrapedJob[] {
+  return urls.map((sourceUrl, i) => ({
+    title: `Engineer ${["One", "Two", "Three", "Four"][i % 4]} ${i}`,
+    sourceUrl,
+    rawContent:
+      "Design, build and operate the systems behind our product with a small team.",
+  }));
+}
+
+const VALIDATION_CASES: Array<{
+  name: string;
+  boardUrl: string;
+  companyName?: string;
+  postings: string[];
+  accept: boolean;
+}> = [
+  {
+    name: "postings under the board's own path",
+    boardUrl: "https://example.com/careers",
+    postings: [
+      "https://example.com/careers/a",
+      "https://example.com/careers/b",
+    ],
+    accept: true,
+  },
+  // The company's whole site is theirs, so a posting outside the careers
+  // section is still their posting.
+  {
+    name: "own host, postings outside the board's path",
+    boardUrl: "https://www.agratas.com/careers",
+    companyName: "Agratas",
+    postings: [
+      "https://www.agratas.com/job/cell-engineer",
+      "https://www.agratas.com/job/process-engineer",
+    ],
+    accept: true,
+  },
+  {
+    name: "own host on a different domain than the board",
+    boardUrl: "https://www.jobyaviation.com/careers",
+    companyName: "Joby Aviation",
+    postings: [
+      "https://careers-jobyaviation.icims.com/jobs/1/job",
+      "https://careers-jobyaviation.icims.com/jobs/2/job",
+    ],
+    accept: true,
+  },
+  // Without a name there is nothing to say whose host it is.
+  {
+    name: "same postings with no company name",
+    boardUrl: "https://www.agratas.com/careers",
+    postings: [
+      "https://www.agratas.com/job/cell-engineer",
+      "https://www.agratas.com/job/process-engineer",
+    ],
+    accept: false,
+  },
+  // A tenant on a shared board: the neighbours' postings are one path over.
+  {
+    name: "shared host, postings outside the tenant's path",
+    boardUrl: "https://jobs.madrona.com/companies/fixie-ai",
+    companyName: "Fixie AI",
+    postings: [
+      "https://jobs.madrona.com/companies/other-co/jobs/1",
+      "https://jobs.madrona.com/companies/other-co/jobs/2",
+    ],
+    accept: false,
+  },
+  {
+    name: "postings on an unrelated host",
+    boardUrl: "https://example.com/careers",
+    companyName: "Example",
+    postings: [
+      "https://worklatam.com/jobs/1-support",
+      "https://worklatam.com/jobs/2-sales",
+    ],
+    accept: false,
+  },
+];
+
+function runValidationChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of VALIDATION_CASES) {
+    const r = validateRecipeRun(
+      postingsAt(c.postings),
+      ANY_RECIPE,
+      c.boardUrl,
+      c.companyName,
+    );
+    if (r.ok === c.accept) {
+      pass++;
+      console.log(`  PASS  ${c.name} — ${r.ok ? "accepted" : "rejected"}`);
+    } else {
+      fail++;
+      console.log(
+        `  FAIL  ${c.name} — ${r.ok ? "accepted" : `rejected (${r.errors.join("; ")})`}, expected ${c.accept ? "accept" : "reject"}`,
+      );
+    }
+  }
+  return { pass, fail };
+}
+
+// A posting needs something to read. A title mapped into the body clears the
+// length bar without being one — unless the recipe says the board publishes no
+// body, in which case the title line is all there is.
+const BODY_CASES: Array<{
+  name: string;
+  listOnly?: boolean;
+  body: (title: string) => string;
+  accept: boolean;
+}> = [
+  {
+    name: "body is the posting's description",
+    body: () =>
+      "Design, build and operate the systems behind our product with a small team.",
+    accept: true,
+  },
+  {
+    name: "body only repeats the title",
+    body: (title) => `  ${title.toUpperCase()}  `,
+    accept: false,
+  },
+  {
+    name: "body repeats the title on a list-only board",
+    listOnly: true,
+    body: (title) => title,
+    accept: true,
+  },
+];
+
+function runBodyChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of BODY_CASES) {
+    const postings = [1, 2, 3].map((n) => {
+      const title = `Senior Backend Engineer, Payments Platform (Remote) ${n}`;
+      return {
+        title,
+        sourceUrl: `https://example.com/careers/${n}`,
+        rawContent: c.body(title),
+      };
+    });
+    const r = validateRecipeRun(
+      postings,
+      { ...ANY_RECIPE, ...(c.listOnly ? { listOnly: true } : {}) },
+      "https://example.com/careers",
+    );
+    if (r.ok === c.accept) {
+      pass++;
+      console.log(`  PASS  ${c.name} — ${r.ok ? "accepted" : "rejected"}`);
+    } else {
+      fail++;
+      console.log(
+        `  FAIL  ${c.name} — ${r.ok ? "accepted" : `rejected (${r.errors.join("; ")})`}, expected ${c.accept ? "accept" : "reject"}`,
+      );
+    }
+  }
+  return { pass, fail };
+}
+
+// A store keyed by id has no array to show a row of, so its key names are the
+// only description of what it holds — they have to survive the depth limit.
+function runOutlineChecks(): { pass: number; fail: number } {
+  const outline = outlineOf({
+    props: {
+      pageProps: {
+        apolloState: {
+          data: {
+            "JobListing:1": { id: 1, title: "Engineer" },
+            "Startup:2": { name: "Acme" },
+          },
+        },
+      },
+    },
+  });
+  const wanted = ["JobListing:1: {… 2 keys}", "Startup:2: {… 1 keys}"];
+  const missing = wanted.filter((line) => !outline.includes(line));
+  if (missing.length === 0) {
+    console.log("  PASS  keys past the depth limit keep their names");
+    return { pass: 1, fail: 0 };
+  }
+  console.log(
+    `  FAIL  keys past the depth limit keep their names — missing ${missing.join(", ")}`,
+  );
+  return { pass: 0, fail: 1 };
+}
+
+// Rows selected by where they link. `data-href` must not satisfy a test on
+// `href`, and a quoted value reads the same as a bare one.
+const SELECTOR_FIXTURE = `<ul>
+  <li><a class="x" href="/jobs/1-engineer">Engineer</a></li>
+  <li><a class="x" href="/jobs/2-designer">Designer</a></li>
+  <li><a class="x" href="/company/acme">Acme</a></li>
+  <li><a class="x" data-href="/jobs/9" href="/about">About</a></li>
+  <li><div data-page="{}" type="job">row</div></li>
+</ul>`;
+
+const SELECTOR_CASES: Array<{ selector: string; matches: number }> = [
+  { selector: "a[href^=/jobs/]", matches: 2 },
+  { selector: 'a[href^="/jobs/"]', matches: 2 },
+  { selector: "a[href*=company]", matches: 1 },
+  { selector: "li a.x[href*=/jobs/]", matches: 2 },
+  { selector: "a[href]", matches: 4 },
+  { selector: "div[data-page]", matches: 1 },
+  { selector: 'div[type="job"]', matches: 1 },
+  { selector: "div[type=role]", matches: 0 },
+];
+
+function runSelectorChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of SELECTOR_CASES) {
+    const got = findElements(SELECTOR_FIXTURE, c.selector).length;
+    if (got === c.matches) {
+      pass++;
+      console.log(`  PASS  ${c.selector} — ${got}`);
+    } else {
+      fail++;
+      console.log(`  FAIL  ${c.selector} — ${got}, expected ${c.matches}`);
+    }
+  }
+  return { pass, fail };
+}
+
+// Every shape of URL that names a board resolves to that board's one canonical
+// address — a posting, an embed script and a locale-prefixed page included.
+// `null` = no wired provider owns it.
+const DETECT_CASES: Array<{ url: string; board: string | null }> = [
+  {
+    url: "https://snapchat.wd1.myworkdayjobs.com/en-US/snap/job/x/y_R1",
+    board: "https://snapchat.wd1.myworkdayjobs.com/snap",
+  },
+  {
+    url: "https://wd1.myworkdaysite.com/recruiting/snapchat/snap",
+    board: "https://wd1.myworkdaysite.com/recruiting/snapchat/snap",
+  },
+  {
+    url: "https://wd1.myworkdaysite.com/en-US/recruiting/snapchat/snap/job/Los-Angeles/Engineer_R1",
+    board: "https://wd1.myworkdaysite.com/recruiting/snapchat/snap",
+  },
+  {
+    url: "https://bayer.eightfold.ai/careers?query=engineer",
+    board: "https://bayer.eightfold.ai/careers",
+  },
+  {
+    url: "https://jobs.netflix.com/",
+    board: "https://netflix.eightfold.ai/careers",
+  },
+  {
+    url: "https://explore.jobs.netflix.net/careers/job/790298012345",
+    board: "https://netflix.eightfold.ai/careers",
+  },
+  // The vendor's own marketing site is not a tenant.
+  { url: "https://www.eightfold.ai/careers", board: null },
+  {
+    url: "https://ats.rippling.com/voltaiq-careers",
+    board: "https://ats.rippling.com/voltaiq-careers/jobs",
+  },
+  {
+    url: "https://ats.rippling.com/en-GB/e-zinc/jobs/abc",
+    board: "https://ats.rippling.com/e-zinc/jobs",
+  },
+  {
+    url: "https://boards.greenhouse.io/embed/job_board/js?for=acme",
+    board: "https://boards.greenhouse.io/acme",
+  },
+  {
+    url: "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=123",
+    board: "https://boards.greenhouse.io/acme",
+  },
+  // An embed with no tenant names no board.
+  { url: "https://boards.greenhouse.io/embed", board: null },
+  { url: "https://example.com/careers", board: null },
+];
+
+function runDetectChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of DETECT_CASES) {
+    const got = detectAts(c.url)?.boardUrl ?? null;
+    if (got === c.board) {
+      pass++;
+      console.log(`  PASS  ${c.url} → ${got ?? "no provider"}`);
+    } else {
+      fail++;
+      console.log(
+        `  FAIL  ${c.url} → ${got ?? "no provider"}, expected ${c.board ?? "no provider"}`,
+      );
+    }
+  }
+  return { pass, fail };
+}
+
+// A careers page names its board in an anchor, an embed script or a JSON blob,
+// escaped three different ways. The vendor's marketing link and a single-tenant
+// site (one board for everyone, so it identifies no one) must not come back.
+const EMBED_FIXTURE = `
+  <a href="https://boards.greenhouse.io/acme/jobs/1">Engineer</a>
+  <a href="https://boards.greenhouse.io/acme/jobs/2">Designer</a>
+  <script src="//boards.greenhouse.io/embed/job_board/js?for=acme"></script>
+  <script>
+    var a = {"url":"https:\\/\\/jobs.lever.co\\/other\\/abc"};
+    var b = "https:\\u002F\\u002Fsnapchat.wd1.myworkdayjobs.com\\u002Fsnap";
+  </script>
+  <a href="https://www.amazon.jobs/en/">Amazon</a>
+  <a href="https://www.greenhouse.io/">Powered by Greenhouse</a>`;
+
+function runEmbedChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  const check = (name: string, ok: boolean, detail: string) => {
+    if (ok) {
+      pass++;
+      console.log(`  PASS  ${name}`);
+    } else {
+      fail++;
+      console.log(`  FAIL  ${name} — ${detail}`);
+    }
+  };
+  const found = findEmbeddedBoards(EMBED_FIXTURE);
+  const seen = found.map((b) => `${b.boardUrl} ×${b.links}`).join(", ");
+  check(
+    "most-linked board first, counting the embed script",
+    found[0]?.boardUrl === "https://boards.greenhouse.io/acme" &&
+      found[0]?.links === 3,
+    seen,
+  );
+  check(
+    "reads a JSON-escaped and a unicode-escaped URL",
+    found.some((b) => b.boardUrl === "https://jobs.lever.co/other") &&
+      found.some(
+        (b) => b.boardUrl === "https://snapchat.wd1.myworkdayjobs.com/snap",
+      ),
+    seen,
+  );
+  check("nothing but those three boards", found.length === 3, seen);
+  return { pass, fail };
+}
+
 function runExtractionChecks(): { pass: number; fail: number } {
   let pass = 0;
   let fail = 0;
@@ -483,6 +911,41 @@ function main(): void {
   const identity = runIdentityChecks();
   pass += identity.pass;
   fail += identity.fail;
+
+  console.log("\nown host\n");
+  const ownHost = runOwnHostChecks();
+  pass += ownHost.pass;
+  fail += ownHost.fail;
+
+  console.log("\nposting ownership (recipe validation)\n");
+  const validation = runValidationChecks();
+  pass += validation.pass;
+  fail += validation.fail;
+
+  console.log("\nposting bodies (recipe validation)\n");
+  const body = runBodyChecks();
+  pass += body.pass;
+  fail += body.fail;
+
+  console.log("\nblob outline\n");
+  const outline = runOutlineChecks();
+  pass += outline.pass;
+  fail += outline.fail;
+
+  console.log("\nrow selectors\n");
+  const selectors = runSelectorChecks();
+  pass += selectors.pass;
+  fail += selectors.fail;
+
+  console.log("\nboard detection\n");
+  const detect = runDetectChecks();
+  pass += detect.pass;
+  fail += detect.fail;
+
+  console.log("\nboards named on a careers page\n");
+  const embed = runEmbedChecks();
+  pass += embed.pass;
+  fail += embed.fail;
 
   console.log(`\n${pass} passed, ${fail} failed\n`);
   if (fail > 0) process.exit(1);

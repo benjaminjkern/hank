@@ -5,7 +5,14 @@ import type {
 import { decodeEntities, htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -154,12 +161,15 @@ async function fetchJazzHRDetail(
   };
 }
 
-async function fetchAllJazzHR(slug: string): Promise<ScrapeResult> {
+async function fetchAllJazzHR(
+  slug: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
   const listUrl = `https://${slug}.applytojob.com/apply/jobs/`;
   const res = await fetchText(listUrl, {
     headers: { Accept: "text/html", "User-Agent": JAZZHR_UA },
   });
-  if (!res.ok) return { ok: false, error: `jazzhr list ${res.error}` };
+  if (!res.ok) return boardFetchFailed("jazzhr list", res);
   // The list page is complete in one response (no pagination markers exist on
   // it), so `allCodes.length` is the true board size — which makes both the cap
   // and a failed detail fetch visible below.
@@ -170,7 +180,7 @@ async function fetchAllJazzHR(slug: string): Promise<ScrapeResult> {
       ).map((mm) => mm[1]),
     ),
   );
-  const codes = allCodes.slice(0, JAZZHR_MAX_DETAIL_JOBS);
+  const codes = allCodes.slice(0, jobCap(JAZZHR_MAX_DETAIL_JOBS, opts));
   const jobs: ScrapedJob[] = [];
   let orgName: string | undefined;
   for (let i = 0; i < codes.length; i += JAZZHR_DETAIL_CONCURRENCY) {
@@ -274,14 +284,16 @@ async function fetchJazzHRQuestions(
 
 export const jazzhr: AtsProviderModule = {
   provider: "jazzhr",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(JAZZHR_RE);
     if (!m) return null;
     const slug = m[1];
     return {
       provider: "jazzhr",
+      boardUrl: `https://${slug}.applytojob.com/apply`,
       fetchedUrl: `https://${slug}.applytojob.com/apply/jobs/`,
-      fetchAll: () => fetchAllJazzHR(slug),
+      fetchAll: (opts) => fetchAllJazzHR(slug, opts),
     };
   },
   matchesQuestions(url) {

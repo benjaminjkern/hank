@@ -44,7 +44,6 @@ export type AtsProvider =
   | "icims"
   | "shopify"
   | "meta"
-  | "netflix"
   | "google";
 
 // "recipe" = a LEARNED board: read by the declarative runner (scrape/recipe/)
@@ -96,18 +95,23 @@ export function isLearnedSource(
   return diagnostics?.provider === "recipe";
 }
 
-// Why a scrape failed, as far as the entry point can tell. Only the first two
-// are worth re-authoring a reader for; an upstream blip must not burn an LLM
-// recon, which is why this is a discriminator and not a string match on
-// `error`. Providers don't set it — scrapeUrl normalizes their failures to
-// "upstream", which is what a provider error always is.
+// Why a scrape failed. A discriminator and not a string match on `error`,
+// because two decisions hang on it and neither may pattern-match prose: only
+// the first two are worth an LLM recon, and only the first three may set a
+// company aside. A provider reports "transient" through `boardFetchFailed`;
+// anything it leaves unset, scrapeUrl normalizes to "upstream".
 export type ScrapeFailureKind =
   // No wired provider matched and the deterministic probe found nothing.
   | "no_reader"
   // A stored recipe ran and produced nothing usable — it needs re-authoring.
   | "reader_broken"
-  // Network, non-200, bad JSON. Transient until proven otherwise.
-  | "upstream";
+  // The board answered and the answer was no: a 404, a 403, a body that isn't
+  // what its API returns. Not something a better read-plan fixes.
+  | "upstream"
+  // A rate limit, a server error, a timeout, a dropped connection. Says nothing
+  // about the board — the same read may work a minute later — so it is never
+  // grounds for recording the board as unreadable.
+  | "transient";
 
 export type ScrapeResult =
   | { ok: true; data: ScrapedCompany }

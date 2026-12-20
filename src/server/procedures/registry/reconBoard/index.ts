@@ -95,8 +95,14 @@ export const runReconBoard = procedure(
       // in sample mode would fail silently on every future scrape.
       const verified = await runBoardRecipe(outcome.recipe, {
         boardUrl: args.sourceUrl,
+        companyName: args.companyName,
       });
       if (!verified.ok) {
+        // The board went quiet between the sub-agent's test and this run. Not a
+        // verdict about the recipe, so no row and no cooldown.
+        if (verified.kind === "transient") {
+          return { kind: "skipped", why: "failed" };
+        }
         await saveCompanyBoardReader({
           companyId: args.companyId,
           sourceUrl: args.sourceUrl,

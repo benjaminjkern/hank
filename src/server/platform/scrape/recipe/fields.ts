@@ -141,21 +141,35 @@ export function readField(
 // whose boundaries the caller already found. Anything hairier than this is a
 // board that has earned a provider file.
 //
+// An attribute test is presence (`[href]`), the whole value (`[type=job]`), its
+// start (`[href^=/jobs/]`) or any part of it (`[href*=/jobs/]`). The last two
+// are what select a row by where it LINKS, which is the only stable handle on
+// markup whose class names are styling utilities shared by every element.
+//
 // Matching is literal string containment on the attribute text, so no pattern
 // from a recipe is ever compiled.
+
+type AttrTest = { name: string; op: "has" | "=" | "^=" | "*="; value: string };
 
 type SimpleSelector = {
   tag: string | null;
   classes: string[];
   id: string | null;
-  attrs: string[];
+  attrs: AttrTest[];
 };
 
 function parseSimple(part: string): SimpleSelector {
   const sel: SimpleSelector = { tag: null, classes: [], id: null, attrs: [] };
   let rest = part;
-  for (const m of rest.matchAll(/\[([^\]=]+)(?:=["']?([^\]"']*)["']?)?\]/g)) {
-    sel.attrs.push(m[2] ? `${m[1]}=${m[2]}` : m[1]);
+  for (const m of rest.matchAll(
+    /\[([\w:-]+)(\^=|\*=|=)?["']?([^\]"']*)["']?\]/g,
+  )) {
+    const op = m[2] as "=" | "^=" | "*=" | undefined;
+    sel.attrs.push({
+      name: m[1].toLowerCase(),
+      op: op && m[3] ? op : "has",
+      value: m[3].toLowerCase(),
+    });
   }
   rest = rest.replace(/\[[^\]]*\]/g, "");
   const idMatch = /#([\w-]+)/.exec(rest);
@@ -242,17 +256,29 @@ function attrsMatch(attrText: string, sel: SimpleSelector): boolean {
   for (const cls of sel.classes) {
     if (!hasClass(attrText, cls)) return false;
   }
-  for (const attr of sel.attrs) {
-    const [name, value] = attr.split("=");
-    if (value == null) {
-      if (!lower.includes(`${name.toLowerCase()}=`)) return false;
-    } else if (
-      !lower.includes(`${name.toLowerCase()}="${value.toLowerCase()}"`)
-    ) {
-      return false;
-    }
+  for (const test of sel.attrs) {
+    if (!attrPasses(attrText, lower, test)) return false;
   }
   return true;
+}
+
+function attrPasses(attrText: string, lower: string, test: AttrTest): boolean {
+  switch (test.op) {
+    case "has":
+      return lower.includes(`${test.name}=`);
+    case "=":
+      return lower.includes(`${test.name}="${test.value}"`);
+    case "^=":
+      return (
+        attrValue(attrText, test.name)?.toLowerCase().startsWith(test.value) ??
+        false
+      );
+    case "*=":
+      return (
+        attrValue(attrText, test.name)?.toLowerCase().includes(test.value) ??
+        false
+      );
+  }
 }
 
 // Whole-token class match — `.job` must not match `class="job-filter-bar"`.

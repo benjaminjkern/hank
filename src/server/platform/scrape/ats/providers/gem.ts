@@ -5,7 +5,12 @@ import type {
 import { decodeEntities, htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  rawAttrs,
+  type AtsProviderModule,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -144,7 +149,10 @@ type GemDetailResponse = {
 async function postGem<T>(
   query: string,
   variables: Record<string, unknown>,
-): Promise<{ ok: true; data: T; text: string } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; data: T; text: string }
+  | { ok: false; error: string; transient: boolean }
+> {
   const res = await fetchText(GEM_GRAPHQL_URL, {
     method: "POST",
     headers: {
@@ -157,17 +165,18 @@ async function postGem<T>(
     },
     body: JSON.stringify({ query, variables }),
   });
-  if (!res.ok) return { ok: false, error: res.error };
+  if (!res.ok) return res;
   let parsed: { data?: T; errors?: Array<{ message?: string }> };
   try {
     parsed = JSON.parse(res.text);
   } catch {
-    return { ok: false, error: `gem graphql: invalid JSON` };
+    return { ok: false, error: `gem graphql: invalid JSON`, transient: false };
   }
   if (parsed.errors?.length) {
     return {
       ok: false,
       error: `gem graphql: ${parsed.errors.map((e) => e.message ?? "?").join("; ")}`,
+      transient: false,
     };
   }
   return { ok: true, data: parsed.data as T, text: res.text };
@@ -226,7 +235,7 @@ async function fetchAllGem(slug: string): Promise<ScrapeResult> {
   const res = await postGem<GemListResponse["data"]>(GEM_LIST_QUERY, {
     boardId: slug,
   });
-  if (!res.ok) return { ok: false, error: res.error };
+  if (!res.ok) return boardFetchFailed("gem", res);
   const data = res.data ?? {};
   const postings = data.oatsExternalJobPostings?.jobPostings ?? [];
   const companyName =
@@ -304,12 +313,14 @@ async function fetchGemQuestions(
 
 export const gem: AtsProviderModule = {
   provider: "gem",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(GEM_RE);
     if (!m) return null;
     const slug = m[1];
     return {
       provider: "gem",
+      boardUrl: `https://jobs.gem.com/${slug}`,
       fetchedUrl: `https://jobs.gem.com/api/public/graphql`,
       fetchAll: () => fetchAllGem(slug),
     };

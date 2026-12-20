@@ -1,7 +1,14 @@
 import { htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -145,18 +152,20 @@ async function fetchAllOracle(
   tenant: string,
   region: string,
   site: string,
+  opts?: FetchAllOpts,
 ): Promise<ScrapeResult> {
+  const cap = jobCap(ORACLE_MAX_DETAIL_JOBS, opts);
   const reqs: OracleReqSummary[] = [];
   let total = 0;
   let bytes = 0;
   let snippet = "";
   let offset = 0;
-  while (reqs.length < ORACLE_MAX_DETAIL_JOBS) {
+  while (reqs.length < cap) {
     const url = `${oracleRest(tenant, region)}/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=${encodeURIComponent(site)},limit=${ORACLE_PAGE_LIMIT},offset=${offset}`;
     const res = await fetchText(url, {
       headers: { Accept: "application/json" },
     });
-    if (!res.ok) return { ok: false, error: `oracle list ${res.error}` };
+    if (!res.ok) return boardFetchFailed("oracle list", res);
     bytes += res.text.length;
     if (!snippet) snippet = res.text.slice(0, 400);
     let parsed: OracleListResponse;
@@ -170,7 +179,7 @@ async function fetchAllOracle(
     const batch = item?.requisitionList ?? [];
     if (batch.length === 0) break;
     for (const r of batch) {
-      if (reqs.length >= ORACLE_MAX_DETAIL_JOBS) break;
+      if (reqs.length >= cap) break;
       reqs.push(r);
     }
     if (batch.length < ORACLE_PAGE_LIMIT) break;
@@ -204,14 +213,16 @@ async function fetchAllOracle(
 
 export const oracle: AtsProviderModule = {
   provider: "oracle",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(ORACLE_RE);
     if (!m) return null;
     const [, tenant, region, site] = m;
     return {
       provider: "oracle",
+      boardUrl: m[0],
       fetchedUrl: `https://${tenant}.fa.${region}.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitions`,
-      fetchAll: () => fetchAllOracle(tenant, region, site),
+      fetchAll: (opts) => fetchAllOracle(tenant, region, site, opts),
     };
   },
 };

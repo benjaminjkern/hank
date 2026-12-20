@@ -36,13 +36,14 @@ export type EnrichCompaniesArgs = WatchlistAddArgs & {
 
 // What enriching ONE company produced.
 //
-// Which outcomes WRITE a status is the whole contract here: `cannot_scrape` is
-// a finding about the company (the hunter exhausted its strategies), so the
-// chain lands BLOCKED itself and no caller can forget to. `hunter_failed` is
-// transient (an API error, a timeout) and `ambiguous` needs a human, so both
-// leave the row untouched and hand the decision back — the batch renders a
-// picker for one and retries the other, while the walkthrough sets the company
-// aside because it has no picker to render mid-flow.
+// Which outcomes WRITE a status is the whole contract here: `cannot_scrape`
+// and `no_board` are findings about the company, so the chain lands BLOCKED
+// itself and no caller can forget to. `hunter_failed` is transient (an API
+// error, a timeout, a board that was rate limiting us) and `ambiguous` needs a
+// human, so both leave the row untouched and hand the decision back — the batch
+// renders a picker for one and retries the other; the walkthrough has no picker
+// to render mid-flow, so it sets an ambiguous name aside and leaves a failed
+// lookup exactly where it was.
 export type EnrichOutcome =
   | {
       kind: "enriched";
@@ -54,8 +55,13 @@ export type EnrichOutcome =
       attachedToExisting: boolean;
     }
   | { kind: "already_enriched" }
-  // Chain wrote BLOCKED / CANNOT_SCRAPE.
+  // Chain wrote BLOCKED / CANNOT_SCRAPE: there's a board, or might be, and
+  // nothing could read it.
   | { kind: "cannot_scrape"; reason: string }
+  // Chain wrote BLOCKED / NO_PUBLIC_BOARD — or NO_OWN_BOARD when `parentCompany`
+  // is set. Nothing to read, so nothing a re-check would change. `reason` is
+  // written for the user.
+  | { kind: "no_board"; reason: string; parentCompany: string | null }
   // Chain wrote nothing — the caller decides.
   | { kind: "ambiguous"; candidates: AmbiguousCompanyCandidate[] }
   | { kind: "hunter_failed"; error: string }

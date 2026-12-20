@@ -24,12 +24,19 @@ function extractGhJid(url: string): string | null {
 // Some companies link to their API URL directly:
 const GREENHOUSE_API_RE =
   /^https?:\/\/boards-api\.greenhouse\.io\/v1\/boards\/([^/?#]+)/i;
+// The embed a company drops into its own careers page. The slug rides in
+// `for=`, and the path segment GREENHOUSE_RE would read as one is "embed".
+const GREENHOUSE_EMBED_RE =
+  /^https?:\/\/(?:job-boards|boards)\.greenhouse\.io\/embed\/job_(?:board|app)(?:\/js)?\?(?:[^#]*&)?for=([^&#]+)/i;
 export function extractGreenhouseSlugFromBoardUrl(
   url: string | null | undefined,
 ): string | null {
   if (!url) return null;
-  const m = url.match(GREENHOUSE_RE) ?? url.match(GREENHOUSE_API_RE);
-  return m ? m[1] : null;
+  const m =
+    url.match(GREENHOUSE_EMBED_RE) ??
+    url.match(GREENHOUSE_RE) ??
+    url.match(GREENHOUSE_API_RE);
+  return m && m[1].toLowerCase() !== "embed" ? m[1] : null;
 }
 // -- Greenhouse -----------------------------------------------------------
 
@@ -302,12 +309,13 @@ function findGreenhouseField(
 
 export const greenhouse: AtsProviderModule = {
   provider: "greenhouse",
+  tenantBoards: true,
   detect(url) {
-    const m = url.match(GREENHOUSE_RE) ?? url.match(GREENHOUSE_API_RE);
-    if (!m) return null;
-    const slug = m[1];
+    const slug = extractGreenhouseSlugFromBoardUrl(url);
+    if (!slug) return null;
     return {
       provider: "greenhouse",
+      boardUrl: `https://boards.greenhouse.io/${slug}`,
       jsonUrl: `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs?content=true`,
       parse: (data) => parseGreenhouse(data, slug),
     };

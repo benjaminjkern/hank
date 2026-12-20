@@ -339,6 +339,7 @@ enum CompanyBlockReason {
   CANNOT_SCRAPE // exhausted ATS hunt + own careers page; nothing scrapeable
   AMBIGUOUS_NAME // multiple companies match; couldn't pin down the board
   NO_OWN_BOARD // sub-brand that only hires under a parent (track the parent)
+  NO_PUBLIC_BOARD // nothing to read: hires by email / referral, or has no careers page
   AUTH_WALLED // board behind login / SPA / auth we can't read
   OTHER
 }

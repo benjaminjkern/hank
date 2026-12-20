@@ -1,6 +1,13 @@
 import { htmlToText } from "@/shared/utils/html";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -132,7 +139,11 @@ async function fetchAppleDetail(
   return appleJobToScraped(locale, summary);
 }
 
-async function fetchAllApple(inputUrl: string): Promise<ScrapeResult> {
+async function fetchAllApple(
+  inputUrl: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
+  const cap = jobCap(APPLE_MAX_JOBS, opts);
   const localeMatch = inputUrl.match(
     /jobs\.apple\.com\/([a-z]{2}-[a-z]{2})\//i,
   );
@@ -152,10 +163,10 @@ async function fetchAllApple(inputUrl: string): Promise<ScrapeResult> {
   let bytes = 0;
   let snippet = "";
   let page = 1;
-  while (summaries.length < APPLE_MAX_JOBS) {
+  while (summaries.length < cap) {
     const url = `https://jobs.apple.com/${locale}/search?${forwarded}&page=${page}`;
     const res = await fetchText(url, { headers: { Accept: "text/html" } });
-    if (!res.ok) return { ok: false, error: `apple search ${res.error}` };
+    if (!res.ok) return boardFetchFailed("apple search", res);
     bytes += res.text.length;
     if (!snippet) snippet = res.text.slice(0, 400);
     const data = extractStaticRouterData(res.text) as {
@@ -164,7 +175,7 @@ async function fetchAllApple(inputUrl: string): Promise<ScrapeResult> {
     const batch = data?.loaderData?.search?.searchResults ?? [];
     if (batch.length === 0) break;
     for (const j of batch) {
-      if (summaries.length >= APPLE_MAX_JOBS) break;
+      if (summaries.length >= cap) break;
       summaries.push(j);
     }
     if (batch.length < APPLE_PAGE_SIZE) break;
@@ -191,9 +202,7 @@ async function fetchAllApple(inputUrl: string): Promise<ScrapeResult> {
         fetchedUrl: `https://jobs.apple.com/${locale}/search?${forwarded}`,
         pageLength: bytes,
         pageSnippet: snippet,
-        ...(summaries.length >= APPLE_MAX_JOBS
-          ? { truncatedAt: jobs.length }
-          : {}),
+        ...(summaries.length >= cap ? { truncatedAt: jobs.length } : {}),
       },
     },
   };
@@ -201,12 +210,16 @@ async function fetchAllApple(inputUrl: string): Promise<ScrapeResult> {
 
 export const apple: AtsProviderModule = {
   provider: "apple",
+  tenantBoards: false,
   detect(url) {
     if (!APPLE_RE.test(url)) return null;
     return {
       provider: "apple",
+      // The URL as given: its locale and search filters are part of which
+      // board this is.
+      boardUrl: url,
       fetchedUrl: "https://jobs.apple.com/en-us/search",
-      fetchAll: () => fetchAllApple(url),
+      fetchAll: (opts) => fetchAllApple(url, opts),
     };
   },
 };

@@ -1,6 +1,13 @@
 import { htmlToText } from "@/shared/utils/html";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -97,7 +104,11 @@ function amazonJobToScraped(j: AmazonJob): ScrapedJob | null {
   };
 }
 
-async function fetchAllAmazon(inputUrl: string): Promise<ScrapeResult> {
+async function fetchAllAmazon(
+  inputUrl: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
+  const cap = jobCap(AMAZON_MAX_JOBS, opts);
   // Forward any search filters from the pasted careers URL (base_query, country,
   // category, …) minus our paging params, so a scoped board stays scoped.
   let forwarded = "";
@@ -114,7 +125,7 @@ async function fetchAllAmazon(inputUrl: string): Promise<ScrapeResult> {
   let firstSnippet = "";
   let bytes = 0;
   let offset = 0;
-  while (jobs.length < AMAZON_MAX_JOBS) {
+  while (jobs.length < cap) {
     const params = new URLSearchParams(forwarded);
     params.set("result_limit", String(AMAZON_PAGE_LIMIT));
     params.set("offset", String(offset));
@@ -122,7 +133,7 @@ async function fetchAllAmazon(inputUrl: string): Promise<ScrapeResult> {
     const res = await fetchText(url, {
       headers: { Accept: "application/json" },
     });
-    if (!res.ok) return { ok: false, error: `amazon list ${res.error}` };
+    if (!res.ok) return boardFetchFailed("amazon list", res);
     bytes += res.text.length;
     if (!firstSnippet) firstSnippet = res.text.slice(0, 400);
     let parsed: AmazonSearchResponse;
@@ -135,7 +146,7 @@ async function fetchAllAmazon(inputUrl: string): Promise<ScrapeResult> {
     const batch = Array.isArray(parsed.jobs) ? parsed.jobs : [];
     if (batch.length === 0) break;
     for (const j of batch) {
-      if (jobs.length >= AMAZON_MAX_JOBS) break;
+      if (jobs.length >= cap) break;
       const sj = amazonJobToScraped(j);
       if (sj) jobs.push(sj);
     }
@@ -161,12 +172,15 @@ async function fetchAllAmazon(inputUrl: string): Promise<ScrapeResult> {
 
 export const amazon: AtsProviderModule = {
   provider: "amazon",
+  tenantBoards: false,
   detect(url) {
     if (!AMAZON_RE.test(url)) return null;
     return {
       provider: "amazon",
+      // The URL as given: its search filters are part of which board this is.
+      boardUrl: url,
       fetchedUrl: `${AMAZON_SEARCH_BASE}?result_limit=${AMAZON_PAGE_LIMIT}&offset=0`,
-      fetchAll: () => fetchAllAmazon(url),
+      fetchAll: (opts) => fetchAllAmazon(url, opts),
     };
   },
 };

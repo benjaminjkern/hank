@@ -170,10 +170,13 @@ async function fetchAllGoogle(inputUrl: string): Promise<ScrapeResult> {
 
 export const google: AtsProviderModule = {
   provider: "google",
+  tenantBoards: false,
   detect(url) {
     if (!GOOGLE_RE.test(url)) return null;
     return {
       provider: "google",
+      // The URL as given: its search filters are part of which board this is.
+      boardUrl: url,
       fetchedUrl:
         "https://www.google.com/about/careers/applications/jobs/results",
       fetchAll: () => fetchAllGoogle(url),

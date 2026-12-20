@@ -273,8 +273,12 @@ async function runAgentQuery(args: {
       model: args.model,
       systemPrompt: args.system,
       // Single-shot completion: no agent loop, no tools, no filesystem
-      // settings/CLAUDE.md bleeding into the grader.
+      // settings/CLAUDE.md bleeding into the grader. `tools: []` is what takes
+      // the built-in tools away — `allowedTools` only lists what runs without
+      // a permission prompt, and a grader that still has a web tool reaches
+      // for it, spends its one turn, and fails with `error_max_turns`.
       maxTurns: 1,
+      tools: [],
       allowedTools: [],
       settingSources: [],
       // Don't write a transcript to ~/.claude/projects/. Every grader call is a

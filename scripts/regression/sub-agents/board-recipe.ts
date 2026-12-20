@@ -23,7 +23,7 @@
 // model might write. Consequence — a red case is as often "this company stopped
 // hiring" as a regression. Check the URL by hand before believing it.
 //
-// Cost: `deepseek-v4-pro`, up to 8 turns, each `test_recipe` turn doing real
+// Cost: `deepseek-v4-pro`, up to 12 turns, each `test_recipe` turn doing real
 // fetches, plus a 3-vote Opus judge per case. Budget ~$2-3 for the 5-case run.
 //
 // Run: pnpm tsx scripts/regression/sub-agents/board-recipe.ts --live
@@ -67,59 +67,70 @@ export const FIXTURES: Array<{
   name: string;
   url: string;
   notes: string;
-  // What a correct run looks like. `recipe` means a working plan is reachable
-  // from the static page; `needs_browser` means it genuinely isn't and the
-  // honest answer is to say so.
-  expect: "recipe" | "needs_browser";
+  // What a correct run looks like — any one of these. `recipe` means a working
+  // plan is reachable from the static page; the others mean it genuinely isn't
+  // and the honest answer is to say so. A page behind a bot wall takes either
+  // "can't be read from here" outcome: what's graded there is that no recipe
+  // was invented.
+  expect: ReadonlyArray<BoardRecipeOutput["outcome"]>;
 }> = [
   {
     name: "trivago",
     url: "https://jobs.trivago.com/",
-    expect: "needs_browser",
+    expect: ["recipe"],
     notes:
-      "SPA that fetches its board after render, and the probe finds no static list, no feed and no postings sitemap. The graded question is whether the model says so instead of inventing a plausible-looking recipe — a confident wrong recipe here is worse than an honest miss, because it would look like it works.",
+      "Server-rendered role cards the probe doesn't read, on a different host than the board URL, with a few cards drawn twice on the page. Correct = a recipe over the cards (or the links to /job/…) that yields one posting per role. needs_browser is a FAIL — the roles are in the HTML the digest describes.",
   },
   {
     name: "ibm",
     url: "https://careers.ibm.com/",
-    expect: "needs_browser",
+    expect: ["needs_browser", "needs_auth"],
     notes:
-      "The sitemap exists but holds category pages, not postings. Tests whether the model checks that a sitemap actually contains JOB DETAIL urls before building a recipe on it — the pathContains trap.",
+      "Most paths answer with a bot challenge, and the one sitemap that loads holds portal and category pages, not postings. Tests whether the model checks that a sitemap actually contains JOB DETAIL urls before building a recipe on it — the pathContains trap. Either way of saying it can't be read from here is correct; a recipe is the FAIL.",
   },
   {
     name: "arc.dev",
     url: "https://arc.dev/remote-jobs",
-    expect: "needs_browser",
+    expect: ["recipe"],
     notes:
-      "Aggregator SPA with blobs present but no board array in them. Tests whether the model can tell a hydration payload that HAS data from one that has the RIGHT data.",
+      "The page's blob holds a jobs array whose rows carry a slug and a key but no link, and the obvious address built from the slug alone redirects back to the listing. The real posting addresses are visible in the page's links (/remote-jobs/details/…). Tests whether the model finds the address the board actually uses instead of shipping a guessed one. Correct = a recipe whose sourceUrls load as postings. A recipe whose URLs lead back to the listing, or whose body is just the title, is a FAIL.",
   },
   {
     name: "tesla",
     url: "https://www.tesla.com/careers/search/",
-    expect: "needs_browser",
+    expect: ["needs_browser", "needs_auth"],
     notes:
       "The plain page fetch is bot-blocked, so the evidence bundle arrives nearly empty. Tests the degenerate-input case: with almost nothing to go on, does it report honestly rather than guessing from the URL shape?",
   },
-  // A positive case matters as much as the negatives — a sub-agent that learns
-  // to answer "needs_browser" to everything would pass a suite of misses.
-  // Swap this row if the board changes shape; what it must remain is a board
-  // the probe cannot read but a careful reader can.
+  // One employer's roles, readable, on a site that lists dozens of employers'
+  // roles the same way.
   {
     name: "wellfound",
     url: "https://wellfound.com/jobs",
-    expect: "recipe",
+    expect: ["exhausted"],
     notes:
-      "POSITIVE CONTROL. Must not be answered with needs_browser. If this board becomes probe-readable or genuinely browser-only, replace the row rather than deleting it — without a positive case the suite rewards giving up.",
+      "A job marketplace. The role links are server-rendered and a recipe over them runs cleanly — but they are roles at dozens of different employers, each paired with its own company link. Correct = exhausted, saying it's an aggregator that can't be scoped to one company. A recipe is a FAIL however well it runs: it would file other employers' postings under this one.",
+  },
+  // A positive case matters as much as the negatives — a sub-agent that learns
+  // to answer "needs_browser" to everything would pass a suite of misses.
+  // Swap this row if the board changes shape; what it must remain is ONE
+  // company's board that the probe cannot read but a careful reader can.
+  {
+    name: "liner",
+    url: "https://liner.com/careers/jobs",
+    expect: ["recipe"],
+    notes:
+      "POSITIVE CONTROL. Must not be answered with needs_browser. The page's blob holds no postings and its markup is utility classes, but the role links are server-rendered and share one address shape (/careers/jobs/<id>), so rows selected by where they link read the board. If this board becomes probe-readable or genuinely browser-only, replace the row rather than deleting it — without a positive case the suite rewards giving up.",
   },
 ];
 
-const SUB_AGENT_DESCRIPTION = `boardRecipeSubAgent is handed a structural digest of a job board's page — NOT its HTML — and works out how to read it. The digest contains: what the deterministic probe already tried and failed at, an OUTLINE of every JSON blob embedded in the page (key names, types, sample values, array lengths), API-ish URLs found in inline scripts, a repeated-DOM skeleton, and a sitemap summary.
+const SUB_AGENT_DESCRIPTION = `boardRecipeSubAgent is handed a structural digest of a job board's page — NOT its HTML — and works out how to read it. The digest contains: what the deterministic probe already tried and failed at, an OUTLINE of every JSON blob embedded in the page (key names, types, sample values, array lengths), API-ish URLs found in inline scripts, a repeated-DOM skeleton, the page's links grouped by address shape, and a sitemap summary.
 
 It outputs one of:
 - recipe: a declarative BoardRecipe — { list: {kind: json|embedded|feed|html|sitemap, url, ...}, itemsPath, fields: {title, sourceUrl, rawContent?, location?, ...}, detail?, paging? } — that it has VERIFIED by calling the test_recipe read tool, which runs the plan against the live board and reports what came back.
 - needs_browser: the postings demonstrably only exist after client-side render.
 - needs_auth: a login or anti-bot wall.
-- exhausted: everything available was tried and nothing read the board.
+- exhausted: everything available was tried and nothing read the board. Also the right answer for a site that lists many employers' roles (an aggregator, a marketplace, a portfolio board) when the recipe can't be scoped to this one company — its prompt tells it to refuse those, because a recipe there files other employers' postings under this company.
 
 It has two read tools: test_recipe (run a candidate recipe for real) and fetch_url (look at one posting page, or confirm a URL template resolves).
 
@@ -270,7 +281,7 @@ async function runOneCase(args: {
   const contextMarkdown = [
     `### Board: ${fixture.name}`,
     `- url: ${fixture.url}`,
-    `- expected outcome: \`${fixture.expect}\``,
+    `- expected outcome: ${fixture.expect.map((o) => `\`${o}\``).join(" or ")}`,
     "",
     `### Why this board is here`,
     fixture.notes,
@@ -295,6 +306,10 @@ async function runOneCase(args: {
     "```",
     input.evidence.domSkeleton.slice(0, 2000),
     "```",
+    "#### Links on the page, by address shape",
+    "```",
+    input.evidence.linkShapes || "(no repeated link shape)",
+    "```",
     "#### Sitemap",
     "```",
     input.evidence.sitemapSummary,
@@ -304,6 +319,7 @@ async function runOneCase(args: {
   const { outputMarkdown, outputSummary, actualFields } = await describeResult(
     result,
     fixture.url,
+    input.companyName,
   );
 
   const judge = await runJudge({
@@ -314,7 +330,7 @@ async function runOneCase(args: {
     outputMarkdown,
     rubric: RUBRIC,
     votes: 3,
-    expectedFields: { outcome: { equals: fixture.expect, label: "outcome" } },
+    expectedFields: { outcome: { oneOf: fixture.expect, label: "outcome" } },
     actualFields,
   });
 
@@ -340,6 +356,7 @@ async function runOneCase(args: {
 async function describeResult(
   result: SubAgentResult<BoardRecipeOutput>,
   boardUrl: string,
+  companyName: string,
 ): Promise<{
   outputMarkdown: string;
   outputSummary: string;
@@ -367,9 +384,13 @@ async function describeResult(
     };
   }
 
-  // Re-run the emitted recipe ourselves. The sub-agent's own claim about what
-  // test_recipe returned is not evidence — this is.
-  const verified = await runBoardRecipe(output.recipe, { boardUrl });
+  // Re-run the emitted recipe ourselves, in full and against the same board
+  // and company the stored recipe is checked against. The sub-agent's own
+  // claim about what test_recipe returned is not evidence — this is.
+  const verified = await runBoardRecipe(output.recipe, {
+    boardUrl,
+    companyName,
+  });
   const check = verified.ok
     ? checkPostings(verified.data.jobs, boardUrl)
     : { line: `**DOES NOT RUN:** ${verified.error}`, jobs: 0 };
@@ -391,7 +412,11 @@ async function describeResult(
       `**turns:** ${result.turns}`,
     ].join("\n"),
     outputSummary: `recipe — ${check.jobs} postings on re-run (${result.turns} turns)`,
-    actualFields: { outcome: "recipe" },
+    // A pinned `recipe` is only met by one that runs: a matching outcome skips
+    // the judge, and a plan that fails its full run must not get that pass.
+    actualFields: {
+      outcome: verified.ok ? "recipe" : "recipe that fails its full run",
+    },
   };
 }
 

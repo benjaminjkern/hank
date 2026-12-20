@@ -41,11 +41,20 @@ const BOARDS: Array<{
 }> = [
   { ats: "Greenhouse", url: "https://job-boards.greenhouse.io/figma" },
   { ats: "Greenhouse-custom", url: "https://boards.greenhouse.io/databricks" },
-  { ats: "Lever", url: "https://api.lever.co/v0/postings/spotify?mode=json" },
+  {
+    ats: "Lever",
+    url: "https://api.lever.co/v0/postings/matchgroup?mode=json",
+  },
   { ats: "Ashby", url: "https://jobs.ashbyhq.com/linear" },
   {
     ats: "Workday",
     url: "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site",
+  },
+  // Workday's second public host: the tenant and site ride in the path rather
+  // than the subdomain, and the data API stays on the same host.
+  {
+    ats: "Workday-site",
+    url: "https://wd1.myworkdaysite.com/recruiting/snapchat/snap",
   },
   { ats: "Teamtailor", url: "https://storytel.teamtailor.com/jobs" },
   { ats: "Gem", url: "https://jobs.gem.com/gem" },
@@ -64,18 +73,22 @@ const BOARDS: Array<{
     expectForm: "unsupported",
   },
   { ats: "Workable", url: "https://apply.workable.com/huggingface/" },
-  // Eightfold (Bayer), Rippling (Cars & Bids board), Oracle ORC (Oracle's own
+  // Eightfold (Netflix), Rippling (its own board), Oracle ORC (Oracle's own
   // careers site). All three: list+detail work; questions are unsupported
   // (Eightfold redirects applications to the underlying ATS; Rippling's form is
   // SPA-gated; Oracle's apply is hCaptcha/login-gated).
+  //
+  // Netflix is reached through its own hostname on purpose: the provider has
+  // to know which tenant that host fronts, and the board is big enough that a
+  // reader which stops after one page shows up as a short list.
   {
     ats: "Eightfold",
-    url: "https://bayer.eightfold.ai/careers",
+    url: "https://jobs.netflix.com/",
     expectForm: "unsupported",
   },
   {
     ats: "Rippling",
-    url: "https://ats.rippling.com/cars-and-bids-job-board/jobs",
+    url: "https://ats.rippling.com/rippling/jobs",
     expectForm: "unsupported",
   },
   {
@@ -101,7 +114,7 @@ const BOARDS: Array<{
     url: "https://careers.amd.com/api/jobs",
     expectForm: "unsupported",
   },
-  // The last four are headless-rendered SPAs (slow — list render + capped detail
+  // The last two are headless-rendered SPAs (slow — list render + capped detail
   // renders). Single-tenant; apply flows login-gated → questions unsupported.
   {
     ats: "Shopify",
@@ -110,10 +123,10 @@ const BOARDS: Array<{
     needsBrowser: true,
   },
   // Meta: list-only (GraphQL list via headless capture; per-job description is
-  // login/JS-gated, so rawContent is title + locations + teams). Google + Netflix
-  // are also wired (headless) but intentionally have NO matrix row: Google's
-  // rendered results are bot-detection-flaky and Netflix exposes no job URLs, so
-  // both return an honest error rather than a reliable canary result.
+  // login/JS-gated, so rawContent is title + locations + teams). Google is also
+  // wired (headless) but intentionally has NO matrix row: its rendered results
+  // are bot-detection-flaky, so it returns an honest error rather than a
+  // reliable canary result.
   {
     ats: "Meta",
     url: "https://www.metacareers.com/jobs",
@@ -122,6 +135,10 @@ const BOARDS: Array<{
     needsBrowser: true,
   },
 ];
+
+// Name rows on the command line to run only those — the way to re-check one
+// that came back red: `pnpm ats:verify-matrix workday-site lever`.
+const ONLY = new Set(process.argv.slice(2).map((name) => name.toLowerCase()));
 
 type Row = {
   ats: string;
@@ -144,6 +161,7 @@ async function verify(): Promise<Row[]> {
     expectDetail = "full",
     needsBrowser = false,
   } of BOARDS) {
+    if (ONLY.size > 0 && !ONLY.has(ats.toLowerCase())) continue;
     process.stdout.write(`\n=== ${ats} (${url}) ===\n`);
     if (needsBrowser && browserCapability() === "none") {
       const why = "SKIPPED (needs a browser — set HEADLESS_BROWSER=local)";
@@ -166,8 +184,20 @@ async function verify(): Promise<Row[]> {
       continue;
     }
     const jobs = scrape.data.jobs;
-    const listOk = jobs.length > 0;
     process.stdout.write(`list: ${jobs.length} jobs in ${listMs}ms\n`);
+    // An empty list has nothing to check a detail, a location or a form on. It
+    // fails as a row of its own so the boards after it still run.
+    if (jobs.length === 0) {
+      const why = "skipped (no jobs)";
+      rows.push({
+        ats,
+        list: tick(false, "0 jobs — board went quiet, swap the sample"),
+        detail: why,
+        meta: why,
+        form: why,
+      });
+      continue;
+    }
 
     // 2) DETAIL — first job's rawContent should be a real description, not a stub.
     // 200 chars is a conservative lower bound that catches "title only" hallucinations.
@@ -228,7 +258,7 @@ async function verify(): Promise<Row[]> {
 
     rows.push({
       ats,
-      list: tick(listOk, `${jobs.length} jobs / ${listMs}ms`),
+      list: tick(true, `${jobs.length} jobs / ${listMs}ms`),
       detail: tick(detailOk, `${rawLen} chars rawContent`),
       meta: tick(metaOk, `${realLoc.length}/${jobs.length} located`),
       form: tick(formOk, `${formDetail} / ${formMs}ms`),

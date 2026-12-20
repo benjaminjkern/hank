@@ -40,6 +40,7 @@ const COMPANY_BLOCK_REASON_LABELS: Record<CompanyBlockReason, string> = {
   CANNOT_SCRAPE: "couldn't read the careers page",
   AMBIGUOUS_NAME: "couldn't tell which company's board this is",
   NO_OWN_BOARD: "hires under a parent company, no own board",
+  NO_PUBLIC_BOARD: "they don't post their openings anywhere I can read",
   AUTH_WALLED: "the board sits behind a login we can't read",
   OTHER: "other",
 };

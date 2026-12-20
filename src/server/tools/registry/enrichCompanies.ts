@@ -57,10 +57,14 @@ function lineFor(result: CompanyEnrichResult): string {
       return `- ${result.name}: already up to date`;
     case "cannot_scrape":
       return `- ${result.name}: no readable job board found — set aside as blocked, revivable if the user supplies a URL`;
+    case "no_board":
+      return result.outcome.parentCompany
+        ? `- ${result.name}: has no board of its own — its roles are posted by ${result.outcome.parentCompany}. Set aside as blocked; offer to track ${result.outcome.parentCompany} instead`
+        : `- ${result.name}: posts its openings nowhere public (${result.outcome.reason}) — set aside as blocked; re-checking won't change that unless the user has a link`;
     case "ambiguous":
       return `- ${result.name}: the name matches more than one real company (${result.outcome.candidates.map((c) => c.canonicalName).join(" / ")}) — left as-is; ask the user which they meant`;
     case "hunter_failed":
-      return `- ${result.name}: lookup failed this time (${result.outcome.error}) — still on the list, safe to retry`;
+      return `- ${result.name}: lookup didn't finish this time (${result.outcome.error}) — nothing changed, still on the list, safe to retry`;
     case "not_found":
       return `- ${result.name}: no longer on the watchlist`;
   }

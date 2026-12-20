@@ -1,7 +1,14 @@
 import { htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -165,19 +172,22 @@ async function fetchSmartRecruitersDetail(
   };
 }
 
-async function fetchAllSmartRecruiters(slug: string): Promise<ScrapeResult> {
+async function fetchAllSmartRecruiters(
+  slug: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
+  const cap = jobCap(SMARTRECRUITERS_MAX_DETAIL_JOBS, opts);
   const postings: SrPosting[] = [];
   let total = 0;
   let firstSnippet = "";
   let bytes = 0;
   let offset = 0;
-  while (postings.length < SMARTRECRUITERS_MAX_DETAIL_JOBS) {
+  while (postings.length < cap) {
     const url = `https://api.smartrecruiters.com/v1/companies/${slug}/postings?limit=${SMARTRECRUITERS_PAGE_LIMIT}&offset=${offset}`;
     const res = await fetchText(url, {
       headers: { Accept: "application/json" },
     });
-    if (!res.ok)
-      return { ok: false, error: `smartrecruiters list ${res.error}` };
+    if (!res.ok) return boardFetchFailed("smartrecruiters list", res);
     bytes += res.text.length;
     if (!firstSnippet) firstSnippet = res.text.slice(0, 400);
     let parsed: SrListResponse;
@@ -190,7 +200,7 @@ async function fetchAllSmartRecruiters(slug: string): Promise<ScrapeResult> {
     const batch = Array.isArray(parsed.content) ? parsed.content : [];
     if (batch.length === 0) break;
     for (const p of batch) {
-      if (postings.length >= SMARTRECRUITERS_MAX_DETAIL_JOBS) break;
+      if (postings.length >= cap) break;
       postings.push(p);
     }
     if (batch.length < SMARTRECRUITERS_PAGE_LIMIT) break;
@@ -234,6 +244,7 @@ async function fetchAllSmartRecruiters(slug: string): Promise<ScrapeResult> {
 
 export const smartrecruiters: AtsProviderModule = {
   provider: "smartrecruiters",
+  tenantBoards: true,
   detect(url) {
     const m =
       url.match(SMARTRECRUITERS_RE) ?? url.match(SMARTRECRUITERS_API_RE);
@@ -241,8 +252,9 @@ export const smartrecruiters: AtsProviderModule = {
     const slug = m[1];
     return {
       provider: "smartrecruiters",
+      boardUrl: `https://jobs.smartrecruiters.com/${slug}`,
       fetchedUrl: `https://api.smartrecruiters.com/v1/companies/${slug}/postings?limit=${SMARTRECRUITERS_PAGE_LIMIT}&offset=0`,
-      fetchAll: () => fetchAllSmartRecruiters(slug),
+      fetchAll: (opts) => fetchAllSmartRecruiters(slug, opts),
     };
   },
 };
