@@ -12,6 +12,9 @@
 // app derives logos from). A fetch failure on any URL yields verdict=uncertain,
 // which the pin will flag.
 
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
+import "dotenv/config";
+
 import { runVerifyCompanyLogo } from "../../../src/server/procedures/registry/verifyCompanyLogo";
 
 import { isEntrypoint } from "./lib/entrypoint";
