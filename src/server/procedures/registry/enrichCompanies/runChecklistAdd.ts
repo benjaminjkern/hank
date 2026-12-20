@@ -48,6 +48,10 @@ function lineFor(result: CompanyEnrichResult): string | null {
       return `✓ Added ${result.name}.`;
     case "cannot_scrape":
       return `I couldn't find a readable job board for ${result.name} — they're on your list, set aside for now, and I can try again anytime.`;
+    case "no_board":
+      return result.outcome.parentCompany
+        ? `${result.name} hires through ${result.outcome.parentCompany} rather than a board of their own — they're on your list, set aside. Want me to add ${result.outcome.parentCompany} instead?`
+        : `${result.name} doesn't post their openings anywhere I can read — they're on your list, set aside.`;
     case "hunter_failed":
       return `I couldn't look up ${result.name} just now — they're on your list and we can try again.`;
     case "not_found":

@@ -18,31 +18,44 @@ type ScrapeOpts = {
   // because it costs up to ~25s of speculative requests; the caller turns it on
   // when it has somewhere to persist the result (or is a one-shot verify).
   allowProbe?: boolean;
+  // Whose board this is. Lets the recipe gate accept a posting on a host that
+  // names the company, wherever on that host it sits — see recipe/validate.ts.
+  companyName?: string;
 };
 
-// Lean test-scrape result used by the basic-info hunter sub-agent to verify a
-// candidate URL without polluting the conversation context (or the DB) with
-// full job postings. The hunter only needs counts + a sample of titles to
-// confirm "this URL produces real jobs."
-type TestScrapeResult =
+// What verifying a candidate board came back with: counts and a few titles,
+// never the postings — the hunter only has to confirm "this URL produces real
+// jobs", and full postings would flood its context.
+export type TestScrapeResult =
   | {
       ok: true;
       // Always a wired provider — testScrape never runs a recipe (see below).
       provider: AtsProvider;
+      // The board in its canonical form, which is what should be stored: the
+      // URL that was tested may have been one posting or an embed script.
+      boardUrl: string;
       jobCount: number;
       sampleTitles: string[]; // up to 5
       companyName: string;
-      // Set when jobCount is only the first slice of a bigger board. Material
-      // to the hunter's verdict: "this URL produces real jobs" is still true,
-      // but "this board has 42 roles" would not be.
+      // Set when jobCount is only the first slice of a bigger board, which is
+      // the normal case here: a verification samples. "This URL produces real
+      // jobs" is still true; "this board has 6 roles" would not be.
       truncatedAt?: number;
     }
-  | { ok: false; error: string; provider?: AtsProvider };
+  | {
+      ok: false;
+      error: string;
+      // Set when the URL IS a recognized board that failed to read.
+      provider?: AtsProvider;
+      // The read hit a rate limit or a bad minute rather than a dead board.
+      transient?: boolean;
+    };
 
 // Verify a candidate careers URL without writing anything to the DB. The
 // orchestrator runs the real scrape (and the upsert) exactly once after the
-// hunter commits — see huntThenFinalize in
-// procedures/registry/companyWalkthrough/refreshBoard.ts.
+// hunter commits — see commitHuntedUrl in procedures/registry/enrichCompanies/.
+//
+// It SAMPLES: the first page and a handful of postings, never the whole board.
 //
 // Deliberately WIRED-PROVIDERS-ONLY, no probe: this is the function
 // probeAtsBoards fans out across ~24 slug candidates in parallel, and paying
@@ -54,15 +67,22 @@ export async function testScrape(url: string): Promise<TestScrapeResult> {
   if (!handler) {
     return {
       ok: false,
-      error: `not a recognized ATS board URL (see scrape/ats/providers/ for the supported set — greenhouse, lever, ashby, workday, teamtailor, gem, smartrecruiters, workable, icims, eightfold, rippling, oracle, jazzhr, and the bespoke big-tech boards). Point test_scrape at the company's careers page instead — it resolves branded Workday / iCIMS sites and can work out how to read an unrecognized board — or use fetch_url to look for ATS links.`,
+      error: `not a recognized ATS board URL (see scrape/ats/providers/ for the supported set — greenhouse, lever, ashby, workday, teamtailor, gem, smartrecruiters, workable, icims, eightfold, rippling, oracle, jazzhr, and the bespoke big-tech boards). Point test_scrape at the company's careers page instead — it follows the page's own link to a recognized board, resolves branded iCIMS sites, and can work out how to read an unrecognized board — or use fetch_url to look for ATS links.`,
     };
   }
-  const result = await scrapeViaAts(handler);
-  if (!result.ok)
-    return { ok: false, error: result.error, provider: handler.provider };
+  const result = await scrapeViaAts(handler, { sample: true });
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: result.error,
+      provider: handler.provider,
+      ...(result.kind === "transient" ? { transient: true } : {}),
+    };
+  }
   return {
     ok: true,
     provider: handler.provider,
+    boardUrl: handler.boardUrl,
     jobCount: result.data.jobs.length,
     sampleTitles: result.data.jobs.slice(0, 5).map((j) => j.title),
     companyName: result.data.companyName,
@@ -105,24 +125,30 @@ async function readBoard(
   const handler = detectAts(url);
   if (handler) {
     const result = await scrapeViaAts(handler);
-    // A wired provider's failure is always upstream — its endpoint is known
-    // good, so a miss is the network or the board being down, never a reader
-    // that needs re-authoring.
-    return result.ok ? result : { ...result, kind: "upstream" };
+    // A wired provider's endpoint is known good, so its failure is never a
+    // reader that needs re-authoring: the provider says when it was a passing
+    // one, and anything else is the board itself answering no.
+    return result.ok ? result : { ...result, kind: result.kind ?? "upstream" };
   }
 
   if (opts?.recipe) {
-    const result = await runBoardRecipe(opts.recipe, { boardUrl: url });
+    const result = await runBoardRecipe(opts.recipe, {
+      boardUrl: url,
+      ...(opts.companyName ? { companyName: opts.companyName } : {}),
+    });
     if (result.ok) return result;
+    // The board couldn't be reached this minute. That says nothing about the
+    // plan, so it's neither re-derived nor escalated.
+    if (result.kind === "transient") return result;
     // The stored plan no longer reads this board. That IS a re-authoring
     // signal, so fall through to the probe (which may re-derive it for free)
     // and report the kind that lets a caller escalate to recon.
-    const probed = opts.allowProbe ? await probe(url) : null;
+    const probed = opts.allowProbe ? await probe(url, opts.companyName) : null;
     return probed ?? { ...result, kind: "reader_broken" };
   }
 
   if (opts?.allowProbe) {
-    const probed = await probe(url);
+    const probed = await probe(url, opts.companyName);
     if (probed) return probed;
   }
 
@@ -133,8 +159,13 @@ async function readBoard(
   };
 }
 
-async function probe(url: string): Promise<ScrapeResult | null> {
-  const outcome = await probeGenericBoard(url);
+async function probe(
+  url: string,
+  companyName: string | undefined,
+): Promise<ScrapeResult | null> {
+  const outcome = await probeGenericBoard(url, {
+    ...(companyName ? { companyName } : {}),
+  });
   if (!outcome.ok) return null;
   return {
     ok: true,

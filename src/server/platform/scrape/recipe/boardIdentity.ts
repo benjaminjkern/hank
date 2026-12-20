@@ -22,6 +22,7 @@
 // Greenhouse legitimately has its roles on a host that never mentions it.
 
 import { detectAts } from "@/server/platform/scrape/ats";
+import { urlHost } from "@/shared/utils/url";
 
 // Generic words that identify no one. A company called "Media" or "Labs" would
 // match half the internet, so they can't carry the identification on their own.
@@ -65,6 +66,7 @@ const GENERIC_TOKENS = new Set([
 // Short fragments collide with anything ("ai" is in "worklatam"), so a token
 // has to be substantial enough that its presence means something.
 const MIN_TOKEN_CHARS = 4;
+const MIN_ACRONYM_CHARS = 2;
 
 export type BoardIdentityCheck = { ok: true } | { ok: false; reason: string };
 
@@ -76,6 +78,7 @@ export function boardIdentifiesCompany(args: {
   sampleJobUrls?: string[];
 }): BoardIdentityCheck {
   if ((args.sampleJobUrls ?? []).some((u) => detectAts(u))) return { ok: true };
+  if (hostNamesCompany(args.boardUrl, args.companyName)) return { ok: true };
 
   const tokens = identifyingTokens(args.companyName);
   // Nothing usable to match on — a company named entirely from generic words.
@@ -91,9 +94,48 @@ export function boardIdentifiesCompany(args: {
   };
 }
 
-export function identifyingTokens(companyName: string): string[] {
+function identifyingTokens(companyName: string): string[] {
   return normalizeWords(companyName).filter(
     (w) => w.length >= MIN_TOKEN_CHARS && !GENERIC_TOKENS.has(w),
+  );
+}
+
+// Is this URL on the company's OWN host — one it shares with no other employer?
+// A stricter question than the one above, because the answer waives a check:
+// on a host that is the company's alone there are no neighbours' postings to
+// pick up, so nothing on it needs scoping to a path.
+//
+//   careers.agratas.com                  Agratas               yes
+//   careers-jobyaviation.icims.com       Joby Aviation         yes
+//   jobs.ea.com                          Electronic Arts (EA)  yes — "ea"
+//   jobs.madrona.com/companies/fixie-ai  Fixie AI              no
+//   metacareers.com                      Meta Reality Labs     no — "reality"
+//
+// EVERY substantial word of the name has to be in the host, so a sub-brand on
+// its parent's site doesn't claim the whole site. A short word (an acronym)
+// collides with anything as a substring, so it only counts as a whole label.
+export function hostNamesCompany(url: string, companyName: string): boolean {
+  const host = urlHost(url)?.toLowerCase();
+  if (!host) return false;
+  // The last label is a TLD, which names no one (`.ai`, `.io`, `.co`).
+  const labels = host.split(".").slice(0, -1);
+  const words = normalizeWords(companyName).filter(
+    (w) => !GENERIC_TOKENS.has(w),
+  );
+
+  const substantial = words.filter((w) => w.length >= MIN_TOKEN_CHARS);
+  const squashed = labels.join("").replace(/[^a-z0-9]/g, "");
+  if (
+    substantial.length > 0 &&
+    substantial.every((w) => squashed.includes(w))
+  ) {
+    return true;
+  }
+  return words.some(
+    (w) =>
+      w.length >= MIN_ACRONYM_CHARS &&
+      w.length < MIN_TOKEN_CHARS &&
+      labels.includes(w),
   );
 }
 

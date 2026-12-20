@@ -1,11 +1,34 @@
 import { htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
-const EIGHTFOLD_RE = /^https?:\/\/([a-z0-9-]+)\.eightfold\.ai(\/|$)/i;
+const EIGHTFOLD_RE = /^https?:\/\/(?!www\.)([a-z0-9-]+)\.eightfold\.ai(\/|$)/i;
+// Employers that front their Eightfold tenant with a domain of their own. The
+// tenant's own host serves the same board, so these only name which tenant.
+const BRANDED_EIGHTFOLD_HOSTS: Record<string, string> = {
+  "jobs.netflix.com": "netflix",
+  "explore.jobs.netflix.net": "netflix",
+};
+
+function eightfoldTenant(url: string): string | null {
+  const direct = url.match(EIGHTFOLD_RE);
+  if (direct) return direct[1].toLowerCase();
+  try {
+    return BRANDED_EIGHTFOLD_HOSTS[new URL(url).hostname.toLowerCase()] ?? null;
+  } catch {
+    return null;
+  }
+}
 // -- Eightfold ------------------------------------------------------------
 //
 // Multi-tenant discovery platform at {tenant}.eightfold.ai. The unauthenticated
@@ -15,6 +38,11 @@ const EIGHTFOLD_RE = /^https?:\/\/([a-z0-9-]+)\.eightfold\.ai(\/|$)/i;
 //   detail: GET {tenant}.eightfold.ai/api/apply/v2/jobs/{positionId}   (full job_description)
 // The list omits job_description, so we page summaries then fan-out detail
 // fetches (capped + concurrency-limited).
+//
+// `num` is a request, not a promise: a tenant can serve 10 a page whatever is
+// asked for. Paging therefore advances by what came back and ends at the
+// board's own `count` — or on a page that repeats what we already hold — never
+// on a page shorter than the one requested.
 //
 // Questions: Eightfold is a discovery layer — applications redirect OUT to the
 // company's underlying ATS (SuccessFactors/Workday/etc., per apply_redirect_url),
@@ -117,18 +145,29 @@ async function fetchEightfoldDetail(
   return eightfoldToScraped(tenant, full);
 }
 
-async function fetchAllEightfold(tenant: string): Promise<ScrapeResult> {
+async function fetchAllEightfold(
+  tenant: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
+  const cap = jobCap(EIGHTFOLD_MAX_DETAIL_JOBS, opts);
   const positions: EightfoldPosition[] = [];
+  const seenIds = new Set<string>();
   let count = 0;
   let bytes = 0;
   let snippet = "";
   let start = 0;
-  while (positions.length < EIGHTFOLD_MAX_DETAIL_JOBS) {
+  while (positions.length < cap) {
     const url = `https://${tenant}.eightfold.ai/api/apply/v2/jobs?start=${start}&num=${EIGHTFOLD_PAGE_LIMIT}&sort_by=relevance`;
     const res = await fetchText(url, {
       headers: { Accept: "application/json" },
     });
-    if (!res.ok) return { ok: false, error: `eightfold list ${res.error}` };
+    if (!res.ok) {
+      // A later page failing leaves a partial list, which `truncatedAt` below
+      // already reports as one; only a failed first page is a failed read.
+      if (positions.length === 0)
+        return boardFetchFailed("eightfold list", res);
+      break;
+    }
     bytes += res.text.length;
     if (!snippet) snippet = res.text.slice(0, 400);
     let parsed: EightfoldListResponse;
@@ -140,12 +179,17 @@ async function fetchAllEightfold(tenant: string): Promise<ScrapeResult> {
     if (typeof parsed.count === "number") count = parsed.count;
     const batch = Array.isArray(parsed.positions) ? parsed.positions : [];
     if (batch.length === 0) break;
+    let added = 0;
     for (const p of batch) {
-      if (positions.length >= EIGHTFOLD_MAX_DETAIL_JOBS) break;
+      if (positions.length >= cap) break;
+      const id = p.id != null ? String(p.id) : "";
+      if (id && seenIds.has(id)) continue;
+      if (id) seenIds.add(id);
       positions.push(p);
+      added += 1;
     }
-    if (batch.length < EIGHTFOLD_PAGE_LIMIT) break;
-    start += EIGHTFOLD_PAGE_LIMIT;
+    start += batch.length;
+    if (added === 0 || (count > 0 && start >= count)) break;
   }
   const jobs: ScrapedJob[] = [];
   for (let i = 0; i < positions.length; i += EIGHTFOLD_DETAIL_CONCURRENCY) {
@@ -175,14 +219,15 @@ async function fetchAllEightfold(tenant: string): Promise<ScrapeResult> {
 
 export const eightfold: AtsProviderModule = {
   provider: "eightfold",
+  tenantBoards: true,
   detect(url) {
-    const m = url.match(EIGHTFOLD_RE);
-    if (!m) return null;
-    const tenant = m[1];
+    const tenant = eightfoldTenant(url);
+    if (!tenant) return null;
     return {
       provider: "eightfold",
+      boardUrl: `https://${tenant}.eightfold.ai/careers`,
       fetchedUrl: `https://${tenant}.eightfold.ai/api/apply/v2/jobs`,
-      fetchAll: () => fetchAllEightfold(tenant),
+      fetchAll: (opts) => fetchAllEightfold(tenant, opts),
     };
   },
 };

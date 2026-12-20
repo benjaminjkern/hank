@@ -6,7 +6,7 @@ import { prisma } from "@/server/db/prisma";
 import { companyStatusFields } from "@/server/entities/companies/companyStatusFields";
 import {
   CompanyStatus,
-  CompanyBlockReason,
+  type CompanyBlockReason,
 } from "@/server/generated/prisma/client";
 import { nowDate } from "@/shared/utils/now";
 
@@ -35,13 +35,16 @@ export async function clearHunting(companyId: string): Promise<void> {
   }
 }
 
-export async function markCannotScrape(args: {
+// The hunt ended with no board to commit → BLOCKED (a technical set-aside),
+// never CLOSED (a judgment the company won't work out). `blockReason` is what
+// keeps "couldn't read it" apart from "there's nothing to read"; a revive
+// re-hunts either way.
+export async function markBlocked(args: {
   companyId: string;
   userId: string;
-  reason: string;
+  blockReason: CompanyBlockReason;
+  blockNote: string;
 }): Promise<void> {
-  // Couldn't read the board → BLOCKED (a technical set-aside), not CLOSED (a
-  // judgment the company won't work out). Revive re-hunts, so this is recoverable.
   await prisma.companyInteraction.update({
     where: {
       userId_companyId: { userId: args.userId, companyId: args.companyId },
@@ -50,8 +53,8 @@ export async function markCannotScrape(args: {
     // prior pauseReason strands on a re-blocked stub.
     data: companyStatusFields({
       status: CompanyStatus.BLOCKED,
-      blockReason: CompanyBlockReason.CANNOT_SCRAPE,
-      blockNote: args.reason,
+      blockReason: args.blockReason,
+      blockNote: args.blockNote,
     }),
   });
 }

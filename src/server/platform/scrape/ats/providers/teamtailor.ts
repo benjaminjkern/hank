@@ -5,7 +5,14 @@ import type {
 import { decodeEntities, htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -106,19 +113,19 @@ function teamtailorCompensation(jp?: TeamtailorJobPosting): string | undefined {
   return [cur, range, v.unitText].filter(Boolean).join(" ");
 }
 
-async function fetchAllTeamtailor(slug: string): Promise<ScrapeResult> {
+async function fetchAllTeamtailor(
+  slug: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
   const base = `https://${slug}.teamtailor.com/jobs.json`;
+  const cap = jobCap(TEAMTAILOR_MAX_JOBS, opts);
   const items: TeamtailorFeedItem[] = [];
   let companyName = titleCaseSlug(slug);
   let totalBytes = 0;
   let firstSnippet = "";
   let nextUrl: string | undefined = base;
   let page = 1;
-  while (
-    nextUrl &&
-    page <= TEAMTAILOR_MAX_PAGES &&
-    items.length < TEAMTAILOR_MAX_JOBS
-  ) {
+  while (nextUrl && page <= TEAMTAILOR_MAX_PAGES && items.length < cap) {
     const res = await fetchText(nextUrl, {
       headers: {
         Accept: "application/feed+json, application/json",
@@ -126,7 +133,7 @@ async function fetchAllTeamtailor(slug: string): Promise<ScrapeResult> {
       },
     });
     if (!res.ok) {
-      if (page === 1) return { ok: false, error: `teamtailor ${res.error}` };
+      if (page === 1) return boardFetchFailed("teamtailor", res);
       break;
     }
     totalBytes += res.text.length;
@@ -173,9 +180,7 @@ async function fetchAllTeamtailor(slug: string): Promise<ScrapeResult> {
         // The feed reports no total, so a cap hit (or a page ceiling with a
         // next_url still pending) is the only truncation we can detect —
         // an item that failed to parse is invisible here.
-        ...(nextUrl && items.length >= TEAMTAILOR_MAX_JOBS
-          ? { truncatedAt: jobs.length }
-          : {}),
+        ...(nextUrl && items.length >= cap ? { truncatedAt: jobs.length } : {}),
       },
     },
   };
@@ -316,14 +321,16 @@ function extractTeamtailorQuestionType(blockHtml: string): string | undefined {
 
 export const teamtailor: AtsProviderModule = {
   provider: "teamtailor",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(TEAMTAILOR_RE);
     if (!m) return null;
     const slug = m[1];
     return {
       provider: "teamtailor",
+      boardUrl: `https://${slug}.teamtailor.com/`,
       fetchedUrl: `https://${slug}.teamtailor.com/jobs.json`,
-      fetchAll: () => fetchAllTeamtailor(slug),
+      fetchAll: (opts) => fetchAllTeamtailor(slug, opts),
     };
   },
   matchesQuestions(url) {

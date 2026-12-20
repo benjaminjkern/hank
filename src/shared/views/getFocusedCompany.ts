@@ -52,7 +52,12 @@ export type CompanyCloseReasonName =
   "NOT_A_MATCH" | "LOCATION_MISMATCH" | "OTHER";
 export type CompanyPauseReasonName = "USER_PAUSED" | "OTHER";
 export type CompanyBlockReasonName =
-  "CANNOT_SCRAPE" | "AMBIGUOUS_NAME" | "NO_OWN_BOARD" | "AUTH_WALLED" | "OTHER";
+  | "CANNOT_SCRAPE"
+  | "AMBIGUOUS_NAME"
+  | "NO_OWN_BOARD"
+  | "NO_PUBLIC_BOARD"
+  | "AUTH_WALLED"
+  | "OTHER";
 
 export type FocusedCompanyView = {
   id: string;

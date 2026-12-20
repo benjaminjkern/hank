@@ -197,12 +197,14 @@ async function fetchLeverQuestions(
 
 export const lever: AtsProviderModule = {
   provider: "lever",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(LEVER_RE) ?? url.match(LEVER_API_RE);
     if (!m) return null;
     const slug = m[1];
     return {
       provider: "lever",
+      boardUrl: `https://jobs.lever.co/${slug}`,
       jsonUrl: `https://api.lever.co/v0/postings/${slug}?mode=json`,
       parse: (data) => parseLever(data, slug),
     };

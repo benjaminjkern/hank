@@ -98,6 +98,9 @@ export const scrapeJobsForCompanyTool: ToolDef<z.infer<typeof PARSER>> = {
 function describeOutcome(name: string, outcome: ScrapeOutcome): string {
   switch (outcome.kind) {
     case "scrape_failed":
+      if (outcome.failureKind === "transient") {
+        return `scrape of ${name}: their board couldn't be reached just now (${outcome.error}). That is a rate limit or a passing outage, not a problem with the board — nothing changed, and trying again in a few minutes is the fix. Do NOT set the company aside over this.`;
+      }
       return `scrape of ${name} failed: ${outcome.error}. Company unchanged — it keeps the roles already on file.${describeRecon(name, outcome.recon)}`;
     case "no_delta":
       return `scrape ${name}: no new postings since last scrape (board had ${outcome.totalJobs} job${outcome.totalJobs === 1 ? "" : "s"}${describeTruncation(outcome.truncatedAt)}). Status unchanged (${outcome.priorStatus}).${describeMissing(outcome.missingNotDelisted)}`;

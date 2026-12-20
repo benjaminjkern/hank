@@ -25,11 +25,20 @@
 //       beside every other portfolio company and passes any domain test.
 //   So: a different host is allowed when it's a RECOGNIZED ATS, and the same
 //   host is constrained to the board's own path scope.
+//
+//   Both halves exist to keep OTHER employers' postings out, so neither applies
+//   to a posting on a host that is the company's alone (`hostNamesCompany`).
+//   A board URL is usually a search page (`careers.acme.com/search`) with the
+//   postings beside it (`/job/…`), not under it — scoping to its path there
+//   rejects every row of a board that has no neighbours to begin with.
 
+import { normalizeForCompare } from "@/shared/utils/text";
 import { urlHost } from "@/shared/utils/url";
 
 import { detectAts } from "../ats";
 import { boardPathScope } from "../generic/sitemap";
+
+import { hostNamesCompany } from "./boardIdentity";
 
 import type { BoardRecipe } from "./types";
 import type { ScrapedJob } from "../types";
@@ -72,10 +81,13 @@ export type RecipeValidation =
 
 // `boardUrl` is what the recipe was authored against — the registrable-domain
 // comparison anchors on it, so a template pointing somewhere else is caught.
+// `companyName` is whose board it is; without it every posting is held to the
+// board's own domain and path.
 export function validateRecipeRun(
   jobs: ScrapedJob[],
   recipe: BoardRecipe,
   boardUrl: string,
+  companyName?: string,
 ): RecipeValidation {
   const errors: string[] = [];
   if (jobs.length === 0) {
@@ -98,13 +110,28 @@ export function validateRecipeRun(
       noteBad("title missing or implausible length");
       continue;
     }
-    const urlProblem = sourceUrlProblem(job.sourceUrl, boardDomain, scope);
+    const urlProblem = sourceUrlProblem(
+      job.sourceUrl,
+      boardDomain,
+      scope,
+      companyName,
+    );
     if (urlProblem) {
       noteBad(urlProblem);
       continue;
     }
-    if ((job.rawContent?.trim().length ?? 0) < minBody) {
+    const body = job.rawContent?.trim() ?? "";
+    if (body.length < minBody) {
       noteBad(`rawContent shorter than ${minBody} chars`);
+      continue;
+    }
+    // A long title clears the length bar on its own. Only a recipe that says
+    // the board publishes no body may stand on the title line.
+    if (
+      !recipe.listOnly &&
+      normalizeForCompare(body) === normalizeForCompare(title)
+    ) {
+      noteBad("rawContent only repeats the title");
       continue;
     }
     kept.push(job);
@@ -137,9 +164,7 @@ export function validateRecipeRun(
   // as the recipe bug it is.
   const distinctUrls = new Set(kept.map((j) => j.sourceUrl));
   if (distinctUrls.size !== kept.length) {
-    errors.push(
-      `${kept.length - distinctUrls.size} duplicate sourceUrls — the URL locator doesn't identify a posting`,
-    );
+    errors.push(duplicateUrlsError(kept.length - distinctUrls.size));
   }
 
   const dropped = jobs.length - kept.length;
@@ -160,10 +185,15 @@ export function validateRecipeRun(
     : { ok: true, jobs: kept, dropped };
 }
 
+export function duplicateUrlsError(duplicates: number): string {
+  return `${duplicates} duplicate sourceUrls — the URL locator doesn't identify a posting`;
+}
+
 function sourceUrlProblem(
   sourceUrl: string | undefined,
   boardDomain: string | null,
   scope: string,
+  companyName: string | undefined,
 ): string | null {
   if (!sourceUrl) return "sourceUrl missing";
   let u: URL;
@@ -186,6 +216,8 @@ function sourceUrlProblem(
       return `sourceUrl carries the volatile query param "${key}"`;
     }
   }
+  if (companyName && hostNamesCompany(sourceUrl, companyName)) return null;
+
   const jobDomain = registrableDomain(sourceUrl);
   const sameHost = !boardDomain || !jobDomain || jobDomain === boardDomain;
 
@@ -201,7 +233,7 @@ function sourceUrlProblem(
   // scoped to a path must not collect its neighbours' postings — this is the
   // aggregator/portfolio-board case, and it passes every domain test.
   if (scope !== "/" && !u.pathname.startsWith(scope)) {
-    return `sourceUrl path ${u.pathname} is outside the board's own scope ${scope} — it belongs to another company on this host`;
+    return `sourceUrl path ${u.pathname} is outside the board's own scope ${scope} — on a host shared with other employers that is another company's posting`;
   }
   return null;
 }

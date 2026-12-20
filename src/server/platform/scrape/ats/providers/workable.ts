@@ -202,12 +202,14 @@ async function fetchWorkableQuestions(
 
 export const workable: AtsProviderModule = {
   provider: "workable",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(WORKABLE_RE) ?? url.match(WORKABLE_SUB_RE);
     if (!m) return null;
     const slug = m[1];
     return {
       provider: "workable",
+      boardUrl: `https://apply.workable.com/${slug}`,
       jsonUrl: `https://apply.workable.com/api/v1/widget/accounts/${slug}?details=true`,
       parse: (data) => parseWorkable(data, slug),
     };

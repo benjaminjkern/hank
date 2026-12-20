@@ -5,8 +5,9 @@
 // buries the signal, and invites the model to transcribe postings instead of
 // describing where they live. So we send a TABLE OF CONTENTS — every JSON blob
 // as a structural OUTLINE (key names, types, one truncated sample value), the
-// distinct URL-ish literals, a DOM skeleton of the repeated structure, and what
-// the deterministic probe already tried.
+// distinct URL-ish literals, a DOM skeleton of the repeated structure, the
+// page's links grouped by where they point, and what the deterministic probe
+// already tried.
 //
 // The outline is the whole trick: `props.pageProps.jobs[] (142) { id:number,
 // title:string("Senior Backend Engineer"), slug:string(…) }` is ~400 chars and
@@ -17,7 +18,6 @@
 // pure and synchronous). The caller — procedures/registry/reconBoard/ — builds
 // it and hands it in.
 
-import { isRecord } from "@/shared/utils/guards";
 import { truncate } from "@/shared/utils/text";
 
 import { fetchText } from "../ats/shared";
@@ -25,6 +25,7 @@ import { htmlHeaders } from "../recipe/runRecipe";
 
 import { harvestBlobs } from "./blobs";
 import { scriptUrlCandidates } from "./genericProbe";
+import { outlineOf } from "./outline";
 import { fetchRobots, sitemapLocs } from "./sitemap";
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -35,10 +36,10 @@ const BUDGET = {
   scriptUrls: 1_000,
   dom: 4_000,
   head: 600,
+  links: 1_800,
 };
-const MAX_SAMPLE_CHARS = 40;
-const MAX_OUTLINE_KEYS = 25;
-const MAX_OUTLINE_DEPTH = 4;
+// Below this an outline is a header and a few keys — not worth the line.
+const MIN_OUTLINE_CHARS = 400;
 
 export type PageEvidence = {
   url: string;
@@ -49,6 +50,7 @@ export type PageEvidence = {
   blobOutlines: string;
   scriptUrls: string;
   domSkeleton: string;
+  linkShapes: string;
   headLinks: string;
   sitemapSummary: string;
 };
@@ -75,6 +77,7 @@ export async function buildPageEvidence(
       blobOutlines: `(page fetch failed: ${res.error})`,
       scriptUrls: "",
       domSkeleton: "",
+      linkShapes: "",
       headLinks: "",
       sitemapSummary: await sitemapSummary(url),
     };
@@ -88,6 +91,7 @@ export async function buildPageEvidence(
     blobOutlines: renderBlobOutlines(html),
     scriptUrls: renderScriptUrls(html, url),
     domSkeleton: renderDomSkeleton(html),
+    linkShapes: renderLinkShapes(html, url),
     headLinks: renderHeadLinks(html),
     sitemapSummary: await sitemapSummary(url),
   };
@@ -102,57 +106,27 @@ function renderBlobOutlines(html: string): string {
   let used = 0;
   for (const blob of blobs) {
     const spec = JSON.stringify(blob.spec);
-    const outline = outlineOf(blob.value, 0);
+    const outline = outlineOf(blob.value);
     const block = `## ${blob.label}\naddress: ${spec}\n${outline}`;
-    if (used + block.length > BUDGET.blobs) {
-      parts.push(`(${blobs.length - parts.length} more blobs omitted)`);
+    const room = BUDGET.blobs - used;
+    if (block.length > room) {
+      // Cut rather than dropped: the page's largest blob is usually the one
+      // holding the board, and its top levels are still an address.
+      const shown =
+        room >= MIN_OUTLINE_CHARS
+          ? [`${block.slice(0, room)}\n… (outline cut here)`]
+          : [];
+      const omitted = blobs.length - parts.length - shown.length;
+      parts.push(
+        ...shown,
+        ...(omitted > 0 ? [`(${omitted} more blobs omitted)`] : []),
+      );
       break;
     }
     used += block.length;
     parts.push(block);
   }
   return parts.join("\n\n");
-}
-
-// A structural sketch: key names, value types, and one truncated sample per
-// leaf. Arrays print their length and outline their FIRST element only — the
-// shape is what matters, and every row of a board has the same one.
-function outlineOf(value: unknown, depth: number, path = ""): string {
-  const indent = "  ".repeat(depth);
-  if (depth > MAX_OUTLINE_DEPTH) return `${indent}…`;
-
-  if (Array.isArray(value)) {
-    if (value.length === 0) return `${indent}${path}[] (empty)`;
-    const head = `${indent}${path}[] (${value.length})`;
-    const inner = outlineOf(value[0], depth + 1);
-    return `${head}\n${inner}`;
-  }
-  if (isRecord(value)) {
-    const keys = Object.keys(value);
-    const shown = keys.slice(0, MAX_OUTLINE_KEYS);
-    const lines = shown.map((k) => {
-      const v = value[k];
-      if (Array.isArray(v) || isRecord(v)) return outlineOf(v, depth + 1, k);
-      return `${"  ".repeat(depth + 1)}${k}: ${describeScalar(v)}`;
-    });
-    const more =
-      keys.length > shown.length
-        ? [`${"  ".repeat(depth + 1)}… ${keys.length - shown.length} more keys`]
-        : [];
-    const head = path ? `${indent}${path}:` : `${indent}{`;
-    return [head, ...lines, ...more].join("\n");
-  }
-  return `${indent}${path}: ${describeScalar(value)}`;
-}
-
-function describeScalar(v: unknown): string {
-  if (v === null) return "null";
-  if (typeof v === "string") {
-    return `string(${JSON.stringify(truncate(v, MAX_SAMPLE_CHARS))})`;
-  }
-  if (typeof v === "number") return `number(${v})`;
-  if (typeof v === "boolean") return `boolean(${String(v)})`;
-  return typeof v;
 }
 
 // -- the other sections -------------------------------------------------------
@@ -208,18 +182,67 @@ function renderDomSkeleton(html: string): string {
   return out.trim();
 }
 
+// Where the page's links point, grouped by the shape of the address. The class
+// skeleton above keys on class names, and on utility-class markup a posting
+// link and a nav link carry the same ones — but forty links that differ only in
+// their last path segment are a list of something, whatever they're styled as.
+const MIN_LINKS_PER_SHAPE = 3;
+const MAX_LINK_SHAPES = 6;
+
+function renderLinkShapes(html: string, pageUrl: string): string {
+  const shapes = new Map<string, { hrefs: Set<string>; openTag: string }>();
+  for (const m of html.matchAll(/<a\b[^>]*\shref\s*=\s*"([^"#]+)[^>]*>/gi)) {
+    const shape = linkShape(m[1], pageUrl);
+    if (!shape) continue;
+    const group = shapes.get(shape);
+    if (group) group.hrefs.add(m[1]);
+    else shapes.set(shape, { hrefs: new Set([m[1]]), openTag: m[0] });
+  }
+  const repeated = [...shapes.entries()]
+    .filter(([, group]) => group.hrefs.size >= MIN_LINKS_PER_SHAPE)
+    .sort((a, b) => b[1].hrefs.size - a[1].hrefs.size)
+    .slice(0, MAX_LINK_SHAPES);
+  if (repeated.length === 0) return "";
+
+  let out = "";
+  for (const [shape, group] of repeated) {
+    const examples = [...group.hrefs].slice(0, 2).join(" · ");
+    const block = `${shape} × ${group.hrefs.size}\n  ${truncate(group.openTag.replace(/\s+/g, " "), 260)}\n  e.g. ${truncate(examples, 220)}\n`;
+    if (out.length + block.length > BUDGET.links) break;
+    out += block;
+  }
+  return out.trim();
+}
+
+// The address with its last path segment and its query VALUES wildcarded:
+// `/jobs/123-engineer` and `/jobs/456-designer` are both `/jobs/*`. The host is
+// kept only when the link leaves the page's own.
+function linkShape(href: string, pageUrl: string): string | null {
+  let url: URL;
+  let page: URL;
+  try {
+    page = new URL(pageUrl);
+    url = new URL(href, page);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length === 0) return null;
+  const path = [...segments.slice(0, -1), "*"].join("/");
+  const keys = [...url.searchParams.keys()];
+  const query =
+    keys.length > 0 ? `?${keys.map((k) => `${k}=*`).join("&")}` : "";
+  const host = url.host === page.host ? "" : `${url.protocol}//${url.host}`;
+  return `${host}/${path}${query}`;
+}
+
 function renderHeadLinks(html: string): string {
   const lines: string[] = [];
   for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
     if (/rel\s*=\s*["'](alternate|canonical)["']/i.test(m[0])) {
       lines.push(`- ${m[0].replace(/\s+/g, " ")}`);
     }
-  }
-  for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*"([^"]+)"[^>]*>/gi)) {
-    if (/(job|career|vacan|opening|position)/i.test(m[1])) {
-      lines.push(`- href ${m[1]}`);
-    }
-    if (lines.length > 20) break;
   }
   const text = lines.slice(0, 20).join("\n");
   return text.length > BUDGET.head ? `${text.slice(0, BUDGET.head)}\n…` : text;

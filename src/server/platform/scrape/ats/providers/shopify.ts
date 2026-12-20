@@ -163,10 +163,12 @@ async function fetchAllShopify(): Promise<ScrapeResult> {
 
 export const shopify: AtsProviderModule = {
   provider: "shopify",
+  tenantBoards: false,
   detect(url) {
     if (!SHOPIFY_RE.test(url)) return null;
     return {
       provider: "shopify",
+      boardUrl: "https://www.shopify.com/careers",
       fetchedUrl: "https://www.shopify.com/careers/search",
       fetchAll: () => fetchAllShopify(),
     };

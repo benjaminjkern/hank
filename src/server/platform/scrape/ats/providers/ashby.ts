@@ -6,10 +6,17 @@ import { isRecord } from "@/shared/utils/guards";
 import { decodeEntities, htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { scrapeFetchSignal } from "../../scrapeSignal";
-import { rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+  type FetchFailure,
+} from "../shared";
 
-import type { ScrapedCompany, ScrapedJob } from "../../types";
+import type { ScrapeResult, ScrapedCompany, ScrapedJob } from "../../types";
 
 const ASHBY_RE = /^https?:\/\/jobs\.ashbyhq\.com\/([^/?#]+)/i;
 const ASHBY_API_RE =
@@ -20,12 +27,9 @@ type AbSecondaryLocation = { location?: string };
 // Shape of the PUBLIC Ashby posting API (api.ashbyhq.com/posting-api/job-board/
 // {slug}). These are the REST field names — `location`, `secondaryLocations`,
 // `department`, `descriptionPlain`/`descriptionHtml`, nested `compensation`.
-// An earlier version of this parser read the internal Apollo board API's names
-// instead (`locationName` / `departmentName` / `descriptionParts` /
-// `compensationTierSummary`), none of which exist on this endpoint — so every
-// field silently came back undefined: `location` collapsed to "Remote"/null and
-// department + compensation were always blank for every Ashby company. See
-// docs/ats-scrapers.md → Ashby.
+// The hosted board's GraphQL names the same things differently (`locationName`,
+// `departmentName`, `compensationTierSummary`), and a name from one read off
+// the other is silently undefined, so the two shapes stay separate types.
 type AbJob = {
   id: string;
   title: string;
@@ -121,7 +125,208 @@ function parseAshby(data: unknown, slug: string): ScrapedCompany {
   });
   return { companyName: jobBoardName, jobs };
 }
-// -- Ashby ----------------------------------------------------------------
+// -- reading a board ------------------------------------------------------
+//
+// The public posting API is one request for the whole board, bodies included,
+// so it's tried first. An org can switch it off and keep its hosted board at
+// jobs.ashbyhq.com/{slug} — the API then 404s exactly as it does for a slug
+// that doesn't exist. The hosted board's own GraphQL tells the two apart and
+// still lists the postings, at the cost of one request per body.
+
+const ASHBY_GRAPHQL_URL = "https://jobs.ashbyhq.com/api/non-user-graphql";
+const ASHBY_MAX_DETAIL_JOBS = 300;
+const ASHBY_DETAIL_CONCURRENCY = 5;
+
+const ASHBY_BOARD_QUERY = `
+query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) {
+  jobBoard: jobBoardWithTeams(organizationHostedJobsPageName: $organizationHostedJobsPageName) {
+    jobPostings { id title }
+  }
+}`;
+
+const ASHBY_POSTING_QUERY = `
+query ApiJobPosting($organizationHostedJobsPageName: String!, $jobPostingId: String!) {
+  jobPosting(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId) {
+    id
+    title
+    departmentName
+    teamNames
+    locationName
+    secondaryLocationNames
+    workplaceType
+    employmentType
+    descriptionHtml
+    compensationTierSummary
+    scrapeableCompensationSalarySummary
+  }
+}`;
+
+type AshbyBoardData = {
+  jobBoard?: { jobPostings?: Array<{ id?: string; title?: string }> } | null;
+};
+type AshbyHostedPosting = {
+  id?: string;
+  title?: string;
+  departmentName?: string | null;
+  teamNames?: string[] | null;
+  locationName?: string | null;
+  secondaryLocationNames?: string[] | null;
+  workplaceType?: string | null;
+  employmentType?: string | null;
+  descriptionHtml?: string | null;
+  compensationTierSummary?: string | null;
+  scrapeableCompensationSalarySummary?: string | null;
+};
+type AshbyGraphqlBody<T> = {
+  data?: T;
+  errors?: Array<{ message?: string }>;
+};
+
+async function ashbyGraphql<T>(
+  operationName: string,
+  variables: Record<string, string>,
+  query: string,
+): Promise<
+  { ok: true; body: AshbyGraphqlBody<T>; bytes: number } | FetchFailure
+> {
+  const res = await fetchText(`${ASHBY_GRAPHQL_URL}?op=${operationName}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ operationName, variables, query }),
+  });
+  if (!res.ok) return res;
+  try {
+    return {
+      ok: true,
+      body: JSON.parse(res.text) as AshbyGraphqlBody<T>,
+      bytes: res.text.length,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: `${ASHBY_GRAPHQL_URL}: invalid JSON`,
+      transient: false,
+    };
+  }
+}
+
+async function fetchAllAshby(
+  slug: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
+  const apiUrl = `https://api.ashbyhq.com/posting-api/job-board/${slug}?includeCompensation=true`;
+  const res = await fetchText(apiUrl, {
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    return res.status === 404
+      ? await fetchAshbyHostedBoard(slug, opts)
+      : boardFetchFailed("ashby", res);
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(res.text);
+  } catch {
+    return { ok: false, error: `ashby ${apiUrl}: invalid JSON` };
+  }
+  return {
+    ok: true,
+    data: {
+      ...parseAshby(data, slug),
+      diagnostics: {
+        provider: "ashby",
+        fetchedUrl: apiUrl,
+        pageLength: res.text.length,
+        pageSnippet: res.text.slice(0, 400),
+      },
+    },
+  };
+}
+
+async function fetchAshbyHostedBoard(
+  slug: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
+  const list = await ashbyGraphql<AshbyBoardData>(
+    "ApiJobBoardWithTeams",
+    { organizationHostedJobsPageName: slug },
+    ASHBY_BOARD_QUERY,
+  );
+  if (!list.ok) return boardFetchFailed("ashby hosted board", list);
+  const board = list.body.data?.jobBoard;
+  if (!board) {
+    return { ok: false, error: `ashby: no job board named "${slug}"` };
+  }
+  const listed = (board.jobPostings ?? []).filter(
+    (p): p is { id: string; title?: string } => typeof p.id === "string",
+  );
+  const capped = listed.slice(0, jobCap(ASHBY_MAX_DETAIL_JOBS, opts));
+
+  const postings: AbJob[] = [];
+  for (let i = 0; i < capped.length; i += ASHBY_DETAIL_CONCURRENCY) {
+    const chunk = capped.slice(i, i + ASHBY_DETAIL_CONCURRENCY);
+    const settled = await Promise.allSettled(
+      chunk.map((p) => fetchAshbyHostedPosting(slug, p.id)),
+    );
+    for (const s of settled) {
+      if (s.status === "fulfilled" && s.value) postings.push(s.value);
+    }
+  }
+
+  const company = parseAshby({ jobs: postings }, slug);
+  return {
+    ok: true,
+    data: {
+      ...company,
+      diagnostics: {
+        provider: "ashby",
+        fetchedUrl: ASHBY_GRAPHQL_URL,
+        pageLength: list.bytes,
+        pageSnippet: JSON.stringify(listed.slice(0, 3)),
+        ...(listed.length > company.jobs.length
+          ? { truncatedAt: company.jobs.length }
+          : {}),
+      },
+    },
+  };
+}
+
+// Reshaped into the posting API's row so both sources go through the one
+// field mapping in parseAshby.
+async function fetchAshbyHostedPosting(
+  slug: string,
+  jobPostingId: string,
+): Promise<AbJob | null> {
+  const res = await ashbyGraphql<{ jobPosting?: AshbyHostedPosting | null }>(
+    "ApiJobPosting",
+    { organizationHostedJobsPageName: slug, jobPostingId },
+    ASHBY_POSTING_QUERY,
+  );
+  if (!res.ok) return null;
+  const p = res.body.data?.jobPosting;
+  if (!p?.title) return null;
+  return {
+    id: jobPostingId,
+    title: p.title,
+    jobUrl: `https://jobs.ashbyhq.com/${slug}/${jobPostingId}`,
+    department: p.departmentName ?? undefined,
+    team: p.teamNames?.[0],
+    location: p.locationName ?? undefined,
+    secondaryLocations: (p.secondaryLocationNames ?? []).map((location) => ({
+      location,
+    })),
+    employmentType: p.employmentType ?? undefined,
+    workplaceType: p.workplaceType ?? undefined,
+    descriptionHtml: p.descriptionHtml ?? undefined,
+    compensation: {
+      compensationTierSummary: p.compensationTierSummary,
+      scrapeableCompensationSalarySummary:
+        p.scrapeableCompensationSalarySummary,
+    },
+  };
+}
+
+// -- application questions ------------------------------------------------
 //
 // Ashby's documented `jobPosting.info` API requires an org API key, which we
 // don't have. The hosted job board at jobs.ashbyhq.com/<slug> is a Vite/Apollo
@@ -235,25 +440,12 @@ async function postAshbyQuery(
   jobPostingId: string,
   query: string,
 ): Promise<AshbyResponse | { httpError: string }> {
-  const res = await fetch(
-    "https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        "User-Agent": "HankBot/0.1",
-      },
-      body: JSON.stringify({
-        operationName: "ApiJobPosting",
-        variables: { organizationHostedJobsPageName: slug, jobPostingId },
-        query,
-      }),
-      signal: scrapeFetchSignal(20_000),
-    },
+  const res = await ashbyGraphql<AshbyResponse["data"]>(
+    "ApiJobPosting",
+    { organizationHostedJobsPageName: slug, jobPostingId },
+    query,
   );
-  if (!res.ok) return { httpError: `${res.status} ${res.statusText}` };
-  return (await res.json()) as AshbyResponse;
+  return res.ok ? res.body : { httpError: res.error };
 }
 
 // An open-ended "additional information / additional attachments / anything
@@ -377,14 +569,16 @@ async function fetchAshbyQuestions(
 
 export const ashby: AtsProviderModule = {
   provider: "ashby",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(ASHBY_RE) ?? url.match(ASHBY_API_RE);
     if (!m) return null;
     const slug = m[1];
     return {
       provider: "ashby",
-      jsonUrl: `https://api.ashbyhq.com/posting-api/job-board/${slug}?includeCompensation=true`,
-      parse: (data) => parseAshby(data, slug),
+      boardUrl: `https://jobs.ashbyhq.com/${slug}`,
+      fetchedUrl: `https://api.ashbyhq.com/posting-api/job-board/${slug}`,
+      fetchAll: (opts) => fetchAllAshby(slug, opts),
     };
   },
   matchesQuestions(url) {

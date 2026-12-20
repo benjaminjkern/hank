@@ -1,7 +1,14 @@
 import { htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
@@ -165,19 +172,23 @@ function icimsJobToScraped(origin: string, d: IcimsJobData): ScrapedJob | null {
   };
 }
 
-async function fetchAllIcims(origin: string): Promise<ScrapeResult> {
+async function fetchAllIcims(
+  origin: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
+  const cap = jobCap(ICIMS_MAX_JOBS, opts);
   const jobs: ScrapedJob[] = [];
   let total = 0;
   let companyName = "";
   let firstSnippet = "";
   let bytes = 0;
   let page = 1;
-  while (jobs.length < ICIMS_MAX_JOBS) {
+  while (jobs.length < cap) {
     const url = `${origin}/api/jobs?page=${page}&limit=${ICIMS_PAGE_LIMIT}`;
     const res = await fetchText(url, {
       headers: { Accept: "application/json" },
     });
-    if (!res.ok) return { ok: false, error: `icims list ${res.error}` };
+    if (!res.ok) return boardFetchFailed("icims list", res);
     bytes += res.text.length;
     if (!firstSnippet) firstSnippet = res.text.slice(0, 400);
     let parsed: IcimsListResponse;
@@ -194,7 +205,7 @@ async function fetchAllIcims(origin: string): Promise<ScrapeResult> {
     else if (typeof parsed.count === "number") total = parsed.count;
     if (batch.length === 0) break;
     for (const entry of batch) {
-      if (jobs.length >= ICIMS_MAX_JOBS) break;
+      if (jobs.length >= cap) break;
       const d = entry?.data;
       if (!d) continue;
       if (!companyName) {
@@ -240,6 +251,7 @@ async function fetchAllIcims(origin: string): Promise<ScrapeResult> {
 
 export const icims: AtsProviderModule = {
   provider: "icims",
+  tenantBoards: false,
   detect(url) {
     if (!ICIMS_API_RE.test(url)) return null;
     // Canonical iCIMS (Jibe) board URL — `{origin}/api/jobs`. The hunter stores
@@ -252,8 +264,9 @@ export const icims: AtsProviderModule = {
     }
     return {
       provider: "icims",
+      boardUrl: `${origin}/api/jobs`,
       fetchedUrl: `${origin}/api/jobs`,
-      fetchAll: () => fetchAllIcims(origin),
+      fetchAll: (opts) => fetchAllIcims(origin, opts),
     };
   },
 };

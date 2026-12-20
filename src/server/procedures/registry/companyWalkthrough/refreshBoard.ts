@@ -45,7 +45,7 @@ export function isScrapeStale(lastScrapedJobsAt: Date | null): boolean {
 // The block note is user-facing: it shows on the company page, the dashboard
 // and the set-aside status line, so it says what happened in plain words and
 // never carries the reader's raw error (that goes to the server log).
-function blockNoteFor(kind: ScrapeFailureKind | undefined): string {
+function blockNoteFor(kind: Exclude<ScrapeFailureKind, "transient">): string {
   switch (kind) {
     case "no_reader":
       return "Their careers page isn't a job board I know how to read.";
@@ -53,13 +53,14 @@ function blockNoteFor(kind: ScrapeFailureKind | undefined): string {
       return "The way I was reading their board stopped working.";
     case "upstream":
       return "Their board didn't load when I checked.";
-    default:
-      return "I couldn't read their board.";
   }
 }
 
 type RefreshBoardResult =
-  | { wrapped: true; endedCompanyId: string }
+  // `endedCompanyId` is absent when the walkthrough stops without the company
+  // having been set aside — its board couldn't be reached, which ends this
+  // visit and changes nothing about the company.
+  | { wrapped: true; endedCompanyId?: string }
   // Genuinely-new postings this fetch created. Step 1 narrates "N new"
   // separately from the not-yet-reviewed backlog — labelling both "new" reads
   // as a contradiction ("Found 4 new… first pass over 75 new").
@@ -122,9 +123,23 @@ export async function refreshBoard(
       );
       return { wrapped: false, delta: 0 };
     }
+    // Rate limited, timed out, or their server having a bad minute. None of
+    // that is a fact about the board, so the company keeps its place on the
+    // list and the next visit simply tries again.
+    if (fetched.kind === "transient") {
+      await args.say(
+        statusEvent(
+          `${displayName}'s job board isn't answering right now — nothing's changed on your list, so give it another go in a bit.`,
+        ),
+      );
+      console.warn(
+        `[refreshBoard] ${displayName} board unreachable: ${fetched.error}`,
+      );
+      return { wrapped: true };
+    }
     await args.say(
       statusEvent(
-        `I couldn't reach ${displayName}'s board just now — I'll set it aside until it's readable again.`,
+        `I couldn't read ${displayName}'s board — I'll set it aside until it's readable again.`,
       ),
     );
     // A login or bot wall is a different fact from "we couldn't parse it", and

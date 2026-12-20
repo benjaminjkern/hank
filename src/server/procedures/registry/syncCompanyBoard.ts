@@ -56,9 +56,10 @@ export type SyncCompanyBoardResult =
       // The scrape's start timestamp — also what lastScrapedJobsAt was stamped to.
       scrapeStartedAt: Date;
     }
-  // `kind` is what lets a caller decide whether re-authoring the reader could
-  // help. Only "no_reader" / "reader_broken" are worth escalating to recon; an
-  // upstream blip must not burn an LLM call.
+  // `kind` is what lets a caller decide what a miss means. Only "no_reader" /
+  // "reader_broken" are worth escalating to recon, and "transient" is the one
+  // kind that says nothing about the board, so nothing may set a company aside
+  // on it.
   | { ok: false; error: string; kind: ScrapeFailureKind };
 
 export const runSyncCompanyBoard = procedure(
@@ -74,10 +75,11 @@ export const runSyncCompanyBoard = procedure(
     },
   ): Promise<SyncCompanyBoardResult> => {
     const scrapeStartedAt = new Date();
-    const reader = await loadReader(args.companyId);
+    const { companyName, reader } = await loadBoard(args.companyId);
 
     const scrape = await scrapeUrl(args.sourceUrl, {
       ...(args.signal ? { signal: args.signal } : {}),
+      ...(companyName ? { companyName } : {}),
       // A quarantined plan is skipped, not run — scrapeUrl then falls through to
       // the probe, which may re-derive a working one for free.
       ...(reader?.recipe && !reader.quarantined
@@ -87,7 +89,10 @@ export const runSyncCompanyBoard = procedure(
     });
 
     if (!scrape.ok) {
-      if (reader) {
+      // A board that couldn't be reached this minute is no mark against the
+      // plan that reads it — counting it would quarantine a working reader
+      // after three bad minutes.
+      if (reader && scrape.kind !== "transient") {
         await recordReaderRun(reader.id, { ok: false, structural: false });
       }
       return {
@@ -174,19 +179,23 @@ export const runSyncCompanyBoard = procedure(
 
 // The reader rides on the Company row we'd be reading anyway, so this costs one
 // query rather than a lookup by URL on the hot path.
-async function loadReader(companyId: string): Promise<{
-  id: string;
-  recipe: BoardRecipe | null;
-  quarantined: boolean;
-  // Recon looked at this board and produced no plan. Caching that verdict is
-  // what stops a permanently-unreadable board from re-buying ~25s of
-  // speculative discovery on every staleness tick, forever — the failure has to
-  // be remembered as deliberately as the success.
-  ruledOut: boolean;
-} | null> {
+async function loadBoard(companyId: string): Promise<{
+  companyName: string | null;
+  reader: {
+    id: string;
+    recipe: BoardRecipe | null;
+    quarantined: boolean;
+    // Recon looked at this board and produced no plan. Caching that verdict is
+    // what stops a permanently-unreadable board from re-buying ~25s of
+    // speculative discovery on every staleness tick, forever — the failure has
+    // to be remembered as deliberately as the success.
+    ruledOut: boolean;
+  } | null;
+}> {
   const row = await prisma.company.findUnique({
     where: { id: companyId },
     select: {
+      name: true,
       boardReader: {
         select: {
           id: true,
@@ -197,14 +206,18 @@ async function loadReader(companyId: string): Promise<{
       },
     },
   });
+  const companyName = row?.name ?? null;
   const reader = row?.boardReader;
-  if (!reader) return null;
+  if (!reader) return { companyName, reader: null };
   const recipe = (reader.recipe as BoardRecipe | null) ?? null;
   return {
-    id: reader.id,
-    recipe,
-    quarantined: reader.health === "QUARANTINED",
-    ruledOut:
-      recipe == null && reconOnCooldown(reader.reconnedAt ?? null, nowDate()),
+    companyName,
+    reader: {
+      id: reader.id,
+      recipe,
+      quarantined: reader.health === "QUARANTINED",
+      ruledOut:
+        recipe == null && reconOnCooldown(reader.reconnedAt ?? null, nowDate()),
+    },
   };
 }

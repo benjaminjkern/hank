@@ -5,74 +5,29 @@ import type {
 import { htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
-const WORKDAY_RE =
-  /^https?:\/\/([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/?#]+)/i;
-
-// Workday also serves every board from a shared host,
-// {shard}.myworkdaysite.com/recruiting/{tenant}/{site}, which answers the same
-// /wday/cxs API as the tenant's own {tenant}.{shard}.myworkdayjobs.com host.
-// Rewriting to the tenant host lets one set of patterns handle both.
-const WORKDAY_SITE_HOST_RE =
-  /^https?:\/\/(wd\d+)\.myworkdaysite\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?recruiting\/([a-z0-9-]+)\/([^/?#]+)(.*)$/i;
-
-function toTenantHost(url: string): string {
-  const m = url.match(WORKDAY_SITE_HOST_RE);
-  if (!m) return url;
-  const [, shard, tenant, site, rest] = m;
-  return `https://${tenant}.${shard.toLowerCase()}.myworkdayjobs.com/${site}${rest}`;
-}
-// Pull the canonical Workday board URL out of a fetched careers page's HTML.
-//
-// Workday boards live at {tenant}.{shard}.myworkdayjobs.com/{site}, where the
-// shard (wd1..wd108+) is an unguessable data-center marker and the site is a
-// tenant-chosen slug. Enterprises almost never expose the raw board — they wrap
-// it behind a branded careers domain (lifeatexpediagroup.com, careers.{co}.com)
-// that embeds the real board/API URL in its HTML. The basic-info hunter can't
-// slug-guess these (Expedia is `expedia.wd108/search` — no reasonable guess
-// hits wd108), so the only reliable discovery path is fetch-the-careers-page +
-// extract. This scans the HTML for the first myworkdayjobs URL (either a board
-// URL `/{locale?}/{site}/...` or the SPA's `wday/cxs/{tenant}/{site}/...` API
-// URL) and returns the canonical board URL `{origin}/{site}`, or null.
-const WORKDAY_HOST_IN_HTML_RE =
-  /https?:\/\/([a-z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com(\/[^\s"'<>\\)]*)?/gi;
-
-function workdaySiteFromPath(path: string): string | null {
-  // Drop any query/hash so a board URL like `/{site}?foo` yields a clean site.
-  const segs = path
-    .replace(/[?#].*$/, "")
-    .replace(/^\//, "")
-    .split("/")
-    .filter(Boolean);
-  if (segs.length === 0) return null;
-  // SPA API form: wday/cxs/{tenant}/{site}/jobs — the site is the 4th segment.
-  if (segs[0] === "wday" && segs[1] === "cxs" && segs[3]) return segs[3];
-  // Board form: an optional locale segment (en-US) precedes the site slug.
-  let i = 0;
-  if (/^[a-z]{2}-[A-Z]{2}$/.test(segs[i])) i++;
-  const site = segs[i];
-  // Bare host (no site) or a deep-link into the SPA wrapper isn't a board root.
-  if (!site || site === "wday") return null;
-  return site;
-}
-
-export function extractWorkdayBoardUrlFromHtml(html: string): string | null {
-  for (const m of html.matchAll(WORKDAY_HOST_IN_HTML_RE)) {
-    const tenant = m[1].toLowerCase();
-    const shard = m[2].toLowerCase();
-    const site = workdaySiteFromPath(m[3] ?? "");
-    if (site) return `https://${tenant}.${shard}.myworkdayjobs.com/${site}`;
-  }
-  return null;
-}
 // -- Workday --------------------------------------------------------------
 //
-// Workday's hosted boards live at {tenant}.{shard}.myworkdayjobs.com/{site}
-// (shard is wd1..wd105+, a load-balancer marker that varies per board). The
-// SPA is backed by the unauthenticated `/wday/cxs/...` endpoints:
+// One tenant's board is served from either of two hosts, and a board URL can
+// name either:
+//
+//   {tenant}.{shard}.myworkdayjobs.com/{locale?}/{site}
+//   {shard}.myworkdaysite.com/{locale?}/recruiting/{tenant}/{site}
+//
+// The shard (wd1..wd108+) is an unguessable data-center marker and the site is
+// a tenant-chosen, case-sensitive slug, so a board is found by reading it off a
+// link — never by guessing. Both hosts back their SPA with the same
+// unauthenticated endpoints, on their own origin:
 //
 //   POST /wday/cxs/{tenant}/{site}/jobs       — paged list
 //   GET  /wday/cxs/{tenant}/{site}{externalPath}  — per-job detail
@@ -84,12 +39,70 @@ export function extractWorkdayBoardUrlFromHtml(html: string): string | null {
 // WORKDAY_MAX_DETAIL_JOBS and emit a `truncatedAt` diagnostic so the agent
 // knows the result is partial.
 
+type WorkdayBoard = {
+  // Where this board's API is served: the board's own host.
+  origin: string;
+  tenant: string;
+  site: string;
+  boardUrl: string;
+};
+
+const WORKDAY_JOBS_HOST_RE = /^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com$/;
+const WORKDAY_SITE_HOST_RE = /^wd\d+\.myworkdaysite\.com$/;
+const LOCALE_SEGMENT_RE = /^[a-z]{2}-[A-Z]{2}$/;
+
+// Reads the board — and the posting path, when the URL is one posting's — out
+// of any Workday URL: a board root, a posting, or the API's own `/wday/cxs/…`
+// form, on either host.
+function parseWorkdayUrl(
+  url: string,
+): { board: WorkdayBoard; jobPath: string | null } | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  const jobsHost = WORKDAY_JOBS_HOST_RE.exec(host);
+  if (!jobsHost && !WORKDAY_SITE_HOST_RE.test(host)) return null;
+  const origin = `https://${host}`;
+  const segs = u.pathname.split("/").filter(Boolean);
+
+  const found = (tenant: string, site: string, rest: string[]) => ({
+    board: {
+      origin,
+      tenant,
+      site,
+      boardUrl: jobsHost
+        ? `${origin}/${site}`
+        : `${origin}/recruiting/${tenant}/${site}`,
+    },
+    jobPath: rest[0] === "job" ? `/${rest.join("/")}` : null,
+  });
+
+  if (segs[0] === "wday" && segs[1] === "cxs") {
+    const [, , tenant, site, ...rest] = segs;
+    return tenant && site ? found(tenant, site, rest) : null;
+  }
+
+  let i = LOCALE_SEGMENT_RE.test(segs[0] ?? "") ? 1 : 0;
+  if (jobsHost) {
+    const site = segs[i];
+    // A bare host, or a deep link into the SPA wrapper, isn't a board.
+    if (!site || site === "wday") return null;
+    return found(jobsHost[1], site, segs.slice(i + 1));
+  }
+  if (segs[i] !== "recruiting") return null;
+  i += 1;
+  const tenant = segs[i];
+  const site = segs[i + 1];
+  return tenant && site ? found(tenant, site, segs.slice(i + 2)) : null;
+}
+
 const WORKDAY_PAGE_LIMIT = 20;
 const WORKDAY_MAX_DETAIL_JOBS = 300;
 const WORKDAY_DETAIL_CONCURRENCY = 5;
-
-const WORKDAY_JOB_RE =
-  /^https?:\/\/([a-z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/?#]+)(\/job\/[^?#]+)/i;
 
 type WorkdayListPosting = {
   title?: string;
@@ -131,20 +144,23 @@ type WorkdayDetailResponse = {
   hiringOrganization?: { name?: string };
 };
 
+function workdayListUrl(board: WorkdayBoard): string {
+  return `${board.origin}/wday/cxs/${board.tenant}/${board.site}/jobs`;
+}
+
 async function fetchAllWorkday(
-  tenant: string,
-  shard: string,
-  site: string,
+  board: WorkdayBoard,
+  opts?: FetchAllOpts,
 ): Promise<ScrapeResult> {
-  const origin = `https://${tenant}.${shard}.myworkdayjobs.com`;
-  const listUrl = `${origin}/wday/cxs/${tenant}/${site}/jobs`;
+  const listUrl = workdayListUrl(board);
+  const cap = jobCap(WORKDAY_MAX_DETAIL_JOBS, opts);
 
   const postings: WorkdayListPosting[] = [];
   let offset = 0;
   let total = 0;
   let listBytes = 0;
   let lastListSnippet = "";
-  while (postings.length < WORKDAY_MAX_DETAIL_JOBS) {
+  while (postings.length < cap) {
     const body = JSON.stringify({
       appliedFacets: {},
       limit: WORKDAY_PAGE_LIMIT,
@@ -167,10 +183,11 @@ async function fetchAllWorkday(
       // stored tenant/shard/site is wrong, or the company isn't on Workday at
       // all. The fix is re-resolving the board from the careers page, not
       // retrying — surface that so callers don't mis-attribute it to scraping.
-      const hint = /:\s*422\b/.test(res.error)
-        ? ` — 422 = tenant "${tenant}" is not on shard "${shard}" (wrong tenant/shard/site or the company isn't on Workday); re-resolve the board URL from the careers page (the shard is unguessable)`
-        : "";
-      return { ok: false, error: `workday list ${res.error}${hint}` };
+      const hint =
+        res.status === 422
+          ? ` — 422 = tenant "${board.tenant}" is not served from ${board.origin} (wrong tenant/shard/site or the company isn't on Workday); re-resolve the board URL from the careers page (the shard is unguessable)`
+          : "";
+      return boardFetchFailed("workday list", res, hint);
     }
     listBytes += res.text.length;
     if (!lastListSnippet) lastListSnippet = res.text.slice(0, 400);
@@ -184,7 +201,7 @@ async function fetchAllWorkday(
     const batch = Array.isArray(parsed.jobPostings) ? parsed.jobPostings : [];
     if (batch.length === 0) break;
     for (const p of batch) {
-      if (postings.length >= WORKDAY_MAX_DETAIL_JOBS) break;
+      if (postings.length >= cap) break;
       postings.push(p);
     }
     if (batch.length < WORKDAY_PAGE_LIMIT) break;
@@ -196,7 +213,7 @@ async function fetchAllWorkday(
   for (let i = 0; i < postings.length; i += WORKDAY_DETAIL_CONCURRENCY) {
     const chunk = postings.slice(i, i + WORKDAY_DETAIL_CONCURRENCY);
     const settled = await Promise.allSettled(
-      chunk.map((p) => fetchWorkdayDetail(origin, tenant, site, p)),
+      chunk.map((p) => fetchWorkdayDetail(board, p)),
     );
     for (const s of settled) {
       if (s.status === "fulfilled" && s.value) jobs.push(s.value);
@@ -212,7 +229,7 @@ async function fetchAllWorkday(
   return {
     ok: true,
     data: {
-      companyName: titleCaseSlug(tenant),
+      companyName: titleCaseSlug(board.tenant),
       jobs,
       diagnostics: {
         provider: "workday",
@@ -247,14 +264,16 @@ function workdayCompFromPayRanges(
   return [cur, range, freq].filter(Boolean).join(" ");
 }
 
+function workdayDetailUrl(board: WorkdayBoard, jobPath: string): string {
+  return `${board.origin}/wday/cxs/${board.tenant}/${board.site}${jobPath}`;
+}
+
 async function fetchWorkdayDetail(
-  origin: string,
-  tenant: string,
-  site: string,
+  board: WorkdayBoard,
   posting: WorkdayListPosting,
 ): Promise<ScrapedJob | null> {
   if (!posting.externalPath || !posting.title) return null;
-  const url = `${origin}/wday/cxs/${tenant}/${site}${posting.externalPath}`;
+  const url = workdayDetailUrl(board, posting.externalPath);
   const res = await fetchText(url, {
     headers: { Accept: "application/json" },
   });
@@ -268,7 +287,7 @@ async function fetchWorkdayDetail(
   const info = data.jobPostingInfo;
   if (!info) return null;
   const sourceUrl =
-    info.externalUrl || `${origin}/${site}${posting.externalPath}`;
+    info.externalUrl || `${board.boardUrl}${posting.externalPath}`;
   const locations = [info.location, ...(info.additionalLocations ?? [])].filter(
     Boolean,
   ) as string[];
@@ -316,21 +335,16 @@ type WorkdayQuestionnaire = { id?: string; questions?: WorkdayQuestion[] };
 async function fetchWorkdayQuestions(
   jobSourceUrl: string,
 ): Promise<ApplicationQuestionsEnvelope> {
-  const m = toTenantHost(jobSourceUrl).match(WORKDAY_JOB_RE);
-  if (!m) {
+  const parsed = parseWorkdayUrl(jobSourceUrl);
+  if (!parsed?.jobPath) {
     return {
       status: "error",
       error: `not a recognized workday job url: ${jobSourceUrl}`,
       fetchedAt: new Date().toISOString(),
     };
   }
-  const tenant = m[1];
-  const shard = m[2].toLowerCase();
-  const site = m[3];
-  const externalPath = m[4];
-  const origin = `https://${tenant}.${shard}.myworkdayjobs.com`;
-  const detailUrl = `${origin}/wday/cxs/${tenant}/${site}${externalPath}`;
-  const detailRes = await fetchText(detailUrl, {
+  const { board } = parsed;
+  const detailRes = await fetchText(workdayDetailUrl(board, parsed.jobPath), {
     headers: { Accept: "application/json" },
   });
   if (!detailRes.ok) {
@@ -357,7 +371,7 @@ async function fetchWorkdayQuestions(
   }
   // The questionnaire endpoint sits at the TENANT level — no `/{site}/` segment,
   // unlike the jobs/detail endpoints. Id comes from jobPostingInfo above.
-  const qUrl = `${origin}/wday/cxs/${tenant}/questionnaire/${questionnaireId}`;
+  const qUrl = `${board.origin}/wday/cxs/${board.tenant}/questionnaire/${questionnaireId}`;
   const qRes = await fetchText(qUrl, {
     headers: { Accept: "application/json" },
   });
@@ -394,23 +408,19 @@ async function fetchWorkdayQuestions(
 
 export const workday: AtsProviderModule = {
   provider: "workday",
-  detect(rawUrl) {
-    const url = toTenantHost(rawUrl);
-    const m = url.match(WORKDAY_RE);
-    if (!m) return null;
-    const tenant = m[1];
-    const site = m[2];
-    const shardMatch = url.match(/\.(wd\d+)\.myworkdayjobs\.com/i);
-    const shard = shardMatch ? shardMatch[1].toLowerCase() : "wd1";
-    const origin = `https://${tenant}.${shard}.myworkdayjobs.com`;
+  tenantBoards: true,
+  detect(url) {
+    const board = parseWorkdayUrl(url)?.board;
+    if (!board) return null;
     return {
       provider: "workday",
-      fetchedUrl: `${origin}/wday/cxs/${tenant}/${site}/jobs`,
-      fetchAll: () => fetchAllWorkday(tenant, shard, site),
+      boardUrl: board.boardUrl,
+      fetchedUrl: workdayListUrl(board),
+      fetchAll: (opts) => fetchAllWorkday(board, opts),
     };
   },
   matchesQuestions(url) {
-    return WORKDAY_RE.test(toTenantHost(url));
+    return parseWorkdayUrl(url) !== null;
   },
   fetchQuestions(url) {
     return fetchWorkdayQuestions(url);

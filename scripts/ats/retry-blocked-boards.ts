@@ -9,9 +9,12 @@
 // Three populations, because "unreadable" has three shapes and they need
 // different work:
 //   - HAS a url a WIRED provider owns → nothing is missing; the block is
-//     usually stale. Re-test it and revive. Free.
+//     usually stale. Re-test it and revive. Free. A board that reads but has
+//     nothing posted counts: the revive's re-scrape lands it on caught up.
 //   - HAS a url on file → the board is known, the READER was the missing piece.
-//     Probe it (free), then recon it (--recon).
+//     Follow the page's own link to a wired board if it names one (free), else
+//     probe it (free), then recon it (--recon). Whichever one reads it, the
+//     company is revived.
 //   - NO url on file → the hunt itself gave up, before recon existed. Re-run the
 //     hunt, which now escalates to recon on the careers page it got furthest
 //     with. Costs an LLM call by construction, so it needs --recon too.
@@ -32,6 +35,7 @@ import "dotenv/config";
 import { prisma } from "../../src/server/db/prisma";
 import { reviveCompany } from "../../src/server/entities/companies/resumeCompany";
 import { saveCompanyBoardReader } from "../../src/server/entities/companies/saveCompanyBoardReader";
+import { updateCompanyFields } from "../../src/server/entities/companies/updateCompany";
 import {
   BoardReaderOrigin,
   CompanyBlockReason,
@@ -41,6 +45,8 @@ import { testScrape } from "../../src/server/platform/scrape";
 import { detectAts } from "../../src/server/platform/scrape/ats";
 import { MIN_REAL_JOBS } from "../../src/server/platform/scrape/ats/shared";
 import { probeGenericBoard } from "../../src/server/platform/scrape/generic/genericProbe";
+import { boardIdentifiesCompany } from "../../src/server/platform/scrape/recipe/boardIdentity";
+import { resolveBoardFromCareersPage } from "../../src/server/platform/scrape/resolveBoardFromCareersPage";
 import { runEnrichCompanies } from "../../src/server/procedures/registry/enrichCompanies";
 import { runReconBoard } from "../../src/server/procedures/registry/reconBoard";
 
@@ -54,7 +60,18 @@ const LIMIT =
   Number(process.argv[process.argv.indexOf("--limit") + 1] || "0") || 0;
 
 type Outcome =
-  | { kind: "wired"; jobs: number; provider: string }
+  | { kind: "wired"; jobs: number; sampled: boolean; provider: string }
+  | { kind: "quiet"; jobs: number; provider: string }
+  // The URL on file is the company's careers page, and it names a wired board.
+  | {
+      kind: "linked";
+      jobs: number;
+      sampled: boolean;
+      provider: string;
+      boardUrl: string;
+    }
+  // The board didn't answer this minute. Says nothing about whether it reads.
+  | { kind: "unreachable"; detail: string }
   | { kind: "probe"; jobs: number; family: string; technique: string }
   | { kind: "recon"; jobs: number; note: string }
   | { kind: "rehunt"; sourceUrl: string }
@@ -122,6 +139,7 @@ async function main() {
   }
 
   let readable = 0;
+  let unreachable = 0;
   for (const entry of blocked) {
     const { company, userIds } = entry;
 
@@ -135,8 +153,11 @@ async function main() {
       userIds,
       url: company.sourceUrl,
     });
+    if (outcome.kind === "unreachable") unreachable++;
     if (
       outcome.kind === "wired" ||
+      outcome.kind === "quiet" ||
+      outcome.kind === "linked" ||
       outcome.kind === "probe" ||
       outcome.kind === "recon" ||
       outcome.kind === "rehunt"
@@ -150,9 +171,12 @@ async function main() {
 
   console.log(
     `\n${readable}/${blocked.length} now readable.` +
+      (unreachable > 0
+        ? ` ${unreachable} didn't answer — run again later for those.`
+        : "") +
       (APPLY
-        ? " Readers saved; the companies stay BLOCKED until someone revives them — reviving now re-scrapes through the new reader.\n"
-        : " Nothing written. Re-run with --apply to save the readers.\n"),
+        ? " Companies a wired provider or a re-hunt reads are revived. A board the probe or recon learned keeps its set-aside with the reader saved, so reviving it re-scrapes through the new reader.\n"
+        : " Nothing written. Re-run with --apply to revive and save the readers.\n"),
   );
   await prisma.$disconnect();
 }
@@ -182,7 +206,7 @@ async function tryCompany(args: {
   // escalates to recon against the careers page it gets furthest with, which is
   // the only way this class of company is reachable — nothing downstream can
   // help a company that never got a sourceUrl.
-  if (!args.url) return await rehunt(args);
+  if (!args.url) return await rehunt(args, "no URL on file");
 
   // A wired provider owns this URL, so a learned reader is not what's missing —
   // and probing it anyway would paper over the real problem with a worse
@@ -191,36 +215,94 @@ async function tryCompany(args: {
   // has re-examined it, which is the cheapest fix available here.
   if (detectAts(args.url)) {
     const check = await testScrape(args.url);
-    if (check.ok && check.jobCount >= MIN_REAL_JOBS) {
+    if (check.ok) {
       if (APPLY) await reviveAll(args);
-      return {
-        kind: "wired",
-        jobs: check.jobCount,
-        provider: check.provider,
-      };
+      return check.jobCount >= MIN_REAL_JOBS
+        ? {
+            kind: "wired",
+            jobs: check.jobCount,
+            sampled: check.truncatedAt != null,
+            provider: check.provider,
+          }
+        : { kind: "quiet", jobs: check.jobCount, provider: check.provider };
+    }
+    if (check.transient) {
+      return { kind: "unreachable", detail: check.error.slice(0, 90) };
     }
     // The provider is wired but the board genuinely doesn't answer — a moved
     // board needs a fresh hunt, everything else is a real provider-level
     // problem this script shouldn't paper over.
-    if (/404|not found/i.test(check.ok ? "" : check.error)) {
-      return await rehunt(args);
+    if (/404|not found|no job board named/i.test(check.error)) {
+      return await rehunt(args, "the board on file is gone");
     }
     return {
       kind: "skipped",
-      why: `wired provider, still failing: ${(check.ok ? "" : check.error).slice(0, 90)}`,
+      why: `wired provider, still failing: ${check.error.slice(0, 90)}`,
     };
   }
 
-  const probed = await probeGenericBoard(args.url);
+  // The URL on file is a page rather than a board, and a careers page usually
+  // names the board behind it. A wired provider reads that board far better
+  // than anything inferred from the page, so it is asked first.
+  const resolved = await resolveBoardFromCareersPage(args.url);
+  if (resolved.ok && resolved.board.provider !== "recipe") {
+    const { boardUrl, provider, jobCount, truncatedAt } = resolved.board;
+    const holder = await prisma.company.findUnique({
+      where: { sourceUrl: boardUrl },
+      select: { id: true, name: true },
+    });
+    if (holder && holder.id !== args.companyId) {
+      return {
+        kind: "skipped",
+        why: `its careers page points at ${boardUrl}, which "${holder.name}" already holds — merge the two by hand`,
+      };
+    }
+    if (APPLY) {
+      await updateCompanyFields({
+        companyId: args.companyId,
+        patch: { url: boardUrl },
+      });
+      await reviveAll(args);
+    }
+    return {
+      kind: "linked",
+      jobs: jobCount,
+      sampled: truncatedAt != null,
+      provider,
+      boardUrl,
+    };
+  }
+
+  const probed = await probeGenericBoard(args.url, {
+    companyName: args.companyName,
+  });
   if (probed.ok) {
+    const sampleJobUrls = probed.data.jobs.slice(0, 5).map((j) => j.sourceUrl);
     if (APPLY) {
       await saveCompanyBoardReader({
         companyId: args.companyId,
         sourceUrl: args.url,
         recipe: probed.recipe,
         origin: BoardReaderOrigin.PROBE,
+        sampleJobUrls,
       });
     }
+    // The save refuses a board that isn't this company's and stores the
+    // refusal; asking the same question here is what keeps the report honest
+    // in a dry run too.
+    const identity = boardIdentifiesCompany({
+      companyName: args.companyName,
+      boardUrl: args.url,
+      sampleJobUrls,
+    });
+    if (!identity.ok) {
+      return {
+        kind: "miss",
+        detail: `the probe read ${probed.data.jobs.length} postings, but not this company's — ${identity.reason}`,
+      };
+    }
+    // A reader is on file now, so the set-aside says something untrue.
+    if (APPLY) await reviveAll(args);
     return {
       kind: "probe",
       jobs: probed.data.jobs.length,
@@ -229,6 +311,9 @@ async function tryCompany(args: {
     };
   }
 
+  if (!resolved.ok && resolved.transient) {
+    return { kind: "unreachable", detail: resolved.reason.slice(0, 90) };
+  }
   if (!WITH_RECON) {
     return { kind: "miss", detail: probed.tried.join(" | ") };
   }
@@ -253,6 +338,7 @@ async function tryCompany(args: {
   });
   switch (recon.kind) {
     case "learned":
+      await reviveAll(args);
       return { kind: "recon", jobs: recon.jobCount, note: recon.note };
     case "needs_browser":
       return { kind: "needs_browser", note: recon.note };
@@ -273,26 +359,26 @@ async function reviveAll(args: {
   }
 }
 
-// Re-run the URL hunt for a company that never got a board. `force` because
-// basicInfoHuntedAt is already stamped from the failed hunt — without it the
-// chain would skip straight past.
-async function rehunt(args: {
-  companyId: string;
-  companyName: string;
-  companySlug: string;
-  userId: string;
-  userIds: string[];
-}): Promise<Outcome> {
+// Re-run the URL hunt for a company with no board on file, or one whose board
+// is gone. `force` because basicInfoHuntedAt is already stamped from the failed
+// hunt — without it the chain would skip straight past.
+async function rehunt(
+  args: {
+    companyId: string;
+    companyName: string;
+    companySlug: string;
+    userId: string;
+    userIds: string[];
+  },
+  why: string,
+): Promise<Outcome> {
   if (!WITH_RECON) {
-    return {
-      kind: "skipped",
-      why: "no URL on file — needs --recon to re-hunt",
-    };
+    return { kind: "skipped", why: `${why} — needs --recon to re-hunt` };
   }
   if (!APPLY) {
     return {
       kind: "skipped",
-      why: "no URL on file — re-hunt writes, so it needs --apply",
+      why: `${why} — re-hunt writes, so it needs --apply`,
     };
   }
 
@@ -327,8 +413,8 @@ async function rehunt(args: {
   return {
     kind: "miss",
     detail:
-      outcome?.kind === "cannot_scrape"
-        ? outcome.reason
+      outcome?.kind === "cannot_scrape" || outcome?.kind === "no_board"
+        ? `${outcome.kind}: ${outcome.reason}`
         : `re-hunt returned ${outcome?.kind ?? "nothing"}`,
   };
 }
@@ -336,7 +422,13 @@ async function rehunt(args: {
 function describe(o: Outcome): string {
   switch (o.kind) {
     case "wired":
-      return `READABLE (${o.provider}) — ${o.jobs} jobs; the block was stale, company revived`;
+      return `READABLE (${o.provider}) — ${o.sampled ? `${o.jobs}+` : o.jobs} jobs; the block was stale${APPLY ? ", company revived" : ""}`;
+    case "quiet":
+      return `READABLE (${o.provider}) — board answers with ${o.jobs} posting${o.jobs === 1 ? "" : "s"}; ${APPLY ? "company revived, and its" : "a revive's"} re-scrape lands it on caught up`;
+    case "linked":
+      return `READABLE (${o.provider}) — its careers page points at ${o.boardUrl}, ${o.sampled ? `${o.jobs}+` : o.jobs} jobs${APPLY ? "; board saved, company revived" : ""}`;
+    case "unreachable":
+      return `no answer right now — ${o.detail}`;
     case "probe":
       return `READABLE (probe) — ${o.jobs} jobs via ${o.technique} [${o.family}]`;
     case "recon":

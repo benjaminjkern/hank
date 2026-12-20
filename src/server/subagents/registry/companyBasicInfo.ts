@@ -11,10 +11,15 @@
 //
 // On success the sub-agent emits `report_basic_info({outcome: "found", ...})`
 // and the caller commits sourceUrl + canonicalName + description + a
-// short note under `companies/{slug}.md`. On exhaustion it emits
-// `report_basic_info({outcome: "cannot_scrape", reason})` and the caller
-// marks the company BLOCKED (blockReason=CANNOT_SCRAPE) — the stub stays so the
-// user can later supply a URL by hand.
+// short note under `companies/{slug}.md`.
+//
+// A hunt that doesn't end in a working board has to say WHICH way it didn't,
+// because the three are different facts about the company and only one of them
+// is a failure to read anything:
+//   - `no_openings`   the real board reads fine and lists almost nothing
+//   - `no_board`      there is nothing to read, and trying harder won't help
+//   - `cannot_scrape` there's a board (or might be) and we couldn't read it
+// What each one does to the company is the caller's business (enrichOne).
 //
 // Judgement-class rather than a front-loaded transform because the search space
 // is wide (each name maps to many possible slugs / domains / search queries) and
@@ -74,6 +79,25 @@ type BasicInfoFound = {
   jobCount: number;
 };
 
+// The company's own board, confirmed from their own site, with fewer postings
+// on it than counts as a working board. Carries everything `found` does: it IS
+// a found board, and the caller commits it the same way.
+type BasicInfoNoOpenings = {
+  outcome: "no_openings";
+  sourceUrl: string;
+  canonicalName: string;
+  shortDescription: string;
+  longNotes: string | null;
+};
+
+type BasicInfoNoBoard = {
+  outcome: "no_board";
+  // Shown to the user as the reason the company is set aside.
+  reason: string;
+  // Set when this is a brand whose roles are only posted by a parent company.
+  parentCompany: string | null;
+};
+
 type BasicInfoCannotScrape = {
   outcome: "cannot_scrape";
   reason: string;
@@ -106,33 +130,43 @@ type BasicInfoAmbiguous = {
 };
 
 export type CompanyBasicInfoOutput =
-  BasicInfoFound | BasicInfoCannotScrape | BasicInfoAmbiguous;
+  | BasicInfoFound
+  | BasicInfoNoOpenings
+  | BasicInfoNoBoard
+  | BasicInfoCannotScrape
+  | BasicInfoAmbiguous;
 
 const REPORT_BASIC_INFO_SCHEMA: SubAgentOutputSchema = {
   name: "report_basic_info",
   description:
-    "Emit the basic-info hunter's final outcome. Set outcome='found' when you have a careers URL that test_scrape verified produces ≥2 real jobs (1 can be a dummy/template — verify with sampleTitles). Set outcome='ambiguous' when the queried name maps to ≥2 DIFFERENT real companies (each with a working board) and the provided context doesn't tell you which one the user meant — return the candidates so the user can pick, rather than guessing. Set outcome='cannot_scrape' only after you've exhausted every reasonable strategy: probe_ats, at least one web_search for the company's ATS, fetching their homepage to look for an ATS link, and running test_scrape on the company's careers page itself (that's what resolves enterprise Workday / iCIMS boards). Premature cannot_scrape is the most common failure mode here — keep trying.",
+    "Emit the basic-info hunter's final outcome. Set outcome='found' when you have a careers URL that test_scrape verified produces ≥2 real jobs (1 can be a dummy/template — verify with sampleTitles). Set outcome='ambiguous' when the queried name maps to ≥2 DIFFERENT real companies (each with a working board) and the provided context doesn't tell you which one the user meant — return the candidates so the user can pick, rather than guessing. Set outcome='no_openings' when the company's OWN site leads to a board that test_scrape read fine and that lists 0 or 1 postings — their real board, with nothing open. Set outcome='no_board' when you have READ that there is no board to find: they take applications by email or referral only, have no careers page, have shut down, or are a brand whose roles are posted only by a parent company. Set outcome='cannot_scrape' only after you've exhausted every reasonable strategy: probe_ats, at least one web_search for the company's ATS, fetching their homepage to look for an ATS link, and running test_scrape on the company's careers page itself (that's what resolves enterprise Workday / iCIMS boards). Premature cannot_scrape is the most common failure mode here — keep trying.",
   inputSchema: {
     type: "object",
     properties: {
       outcome: {
         type: "string",
-        enum: ["found", "cannot_scrape", "ambiguous"],
+        enum: [
+          "found",
+          "no_openings",
+          "no_board",
+          "cannot_scrape",
+          "ambiguous",
+        ],
       },
       sourceUrl: {
         type: "string",
         description:
-          "Required when outcome='found'. The careers URL that test_scrape returned ≥2 jobs for. Prefer the canonical ATS URL (jobs.lever.co/<slug>, boards.greenhouse.io/<slug>, jobs.ashbyhq.com/<slug>) over a bespoke /careers redirect.",
+          "Required when outcome='found' or 'no_openings'. The board URL test_scrape told you to report — for 'found' the one that returned ≥2 jobs, for 'no_openings' the one it said reads fine with fewer. Prefer the canonical ATS URL (jobs.lever.co/<slug>, boards.greenhouse.io/<slug>, jobs.ashbyhq.com/<slug>) over a bespoke /careers redirect.",
       },
       canonicalName: {
         type: "string",
         description:
-          "Required when outcome='found', and worth filling on 'cannot_scrape' too if you worked out who they are. The company's actual brand name as you'd display it on a page (\"Cognition Labs\", not \"cognition-ai\"). Don't slug-derive — use what web_search shows you, or what the ATS board's header says.",
+          "Required when outcome='found' or 'no_openings', and worth filling on 'cannot_scrape' too if you worked out who they are. The company's actual brand name as you'd display it on a page (\"Cognition Labs\", not \"cognition-ai\"). Don't slug-derive — use what web_search shows you, or what the ATS board's header says.",
       },
       shortDescription: {
         type: "string",
         description:
-          "Required when outcome='found'. One-line factual blurb for the company panel header: stage, sector, what they do. ≤120 chars. Example: \"Series B data-infra company; pipelines + observability for analytics teams\".",
+          "Required when outcome='found' or 'no_openings'. One-line factual blurb for the company panel header: stage, sector, what they do. ≤120 chars. Example: \"Series B data-infra company; pipelines + observability for analytics teams\".",
       },
       longNotes: {
         type: "string",
@@ -142,7 +176,12 @@ const REPORT_BASIC_INFO_SCHEMA: SubAgentOutputSchema = {
       reason: {
         type: "string",
         description:
-          "Required when outcome='cannot_scrape'. One sentence on what you tried and why nothing worked. Be specific — e.g. \"No matching greenhouse/lever/ashby/workable slug; web_search returned only third-party aggregators; homepage has no careers link.\" The user will see this if they ask why.",
+          "Required when outcome='cannot_scrape' or 'no_board'. For 'cannot_scrape': one sentence on what you tried and why nothing worked. Be specific — e.g. \"No matching greenhouse/lever/ashby/workable slug; web_search returned only third-party aggregators; homepage has no careers link.\" For 'no_board': one plain sentence saying what you READ, written for the user, who sees it verbatim on the company's page — e.g. \"Their careers page asks applicants to email a résumé; there are no listed openings.\" or \"Their site has no careers page.\" No tool names, no ATS vendor names, no URLs.",
+      },
+      parentCompany: {
+        type: "string",
+        description:
+          "Only with outcome='no_board', and only when this is a brand or subsidiary whose roles are posted solely on a PARENT company's board. The parent's name as the user would recognize it (\"Alphabet\", not a slug). Omit in every other case.",
       },
       bestCandidateUrl: {
         type: "string",
@@ -183,6 +222,7 @@ const REPORT_BASIC_INFO_SCHEMA: SubAgentOutputSchema = {
 type BasicInfoFinalInput = {
   outcome?: string;
   sourceUrl?: string;
+  parentCompany?: string;
   bestCandidateUrl?: string;
   canonicalName?: string;
   shortDescription?: string;
@@ -211,7 +251,7 @@ export const companyBasicInfoSubAgent: SubAgentDef<
   reasoning: {
     mode: "scratchpad",
     guidance:
-      "Before you emit an outcome, account for what you actually did. List the strategies you ran and what each returned: probe_ats, web_search for the company's ATS, fetching the homepage and looking for a careers/jobs link, test_scrape on the careers page itself. For 'found', name the URL and the test_scrape result that verified it (how many real jobs, and which sampleTitles convinced you they aren't dummies) — and separate what you VERIFIED from what you inferred, since the canonical name and description must come from something you read, not from the slug. For 'ambiguous', name the ≥2 distinct real companies and say why the provided context doesn't pick one. For 'cannot_scrape', go back through the list above: any strategy you have NOT tried yet means you are not done — try it instead of concluding.",
+      "Before you emit an outcome, account for what you actually did. List the strategies you ran and what each returned: probe_ats, web_search for the company's ATS, fetching the homepage and looking for a careers/jobs link, test_scrape on the careers page itself. For 'found', name the URL and the test_scrape result that verified it (how many real jobs, and which sampleTitles convinced you they aren't dummies) — and separate what you VERIFIED from what you inferred, since the canonical name and description must come from something you read, not from the slug. For 'ambiguous', name the ≥2 distinct real companies and say why the provided context doesn't pick one. For 'no_openings', name the test_scrape result that said the board reads fine with fewer than 2 postings, and what on the company's OWN site pointed you at that board — a board you only reached by guessing a slug doesn't qualify. For 'no_board', quote what you read that says there is nothing to find; not finding a board is not the same as reading that there isn't one. For 'cannot_scrape', go back through the list above: any strategy you have NOT tried yet means you are not done — try it instead of concluding.",
   },
   maxTurns: MAX_TURNS,
   system: buildSystemPrompt,
@@ -257,6 +297,32 @@ function validateOutput(input: BasicInfoFinalInput): CompanyBasicInfoOutput {
       // canonical real scrape; the hunter doesn't need to re-emit them.
       provider: "unknown",
       jobCount: 0,
+    };
+  }
+  if (input.outcome === "no_openings") {
+    if (!input.sourceUrl || !input.canonicalName || !input.shortDescription) {
+      throw new Error(
+        "basic-info hunter emitted outcome=no_openings but is missing sourceUrl, canonicalName, or shortDescription",
+      );
+    }
+    return {
+      outcome: "no_openings",
+      sourceUrl: input.sourceUrl.trim(),
+      canonicalName: input.canonicalName,
+      shortDescription: input.shortDescription,
+      longNotes: input.longNotes?.trim() ? input.longNotes.trim() : null,
+    };
+  }
+  if (input.outcome === "no_board") {
+    if (!input.reason?.trim()) {
+      throw new Error(
+        "basic-info hunter emitted outcome=no_board without saying what it read",
+      );
+    }
+    return {
+      outcome: "no_board",
+      reason: input.reason.trim(),
+      parentCompany: input.parentCompany?.trim() || null,
     };
   }
   if (input.outcome === "ambiguous") {
@@ -324,11 +390,13 @@ If the input includes a **candidate board URL**, the discovery step already foun
    - \`"<Company Name>" jobs site:greenhouse.io OR site:lever.co OR site:ashbyhq.com\`
    Read the snippets; pluck out ATS URLs and test_scrape them. **max 5 web_search uses per hunt.**
 
-3. **Fetch the company's homepage** with fetch_url and scan the result for ATS links. Look for: \`href="boards.greenhouse.io/..."\`, \`href="jobs.lever.co/..."\`, \`href="jobs.ashbyhq.com/..."\`, or a "Careers" / "Jobs" / "We're hiring" anchor that leads to one. Follow the chain.
+3. **Find the company's careers page and run test_scrape on it.** test_scrape reads the page and follows its own links and embeds to whichever board we know how to read — a "View openings" button, an embedded board script, a link per posting — so you don't have to spot the board's address by eye. Use fetch_url on the homepage when you need to FIND the careers page first: look for a "Careers" / "Jobs" / "We're hiring" anchor and follow it.
 
 4. **Enterprise ATSes (Workday / iCIMS) — point \`test_scrape\` at the CAREERS PAGE, not a guessed slug.** Big/established companies (FAANG-adjacent, F500, enterprises) are disproportionately on Workday or iCIMS and rarely on greenhouse/lever/ashby, and neither can be slug-guessed: a Workday board lives at \`{tenant}.{shard}.myworkdayjobs.com/{site}\` where the shard is an unguessable data-center number (Expedia is \`expedia.wd108/search\`), and a modern iCIMS site is an Angular app on a per-company domain (\`careers.{company}.com\`) whose jobs API is at \`{origin}/api/jobs\`. So when steps 1-3 miss for a company that clearly has many openings — or whenever a web_search / fetch_url shows ANY hint of either (a \`myworkdayjobs.com\` link, "powered by Workday", an \`icims.com\` link, "powered by iCIMS", \`ats_code: icims\`) — call **test_scrape on the company's careers page**: its homepage, a "Life at {Company}" page, or \`careers.{company}.com\`. When the URL isn't itself a board, test_scrape reads the page, extracts the real board behind it, verifies it scrapes, and tells you the board URL. Report THAT URL as sourceUrl, not the page you passed in. (Not covered: the older standalone \`careers-{co}.icims.com/jobs/search\` boards, which have no JSON API — see the iCIMS note below.)
 
 **test_scrape must return ≥2 real jobs**, with sample titles that look like real role titles (e.g. "Senior Backend Engineer", "Staff Product Designer") — not "Open Application" or "Don't see your role?" template entries. A single-job board is suspicious; one-real-one-template boards still count if the real one looks legitimate.
+
+**"Couldn't be reached right now" is not a result.** When test_scrape reports a board as temporarily unreachable (a rate limit, a timeout, a server error), you have learned nothing about that board. Try it once more. If it still can't be reached and everything else says it is this company's board, report outcome="cannot_scrape" with **bestCandidateUrl set to that board** and say it was unreachable — it gets re-checked on its own. Never describe an unreachable board as unreadable, and never go looking for a worse board because the right one was busy.
 
 When you find the winner, emit **report_basic_info** with:
 - outcome: "found"
@@ -345,6 +413,15 @@ Sometimes a name maps to **two or more different real companies, each with a wor
 
 Only do this for a TRUE collision (different companies). If the context or candidate URL already tells you which company is meant, just report outcome="found" — don't punt an easy call to the user. And if only one real company matches and the others are template/empty boards, that's not ambiguity — report the real one.
 
+# When there are no jobs to find — say which kind of nothing
+
+Three different things can be true when a hunt doesn't end in a working board, and they are reported differently because they mean different things for the user:
+
+- **no_openings** — you found their REAL board and it's nearly empty. test_scrape says the board "reads fine" and lists 0 or 1 postings, AND the company's own site is what led there: test_scrape on their careers page resolved it, or you saw their page link to it. Report it with sourceUrl (the board URL test_scrape named), canonicalName and shortDescription, exactly as you would a found board. A company between hiring rounds is not a broken board.
+  **A board you reached by GUESSING a slug does not qualify.** An empty board at a guessed slug is usually an abandoned account or another company's — a company's real board can hold hundreds of roles while a stale one under the obvious slug sits empty. Confirm from their own site before believing an empty board.
+- **no_board** — you READ that there is nothing to find. Their careers page tells applicants to send an email or reach out; their site has no careers or jobs page at all; the company has shut down or been absorbed; or it's a brand whose roles are posted only on a parent company's board (then name the parent in parentCompany). This needs something you actually read on their own site or in search results — a run of misses is not evidence that no board exists.
+- **cannot_scrape** — there is a careers page that lists roles (or you couldn't establish whether there is), and nothing could read it. This is the only one of the three that is a failure, and the only one that needs the checklist below.
+
 # When to give up
 
 **Don't give up early.** CANNOT_SCRAPE is the answer only after:
@@ -353,11 +430,11 @@ Only do this for a TRUE collision (different companies). If the context or candi
 3. Fetched the homepage at least once looking for ATS links, AND
 4. Ran **test_scrape on the company's careers page itself** (homepage / "Life at {Company}" / \`careers.{company}.com\`) — that's what resolves an enterprise Workday or iCIMS board, and it's the step most often skipped. Do this for any company big enough to plausibly be on one, and ALWAYS when you saw a Workday or iCIMS hint.
 
-If all strategies fail, emit report_basic_info with outcome="cannot_scrape", a one-sentence reason that names what you tried, and — importantly — **bestCandidateUrl: the careers page you got furthest with**, even though it wouldn't scrape. A page that visibly lists their roles but that test_scrape couldn't read is exactly what to put there; it's what makes the board reachable later. Fill canonicalName / shortDescription too if you worked out who the company is. (Exception: the sub-brand-with-no-own-board case above is a deliberate cannot_scrape that names the parent — not a give-up.)
+If all strategies fail, emit report_basic_info with outcome="cannot_scrape", a one-sentence reason that names what you tried, and — importantly — **bestCandidateUrl: the careers page you got furthest with**, even though it wouldn't scrape. A page that visibly lists their roles but that test_scrape couldn't read is exactly what to put there; it's what makes the board reachable later. Fill canonicalName / shortDescription too if you worked out who the company is.
 
 # iCIMS boards
 
-**iCIMS specifically:** iCIMS careers pages show \`icims.com\` links or "powered by iCIMS". The modern iCIMS career-site product (branded \`careers.{company}.com\` Angular app) **IS supported** — run test_scrape on that careers URL (step 4 above), not cannot_scrape. Only fall back to cannot_scrape for the *older* standalone \`careers-{co}.icims.com/jobs/search\` boards that have no \`/api/jobs\` API (test_scrape reports "no board found" for those — they'd need a headless render we haven't built). Don't pad cannot_scrape just because a hunt failed for a company that simply has no public board.
+**iCIMS specifically:** iCIMS careers pages show \`icims.com\` links or "powered by iCIMS". The modern iCIMS career-site product (branded \`careers.{company}.com\` Angular app) **IS supported** — run test_scrape on that careers URL (step 4 above), not cannot_scrape. Only fall back to cannot_scrape for the *older* standalone \`careers-{co}.icims.com/jobs/search\` boards that have no \`/api/jobs\` API (test_scrape reports "no board found" for those — they'd need a headless render we haven't built). A company that simply has no public board is outcome="no_board", not cannot_scrape.
 
 # What you DON'T do
 

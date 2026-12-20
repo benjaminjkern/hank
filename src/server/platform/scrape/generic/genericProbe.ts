@@ -62,11 +62,19 @@ export type ProbeOutcome =
   | { ok: true; recipe: BoardRecipe; data: ScrapedCompany; technique: string }
   | { ok: false; tried: string[] };
 
+// The board being probed and, when the caller knows it, whose board it is —
+// which the recipe gate uses to tell the company's own host from a shared one.
+type ProbeTarget = { boardUrl: string; companyName?: string };
+
 export async function probeGenericBoard(
   boardUrl: string,
-  opts: { budgetMs?: number } = {},
+  opts: { budgetMs?: number; companyName?: string } = {},
 ): Promise<ProbeOutcome> {
   const budget = withTimeBudget(opts.budgetMs ?? PROBE_BUDGET_MS);
+  const target: ProbeTarget = {
+    boardUrl,
+    ...(opts.companyName ? { companyName: opts.companyName } : {}),
+  };
   const tried: string[] = [];
 
   // Fetched at most once and shared by the blob, script-URL and JSON-LD tiers.
@@ -84,10 +92,10 @@ export async function probeGenericBoard(
   };
 
   for (const tier of [
-    () => tryWellKnown(boardUrl, tried, budget),
-    () => tryEmbeddedBlobs(boardUrl, html, tried),
-    () => tryScriptUrls(boardUrl, html, tried, budget),
-    () => trySitemap(boardUrl, tried, budget),
+    () => tryWellKnown(target, tried, budget),
+    () => tryEmbeddedBlobs(target, html, tried),
+    () => tryScriptUrls(target, html, tried, budget),
+    () => trySitemap(target, tried, budget),
   ]) {
     if (budget.expired()) break;
     const hit = await tier();
@@ -100,10 +108,11 @@ export async function probeGenericBoard(
 // -- tier 1: well-known endpoints --------------------------------------------
 
 async function tryWellKnown(
-  boardUrl: string,
+  target: ProbeTarget,
   tried: string[],
   budget: TimeBudget,
 ): Promise<ProbeOutcome | null> {
+  const { boardUrl } = target;
   const candidates = wellKnownUrls(boardUrl);
   tried.push(`well-known endpoints (${candidates.length})`);
 
@@ -133,7 +142,7 @@ async function tryWellKnown(
         boardUrl,
         s.value.familyKey,
       );
-      if (hit) return await verify(hit.recipe, boardUrl, hit.technique);
+      if (hit) return await verify(hit.recipe, target, hit.technique);
     }
   }
   return null;
@@ -187,10 +196,11 @@ async function fromEndpointBody(
 // -- tier 2: embedded state blobs --------------------------------------------
 
 async function tryEmbeddedBlobs(
-  boardUrl: string,
+  target: ProbeTarget,
   html: () => Promise<string | null>,
   tried: string[],
 ): Promise<ProbeOutcome | null> {
+  const { boardUrl } = target;
   const page = await html();
   if (!page) {
     tried.push("embedded blobs (page fetch failed)");
@@ -223,17 +233,18 @@ async function tryEmbeddedBlobs(
     "embedded-state",
   );
   if (!recipe) return null;
-  return await verify(recipe, boardUrl, `embedded blob ${best.label}`);
+  return await verify(recipe, target, `embedded blob ${best.label}`);
 }
 
 // -- tier 3: XHR-looking URLs in inline scripts -------------------------------
 
 async function tryScriptUrls(
-  boardUrl: string,
+  target: ProbeTarget,
   html: () => Promise<string | null>,
   tried: string[],
   budget: TimeBudget,
 ): Promise<ProbeOutcome | null> {
+  const { boardUrl } = target;
   const page = await html();
   if (!page) return null;
   const candidates = scriptUrlCandidates(page, boardUrl);
@@ -259,7 +270,7 @@ async function tryScriptUrls(
       boardUrl,
       "script-xhr",
     );
-    if (hit) return await verify(hit.recipe, boardUrl, hit.technique);
+    if (hit) return await verify(hit.recipe, target, hit.technique);
   }
   return null;
 }
@@ -303,10 +314,11 @@ export function scriptUrlCandidates(html: string, boardUrl: string): string[] {
 // -- tier 4: sitemap ----------------------------------------------------------
 
 async function trySitemap(
-  boardUrl: string,
+  target: ProbeTarget,
   tried: string[],
   budget: TimeBudget,
 ): Promise<ProbeOutcome | null> {
+  const { boardUrl } = target;
   const scope = boardPathScope(boardUrl);
   const found = await findJobsViaSitemap(boardUrl, budget);
   tried.push(
@@ -349,7 +361,7 @@ async function trySitemap(
     detail: { extract: { kind: "jsonld", atType: "JobPosting" } },
     familyKey: "jsonld-sitemap",
   };
-  return await verify(recipe, boardUrl, `sitemap ${found.sitemapUrl}`);
+  return await verify(recipe, target, `sitemap ${found.sitemapUrl}`);
 }
 
 // -- shared -------------------------------------------------------------------
@@ -408,7 +420,7 @@ async function templateResolves(samples: string[]): Promise<boolean> {
 // are bare URLs and the TITLE has to come from the page too.
 async function verify(
   recipe: BoardRecipe,
-  boardUrl: string,
+  target: ProbeTarget,
   technique: string,
 ): Promise<ProbeOutcome | null> {
   const attempts: BoardRecipe[] =
@@ -416,7 +428,7 @@ async function verify(
       ? [recipe, withPageDetail(recipe), withTextDetail(recipe)]
       : [recipe];
   for (const attempt of attempts) {
-    const result = await runBoardRecipe(attempt, { boardUrl });
+    const result = await runBoardRecipe(attempt, target);
     if (result.ok) {
       return { ok: true, recipe: attempt, data: result.data, technique };
     }

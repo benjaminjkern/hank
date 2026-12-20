@@ -61,10 +61,10 @@ Watchlist intent toward a whole company. Source enum: `CompanyStatus`. `IN_FLIGH
 | `IN_PROCESS`| focusNow   | An employer has engaged (recruiter replied / interview scheduled). Auto-derived; outranks IN_FLIGHT. | User (prep / respond)      |
 | `CAUGHT_UP` | watching   | Worked through everything posted; nothing live, nothing to do — or on-thesis with no current fit. Stays watchable. | Nobody — wait for fresh signal |
 | `PAUSED`    | deferred   | Deliberately set aside for now. Required `pauseReason`. Excluded from scans until revived. | User/Hank (revive when ready) |
-| `BLOCKED`   | blocked    | Technical set-aside — the board couldn't be read. Required `blockReason`. Not a fit judgment; revivable. | User/Hank (re-check the board) |
+| `BLOCKED`   | blocked    | Technical set-aside — the board couldn't be read, or there is no board to read. Required `blockReason`. Not a fit judgment; revivable. | User/Hank (re-check the board) |
 | `CLOSED`    | closed     | Genuine dead-end that won't work anytime soon. Required `closeReason`. Revivable.             | User (name it again to revive)    |
 
-Reason enums (required when that status is set): `PAUSED` → `CompanyPauseReason` (`USER_PAUSED` / `OTHER`). `BLOCKED` → `CompanyBlockReason` (offered: `CANNOT_SCRAPE` / `NO_OWN_BOARD` / `OTHER`). `CLOSED` → `CompanyCloseReason` (offered: `NOT_A_MATCH` / `LOCATION_MISMATCH` / `OTHER`).
+Reason enums (required when that status is set): `PAUSED` → `CompanyPauseReason` (`USER_PAUSED` / `OTHER`). `BLOCKED` → `CompanyBlockReason` (offered: `CANNOT_SCRAPE` / `NO_OWN_BOARD` / `NO_PUBLIC_BOARD` / `OTHER`; `AUTH_WALLED` is written only by the board refresh, when recon found a login wall). A board that couldn't be **reached** — rate limited, timed out — is not a reason at all: nothing is written and the company keeps its status ([ats-scrapers.md → A failed read says what kind of failure it was](ats-scrapers.md#a-failed-read-says-what-kind-of-failure-it-was)). `CLOSED` → `CompanyCloseReason` (offered: `NOT_A_MATCH` / `LOCATION_MISMATCH` / `OTHER`).
 
 ## Opportunity status
 

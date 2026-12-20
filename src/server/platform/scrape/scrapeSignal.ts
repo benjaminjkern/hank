@@ -1,8 +1,8 @@
 // The abort signal for the scrape currently running, carried ambiently.
 //
 // Every outbound request in this layer has to die when the user hits Stop, but
-// the requests are 24 `fetchText` calls plus a handful of raw `fetch`es spread
-// across 19 provider files, most of them several `fetchAll` frames below
+// the requests are `fetchText` calls plus a handful of raw `fetch`es spread
+// across every provider file, most of them several `fetchAll` frames below
 // `scrapeUrl`. Threading a signal parameter down each of those chains has the
 // wrong failure mode: a site that doesn't get one still compiles and still
 // scrapes — it just silently ignores Stop, which is the bug being fixed. So the

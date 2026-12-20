@@ -109,6 +109,7 @@ const REASON_LABELS: Record<string, string> = {
   CANNOT_SCRAPE: "Couldn't load roles",
   AMBIGUOUS_NAME: "Name matches multiple companies",
   NO_OWN_BOARD: "Hires under a parent company",
+  NO_PUBLIC_BOARD: "No public job board",
   AUTH_WALLED: "Board needs a login",
 };
 

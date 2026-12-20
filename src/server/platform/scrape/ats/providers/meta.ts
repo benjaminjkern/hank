@@ -126,10 +126,12 @@ async function fetchAllMeta(): Promise<ScrapeResult> {
 
 export const meta: AtsProviderModule = {
   provider: "meta",
+  tenantBoards: false,
   detect(url) {
     if (!META_RE.test(url)) return null;
     return {
       provider: "meta",
+      boardUrl: "https://www.metacareers.com/jobs",
       fetchedUrl: "https://www.metacareers.com/jobs",
       fetchAll: () => fetchAllMeta(),
     };

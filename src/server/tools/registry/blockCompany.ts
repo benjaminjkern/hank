@@ -25,7 +25,7 @@ export const blockCompanyTool: ToolDef<{
   affectsViewedState: true,
   // NOT handoff — see close_company. Blocking is a mutation; it wraps inline.
   description:
-    "Set a company aside because its job board can't be read — NOT a judgment about fit. Use when you genuinely couldn't load/scrape the company's careers page (after trying, incl. a board behind a login/SPA), or it's a sub-brand that hires under a parent. A revive re-checks the board later, so this is recoverable. **`company` is the company's slug — pass the one the user means.** To the user, frame it plainly (\"I couldn't read their careers page, so I've set them aside for now — I can re-check anytime\"); never say \"closed\" (that means a real dead-end) or use internal words. **If the issue is that the name matches multiple companies, do NOT block — ask the user which one they mean and look that one up.**",
+    "Set a company aside because its job board can't be read — NOT a judgment about fit. Use when you genuinely couldn't load/scrape the company's careers page (after trying, incl. a board behind a login/SPA), it's a sub-brand that hires under a parent, or they post their openings nowhere public. A revive re-checks the board later, so this is recoverable. **`company` is the company's slug — pass the one the user means.** To the user, frame it plainly (\"I couldn't read their careers page, so I've set them aside for now — I can re-check anytime\"); never say \"closed\" (that means a real dead-end) or use internal words. **If the issue is that the name matches multiple companies, do NOT block — ask the user which one they mean and look that one up.**",
   parser: z.object({
     company: z
       .string()
@@ -34,7 +34,7 @@ export const blockCompanyTool: ToolDef<{
     reason: z
       .enum(COMPANY_BLOCK_REASONS)
       .describe(
-        "CANNOT_SCRAPE = couldn't read the careers page after trying (includes a board behind a login/SPA — note that in the note). NO_OWN_BOARD = a sub-brand that hires under a parent (name the parent in the note so we can track that instead). OTHER = anything else technical. (An ambiguous name is NOT a block reason — ask the user which company they mean instead.)",
+        "CANNOT_SCRAPE = couldn't read the careers page after trying (includes a board behind a login/SPA — note that in the note). NO_OWN_BOARD = a sub-brand that hires under a parent (name the parent in the note so we can track that instead). NO_PUBLIC_BOARD = there is no board to read at all — they hire by email or referral, or have no careers page (say which in the note). OTHER = anything else technical. (An ambiguous name is NOT a block reason — ask the user which company they mean instead.)",
       ),
     note: z
       .string()

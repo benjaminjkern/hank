@@ -1,13 +1,21 @@
 import { htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
 
-import { fetchText, rawAttrs, type AtsProviderModule } from "../shared";
+import {
+  boardFetchFailed,
+  fetchText,
+  jobCap,
+  rawAttrs,
+  type AtsProviderModule,
+  type FetchAllOpts,
+} from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
 
-const RIPPLING_RE = /^https?:\/\/ats\.rippling\.com\/([^/?#]+)\/jobs/i;
-// A single Rippling job URL is ats.rippling.com/{slug}/jobs/{uuid} — questions
-// are login-gated, so there's no job-level fetcher that needs to parse it.
+// A board is ats.rippling.com/{locale?}/{slug}, with or without a trailing
+// /jobs; a posting is the same plus /jobs/{uuid}.
+const RIPPLING_RE =
+  /^https?:\/\/ats\.rippling\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/?#]+)/;
 // -- Rippling -------------------------------------------------------------
 //
 // ATS boards at ats.rippling.com/{slug}/jobs, backed by the public platform API:
@@ -120,12 +128,15 @@ async function fetchRipplingDetail(
   };
 }
 
-async function fetchAllRippling(slug: string): Promise<ScrapeResult> {
+async function fetchAllRippling(
+  slug: string,
+  opts?: FetchAllOpts,
+): Promise<ScrapeResult> {
   const listUrl = `https://api.rippling.com/platform/api/ats/v1/board/${slug}/jobs`;
   const res = await fetchText(listUrl, {
     headers: { Accept: "application/json" },
   });
-  if (!res.ok) return { ok: false, error: `rippling list ${res.error}` };
+  if (!res.ok) return boardFetchFailed("rippling list", res);
   let list: RipplingListJob[];
   try {
     list = JSON.parse(res.text) as RipplingListJob[];
@@ -134,7 +145,7 @@ async function fetchAllRippling(slug: string): Promise<ScrapeResult> {
   }
   if (!Array.isArray(list))
     return { ok: false, error: `rippling list ${listUrl}: unexpected shape` };
-  const capped = list.slice(0, RIPPLING_MAX_DETAIL_JOBS);
+  const capped = list.slice(0, jobCap(RIPPLING_MAX_DETAIL_JOBS, opts));
   const jobs: ScrapedJob[] = [];
   for (let i = 0; i < capped.length; i += RIPPLING_DETAIL_CONCURRENCY) {
     const chunk = capped.slice(i, i + RIPPLING_DETAIL_CONCURRENCY);
@@ -165,14 +176,16 @@ async function fetchAllRippling(slug: string): Promise<ScrapeResult> {
 
 export const rippling: AtsProviderModule = {
   provider: "rippling",
+  tenantBoards: true,
   detect(url) {
     const m = url.match(RIPPLING_RE);
     if (!m) return null;
     const slug = m[1];
     return {
       provider: "rippling",
+      boardUrl: `https://ats.rippling.com/${slug}/jobs`,
       fetchedUrl: `https://api.rippling.com/platform/api/ats/v1/board/${slug}/jobs`,
-      fetchAll: () => fetchAllRippling(slug),
+      fetchAll: (opts) => fetchAllRippling(slug, opts),
     };
   },
 };

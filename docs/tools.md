@@ -9,11 +9,13 @@ Every callable tool is one `ToolDef` in **one file** under [src/server/tools/reg
 | Tool | Used by |
 | --- | --- |
 | `probe_ats`, `test_scrape` | `company_basic_info` (the board hunt) |
-| `test_recipe` | `board_recipe` (recon) |
+| `test_recipe` | `board_recipe` (recon) — built per run, see below |
 | `fetch_url` | `company_basic_info`, `board_recipe`, `find_companies` |
 | `read_reusable_application` | `application_drafting` (voice match) |
 
-Each file says so in its header, and [toolset.ts](../src/server/agent/hank/toolset.ts) lists them as deliberately absent — don't add them to `hankTools`. They live in the registry anyway: same `ToolDef` contract, same dispatch loop, and a reader grepping a tool name should find one file wherever it's used.
+Each file says so in its header, and [toolset.ts](../src/server/agent/hank/toolset.ts) lists them as deliberately absent — don't add them to `hankTools`.
+
+**`test_recipe` is the one tool exported as a factory rather than a `…Tool` const**: [`testRecipeToolFor({ boardUrl, companyName })`](../src/server/tools/registry/testRecipe.ts). The board a recipe is tested against is a fact the caller holds, not an argument the model should be able to choose — a test against a different board than the one the recipe will be stored for proves nothing — so the def's `readTools` closes over it. Reach for the same shape only when a tool input must not be the model's to supply. They live in the registry anyway: same `ToolDef` contract, same dispatch loop, and a reader grepping a tool name should find one file wherever it's used.
 
 **The zod `parser` is a tool's ONLY schema.** It validates the model's input AND is what the model sees: [`toolInputSchema`](../src/server/platform/agent/toolInputSchema.ts) derives the JSON schema from it (`z.toJSONSchema`, `io: "input"`). Field prose for the model goes on each zod node with `.describe(…)`. When a parser is deliberately looser than what the model should be shown (a reason param taken as a bare string so the handler can name the right sibling list in its error), add the model-facing constraint with `.meta({ enum: [...] })` — it shapes the schema, never validation.
 

@@ -24,13 +24,15 @@ export const COMPANY_PAUSE_REASONS = ["USER_PAUSED", "OTHER"] as const;
 
 // Blocking means "couldn't read their board", so a board behind a login is
 // CANNOT_SCRAPE with the detail in the note, and an ambiguous company NAME isn't
-// a block at all — Hank should ask which company they mean. NO_OWN_BOARD earns
-// its own value because it has a distinct downstream action: offer to track the
-// parent. So AMBIGUOUS_NAME and AUTH_WALLED stay in the DB enum but aren't
-// offered here.
+// a block at all — Hank should ask which company they mean. The two "there is
+// no board" values each earn their place by what follows: NO_OWN_BOARD offers
+// to track the parent, and NO_PUBLIC_BOARD is the one block a re-check can't
+// fix, so nothing retries it. AMBIGUOUS_NAME and AUTH_WALLED stay in the DB
+// enum but aren't offered here.
 export const COMPANY_BLOCK_REASONS = [
   "CANNOT_SCRAPE",
   "NO_OWN_BOARD",
+  "NO_PUBLIC_BOARD",
   "OTHER",
 ] as const;
 

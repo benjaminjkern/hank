@@ -12,9 +12,13 @@
 import { z } from "zod";
 
 import { toolError } from "@/server/platform/agent/toolError";
-import { runBoardRecipe } from "@/server/platform/scrape/recipe/runRecipe";
+import {
+  runBoardRecipe,
+  type RecipeFailureStage,
+} from "@/server/platform/scrape/recipe/runRecipe";
 import type { BoardRecipe } from "@/server/platform/scrape/recipe/types";
 import { withScrapeSignal } from "@/server/platform/scrape/scrapeSignal";
+import type { ToolErrorCode } from "@/shared/toolErrorMarker";
 
 import type { ToolDef } from "../lib/types";
 
@@ -30,52 +34,102 @@ const parser = z.object({
     .describe(
       "The candidate BoardRecipe object, exactly as you would store it.",
     ),
-  boardUrl: z
-    .string()
-    .optional()
-    .describe(
-      "The board's own URL. Used to resolve relative links and to check that posting URLs stay on the board's domain. Defaults to the recipe's list URL.",
-    ),
 });
 
-export const testRecipeTool: ToolDef<{ recipe: unknown; boardUrl?: string }> = {
-  name: "test_recipe",
-  description:
-    "Run a candidate board recipe against the live board and report what it produced: job count, sample titles, sample URLs, whether the board came back partial, and any validation errors. Free (no LLM) and writes nothing. It SAMPLES — a small number of postings is a pass, not a truncated board. This is how you CHECK a recipe — never report one you haven't run through here. Expect to iterate: a wrong itemsPath returns 0 postings, a wrong title locator returns identical titles, a wrong URL locator returns duplicate or cross-domain URLs. Each error names what failed so you can fix that one field and re-run.",
-  parser,
-  async handle({ recipe, boardUrl }, ctx) {
-    const result = await withScrapeSignal(ctx.signal, () =>
-      runBoardRecipe(recipe as BoardRecipe, {
-        ...(boardUrl ? { boardUrl } : {}),
-        // Samples rather than scraping the whole board: this answers "does the
-        // plan locate postings", and the caller runs it in full once before
-        // storing anything.
-        sample: true,
-      }),
-    );
-    ctx.signal?.throwIfAborted();
-
-    if (!result.ok) {
-      return toolError(
-        "UPSTREAM_FETCH_FAILED",
-        `test_recipe: ${result.error}`,
-        "test_recipe:failed",
-      );
-    }
-
-    const { jobs, diagnostics } = result.data;
-    const samples = jobs
-      .slice(0, 5)
-      .map((j) => `- "${j.title}" → ${j.sourceUrl}`)
-      .join("\n");
-    const truncated =
-      diagnostics?.truncatedAt != null
-        ? ` The board is bigger than what came back (${diagnostics.truncatedAt} returned) — expected for a paged or capped board, and fine.`
-        : "";
-    const bodyLen = jobs[0]?.rawContent.length ?? 0;
-
-    return {
-      content: `test_recipe: ${jobs.length} posting${jobs.length === 1 ? "" : "s"} from ${result.data.companyName}.${truncated} First posting's body is ${bodyLen} chars.\n${samples}`,
-    };
+// What each stage of a failed run means for the recipe's author. Only `fetch`
+// is the board's doing; every other stage is something in the recipe to change,
+// and reporting those as a fetch failure sends the author off to try a
+// different URL when one field was wrong.
+const STAGE_ERRORS: Record<
+  RecipeFailureStage,
+  { code: ToolErrorCode; dedupHint: string; lead: string }
+> = {
+  malformed: {
+    code: "INVALID_INPUT",
+    dedupHint: "test_recipe:malformed",
+    lead: "The recipe can't be run as written — nothing was fetched.",
+  },
+  fetch: {
+    code: "UPSTREAM_FETCH_FAILED",
+    dedupHint: "test_recipe:fetch_failed",
+    lead: "The board didn't answer the request the recipe makes. The recipe's fields weren't reached.",
+  },
+  locate: {
+    code: "INVALID_INPUT",
+    dedupHint: "test_recipe:no_rows",
+    lead: "The page came back fine; the recipe's LIST source found no rows in it. Fix `list` / `itemsPath` — the fields weren't reached.",
+  },
+  fields: {
+    code: "INVALID_INPUT",
+    dedupHint: "test_recipe:no_postings",
+    lead: "The list source works — rows were found. A FIELD spec is what's wrong.",
+  },
+  validation: {
+    code: "INVALID_INPUT",
+    dedupHint: "test_recipe:rejected",
+    lead: "The recipe produced postings and they were rejected.",
   },
 };
+
+// The board under recon is bound in by the caller rather than taken from the
+// model: its URL and its company are what the gate checks postings AGAINST, and
+// the run that decides whether the recipe is stored uses the same two. A model
+// that could name them here could pass a test the stored recipe then fails.
+export function testRecipeToolFor(board: {
+  boardUrl: string;
+  companyName: string;
+}): ToolDef<{ recipe: unknown }> {
+  return {
+    name: "test_recipe",
+    description:
+      "Run a candidate board recipe against the live board and report what it produced: job count, sample titles, sample URLs, whether the board came back partial. Free (no LLM) and writes nothing. It SAMPLES — a small number of postings is a pass, not a truncated board. This is how you CHECK a recipe — never report one you haven't run through here. Expect to iterate. A failure says how far the run got (the request, the list source, a field, or the final checks), counts the rows it located, names the spec that found nothing, and shows one row the way a field spec sees it — so change that one thing and re-run.",
+    parser,
+    async handle({ recipe }, ctx) {
+      const result = await withScrapeSignal(ctx.signal, () =>
+        runBoardRecipe(recipe as BoardRecipe, {
+          ...board,
+          // Samples rather than scraping the whole board: this answers "does
+          // the plan locate postings", and the caller runs it in full once
+          // before storing anything.
+          sample: true,
+        }),
+      );
+      ctx.signal?.throwIfAborted();
+
+      if (!result.ok) {
+        if (result.kind === "transient") {
+          return toolError(
+            "RATE_LIMITED",
+            `test_recipe: the board couldn't be reached right now (${result.error}). That is this minute, not the recipe — run the same recipe once more before changing anything.`,
+            "test_recipe:unreachable",
+          );
+        }
+        const stage = STAGE_ERRORS[result.stage];
+        return toolError(
+          stage.code,
+          [
+            `test_recipe: ${result.error}`,
+            stage.lead,
+            ...(result.detail ? [result.detail] : []),
+          ].join("\n"),
+          stage.dedupHint,
+        );
+      }
+
+      const { jobs, diagnostics } = result.data;
+      const samples = jobs
+        .slice(0, 5)
+        .map((j) => `- "${j.title}" → ${j.sourceUrl}`)
+        .join("\n");
+      const truncated =
+        diagnostics?.truncatedAt != null
+          ? ` The board is bigger than what came back (${diagnostics.truncatedAt} returned) — expected for a paged or capped board, and fine.`
+          : "";
+      const bodyLen = jobs[0]?.rawContent.length ?? 0;
+
+      return {
+        content: `test_recipe: ${jobs.length} posting${jobs.length === 1 ? "" : "s"} from ${result.data.companyName}.${truncated} First posting's body is ${bodyLen} chars.\n${samples}`,
+      };
+    },
+  };
+}
