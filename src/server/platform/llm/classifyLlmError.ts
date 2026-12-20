@@ -5,10 +5,10 @@
 // runUserMessage skips writing a `run_error` transcript row for it (the modal
 // owns that failure; a chat row would double up on it).
 //
-// The main chat agent runs on DeepSeek (Anthropic survives only as the vision
-// carve-out, and a vision failure can NEVER reach a chat catch — runParseResume
-// throws convert to is_error tool_results inside the agent loop, and
-// logoVerifier is fully swallowed; only the main-agent stream fault propagates).
+// The main chat agent runs on DeepSeek. Anthropic only reads PDFs, and that
+// failure can NEVER reach a chat catch: a read_attachment throw becomes an
+// is_error tool_result inside the agent loop, so only the main-agent stream
+// fault propagates.
 // So a bare Anthropic.APIError here is a DeepSeek error (same SDK, different
 // baseURL):
 //   401 → user's saved DeepSeek key was rejected (revoked / typo'd).

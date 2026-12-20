@@ -12,8 +12,8 @@
 //
 // DeepSeek serves its models through an *Anthropic-compatible* Messages
 // endpoint, so the same `@anthropic-ai/sdk` client talks to both (see
-// deepseek.ts). It rejects image/document content blocks, which is why the two
-// vision sub-agents (read_pdf, logo_verifier) name a Claude model.
+// deepseek.ts). It rejects a base64 document block, which is why read_pdf names
+// a Claude model; only `deepseek-flash` reads an image block.
 //
 // DeepSeek keeps a retired model's name working by quietly serving it with its
 // successor, so a stale id here fails nothing — it just runs a model its audits
@@ -28,11 +28,9 @@ export const MODELS = {
   // sub-agents run; flash (V4.1 Flash, a newer generation) costs ~a third.
   "deepseek-v4-pro": "deepseek",
   "deepseek-flash": "deepseek",
-  // Vision: PDF reading and logo verification send content blocks DeepSeek's
-  // endpoint can't accept. Request shapes some of these reject are normalized
-  // in anthropic.ts.
+  // PDF reading sends a document block DeepSeek's endpoint can't accept.
+  // Request shapes this model rejects are normalized in anthropic.ts.
   "claude-sonnet-5-5": "anthropic",
-  "claude-haiku-4-5": "anthropic",
 } as const satisfies Record<string, LlmProvider>;
 
 export type LlmModel = keyof typeof MODELS;

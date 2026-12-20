@@ -70,8 +70,8 @@ Open http://localhost:3000, sign in with any email, attach your résumé with
 the 📎 button, and tell Hank what you're looking for.
 
 Everything else in [.env.example](.env.example) is optional and documented
-inline — OAuth sign-in, an Anthropic key for the vision features (résumé-file
-parsing, logo checks), an admin account for the `/admin` pages
+inline — OAuth sign-in, an Anthropic key for reading PDFs (résumés and
+attachments), an admin account for the `/admin` pages
 (`SEED_ADMIN_EMAIL` + `pnpm db:seed`), web push notifications.
 
 ## How it works
@@ -96,7 +96,7 @@ One page, two surfaces:
   `src/server/generated/prisma/`), with **Kysely** compiling batched per-row updates
 - **styled-components 6** with SSR — no Tailwind, no CSS classes
 - **Auth.js v5** — Google / GitHub OAuth, database-backed sessions
-- **DeepSeek** for every LLM call; the **Anthropic SDK** for vision only
+- **DeepSeek** for every LLM call but one; **Anthropic** reads PDFs
 - **zod** at boundaries, **zustand** for client UI state
 - **Playwright** for the headless-scrape path
 
@@ -112,8 +112,8 @@ sub-agents, memory, UI, and token cost.
 
 Worth knowing before you run it, hosted or self-hosted: Hank sends your chat
 messages and the prompts built from your résumé and profile notes to
-**DeepSeek**, which runs the main agent and every sub-agent. **Anthropic**
-receives résumé files and company logos for the two vision-only features. Full
+**DeepSeek**, which runs the main agent and every sub-agent but the PDF reader.
+**Anthropic** receives the PDFs you upload — a résumé, a chat attachment. Full
 detail in [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Status

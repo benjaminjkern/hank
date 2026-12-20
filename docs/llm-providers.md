@@ -1,8 +1,8 @@
-# LLM providers (DeepSeek sole, Anthropic vision-only)
+# LLM providers (DeepSeek sole, Anthropic for PDFs only)
 
-Hank runs **every** LLM call — the main chat agent AND all sub-agents — on **DeepSeek** (`deepseek-v4-pro` / `-flash`). DeepSeek exposes an _Anthropic-compatible_ Messages endpoint, so the same `@anthropic-ai/sdk` client talks to it with only `baseURL` + key + model swapped. **Anthropic (Claude) survives only for vision** (reading PDFs + logo verification), which DeepSeek's endpoint can't do.
+Hank runs the main chat agent and every sub-agent but one on **DeepSeek** (`deepseek-v4-pro` / `deepseek-flash`). DeepSeek exposes an _Anthropic-compatible_ Messages endpoint, so the same `@anthropic-ai/sdk` client talks to it with only `baseURL` + key + model swapped. **Anthropic (Claude) survives only to read PDFs**: `read_pdf` sends a base64 document block, which DeepSeek's endpoint rejects on every model.
 
-**There is no provider selection at all.** No per-user toggle, no env override, no capability flag: each call site names one model, and that model's provider serves it. The two vision sub-agents are on Anthropic because they name a Claude model — nothing routes them there.
+**There is no provider selection at all.** No per-user toggle, no env override, no capability flag: each call site names one model, and that model's provider serves it. The PDF reader is on Anthropic because it names a Claude model — nothing routes it there.
 
 > The old `User.preferredLlmProvider` toggle column was **dropped** (migration `20260720120000_rename_can_use_server_key`, alongside the `canUseServerKey` rename). The `LLM_PROVIDER_OVERRIDE` and `DEEPSEEK_MODEL_TIER_OVERRIDE` env levers were removed too — both silently substituted a model the call site hadn't asked for, and nothing used them. Don't reintroduce that shape.
 
@@ -22,7 +22,7 @@ Resolution is two orthogonal decisions.
 
 ### Axis A — which provider runs this call
 
-Whichever one serves the model the call site named — a lookup in [`MODELS`](../src/server/platform/llm/models.ts), with no policy layer over it. `deepseek-v4-*` → DeepSeek, `claude-*` → Anthropic. The PDF reader (`read_pdf`) and logo verifier name a Claude model because DeepSeek's endpoint rejects image/document content blocks; that is the whole of the "vision carve-out." `read_pdf` is the only thing that reads a PDF. Everything downstream, Hank and the résumé merge included, gets its text.
+Whichever one serves the model the call site named — a lookup in [`MODELS`](../src/server/platform/llm/models.ts), with no policy layer over it. `deepseek-*` → DeepSeek, `claude-*` → Anthropic. The PDF reader (`read_pdf`) names a Claude model because DeepSeek's endpoint rejects a base64 document block; that is the whole of the Anthropic carve-out. Images are not part of it: `deepseek-flash` reads an image block, so the logo verifier names that. **A call that sends an image must never name `deepseek-v4-pro`** — it doesn't reject the image, it replaces it with the text "[Unsupported Image]" and answers anyway. `read_pdf` is the only thing that reads a PDF. Everything downstream, Hank and the résumé merge included, gets its text.
 
 `LlmModel` is a closed union of the table's keys, so a typo'd id is a compile error rather than a request that goes to the wrong endpoint with the wrong key.
 
@@ -40,17 +40,17 @@ There is **no DeepSeek→Anthropic provider fallback**: a user missing a DeepSee
 
 | Call                               | Provider      | Key source (own → server-if-flag → throw)            |
 | ---------------------------------- | ------------- | ---------------------------------------------------- |
-| Core Hank chat + all subagents     | DeepSeek      | own `DEEPSEEK_API_KEY` → server `DEEPSEEK_API_KEY`   |
-| PDF read, logo verify (vision) | **Anthropic** | own `ANTHROPIC_API_KEY` → server `ANTHROPIC_API_KEY` |
+| Core Hank chat + every other sub-agent | DeepSeek  | own `DEEPSEEK_API_KEY` → server `DEEPSEEK_API_KEY`   |
+| PDF read (`read_pdf`)              | **Anthropic** | own `ANTHROPIC_API_KEY` → server `ANTHROPIC_API_KEY` |
 
 ### The dual-key consequence (onboarding)
 
-**Chat needs a DeepSeek credential; the two vision features need an Anthropic one.** Both degrade gracefully, so onboarding is never hard-blocked past chat:
+**Chat needs a DeepSeek credential; reading a PDF needs an Anthropic one.** A missing Anthropic key degrades gracefully, so onboarding is never hard-blocked past chat:
 
 - Chat runs on DeepSeek. The chat pre-flight ([runUserMessage.ts](../src/server/agent/runtime/runUserMessage.ts)) resolves the DeepSeek key and says `NO_DEEPSEEK_KEY` if it's absent — this is the **authoritative** first-turn gate. The first-load gate in [page.tsx](../src/app/page.tsx) keys on `hasDeepseekKey || hasServerKeyAccess(...)` (best-effort; it can't see whether `DEEPSEEK_API_KEY` is set in the env, so the runtime gate is the real one).
 - A PDF résumé upload without Anthropic → structured `{ ok:false, error }` from the [résumé route](../src/app/api/documents/resume/route.ts); the user uploads a .docx or just types their background (résumé is optional). A .docx résumé needs only DeepSeek.
 - A PDF attached in chat without Anthropic → [`read_attachment`](../src/server/tools/registry/readAttachment.ts) returns an `is_error` result and Hank says he couldn't read it; the chat key-blocker never fires for it.
-- Logo verify without Anthropic → [logoVerifier.ts](../src/server/subagents/registry/logoVerifier.ts) returns `uncertain` / no write; the UI falls back to the monogram. A vision failure **never** reaches the chat key-blocker (its throws are swallowed / converted to `is_error` tool_results inside the agent loop).
+- A PDF-read failure **never** reaches the chat key-blocker: its throws become the structured error or `is_error` result above.
 
 ### The key-blocker modal (six reasons, two providers)
 
@@ -64,7 +64,7 @@ There is **no DeepSeek→Anthropic provider fallback**: a user missing a DeepSee
 | `NO_ANTHROPIC_KEY` (override pre-flight)            | `missing`            | Anthropic key    |
 | `INVALID_ANTHROPIC_KEY` / `ANTHROPIC_NO_CREDIT`    | `invalid` / `no_credit` | Anthropic key |
 
-The mid-turn classifier is `classifyLlmError` in [chat/route.ts](../src/app/api/chat/route.ts): a bare `Anthropic.APIError` reaching the chat catch is a **DeepSeek** error (the main agent is DeepSeek; vision faults can't propagate here), so 401 → `INVALID_DEEPSEEK_KEY`, 402/balance → `DEEPSEEK_NO_CREDIT`. The three Anthropic reasons are unreachable from chat while `HANK_MODEL` names a DeepSeek model; they're kept for the vision surfaces and for that const ever moving.
+The mid-turn classifier is `classifyLlmError` in [chat/route.ts](../src/app/api/chat/route.ts): a bare `Anthropic.APIError` reaching the chat catch is a **DeepSeek** error (the main agent is DeepSeek; PDF-read faults can't propagate here), so 401 → `INVALID_DEEPSEEK_KEY`, 402/balance → `DEEPSEEK_NO_CREDIT`. The three Anthropic reasons are unreachable from chat while `HANK_MODEL` names a DeepSeek model; they're kept for the PDF surfaces and for that const ever moving.
 
 **Two more reasons ride the same signal and are not key faults**, so the modal doesn't offer a paste form for them:
 
@@ -89,8 +89,8 @@ const MODEL: LlmModel = "deepseek-flash";
 | Model             | Use                                                                         |
 | ----------------- | --------------------------------------------------------------------------- |
 | `deepseek-v4-pro` | default for anything unaudited                                              |
-| `deepseek-flash`  | V4.1 Flash, a generation newer than pro; ~⅓ the price; sub-agents that pass audit on it |
-| `claude-*`        | vision only                                                                 |
+| `deepseek-flash`  | V4.1 Flash, a generation newer than pro; ~⅓ the price; sub-agents that pass audit on it; the only DeepSeek model that reads an image |
+| `claude-*`        | reading PDFs only                                                           |
 
 **Governing principle:** flash holds when the task self-verifies (e.g. `company_basic_info`'s URL hunt checks itself via `test_scrape`) or is bounded extraction/gating; use **pro** for grounded generation/coherence with **no self-verification loop** (flash fabricates or restarts the conversation there). Each pin carries its audit history as a comment above the const — read it and re-audit before moving one.
 
@@ -125,5 +125,5 @@ Every model's price history lives in [pricing.ts](../src/server/platform/runs/pr
 
 ## Settings & audit affordances
 
-- **User-facing:** [settings/SettingsView.tsx](../src/app/settings/SettingsView.tsx) + [actions.ts](../src/app/settings/actions.ts) — a **DeepSeek** key panel (primary, required for chat) and an **Anthropic** key panel (labeled vision-only). Both save/clear with a live validation call (low-balance detected via a `/balance|insufficient/i` match on DeepSeek, `/credit balance/i` on Anthropic). There is no longer a provider toggle.
+- **User-facing:** [settings/SettingsView.tsx](../src/app/settings/SettingsView.tsx) + [actions.ts](../src/app/settings/actions.ts) — a **DeepSeek** key panel (primary, required for chat) and an **Anthropic** key panel (labeled as the PDF reader's). Both save/clear with a live validation call (low-balance detected via a `/balance|insufficient/i` match on DeepSeek, `/credit balance/i` on Anthropic). There is no longer a provider toggle.
 - **Harness:** nothing to configure. [qa-audit](../scripts/regression/conversations/run.ts) and the [sub-agent audits](../scripts/regression/sub-agents/run-all.ts) run each sub-agent on the model it declares, so they always grade what prod runs; both need `DEEPSEEK_API_KEY` for the code under test plus `ANTHROPIC_API_KEY` for the Opus judge/persona (whose clients don't go through the factory). The old `--deepseek` flags are gone with the env override they set. To A/B a tuned prompt flash-vs-pro, edit that sub-agent's `MODEL` const — it's a one-line diff, and the audit then grades the pin you'd actually ship.

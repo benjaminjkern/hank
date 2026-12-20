@@ -12,6 +12,9 @@
 // app derives logos from). A fetch failure on any URL yields verdict=uncertain,
 // which the pin will flag.
 
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
+import "dotenv/config";
+
 import { runVerifyCompanyLogo } from "../../../src/server/procedures/registry/verifyCompanyLogo";
 
 import { isEntrypoint } from "./lib/entrypoint";
@@ -63,12 +66,12 @@ export const FIXTURES: Fixture[] = [
     companyName: "Cognition Labs",
     candidateLogoUrl: favicon("cognition.com"),
     notes:
-      "the canonical slug-vs-domain collision (Cognition Labs is cognition.ai)",
-    expect: { oneOf: ["wrong", "uncertain"] },
+      "a lesser-known mark from the company's own domain (cognition.ai redirects to it) → correct",
+    expect: { equals: "correct" },
   },
 ];
 
-const SUB_AGENT_DESCRIPTION = `logoVerifierSubAgent checks one candidate logo image against a company name via Claude vision and returns { analysis, verdict: correct|wrong|uncertain, betterUrl? }. correct = the image is recognizably the company's official logo/wordmark; wrong = it's a different company's logo, a placeholder, or unrelated (common when a favicon was derived from the wrong domain — e.g. an ATS slug that doesn't match the real domain); uncertain = can't tell (too small/blurry/generic). betterUrl is only set on wrong + high confidence. The verdict is the load-bearing output; analysis is the private scratchpad it wrote first — a one-sentence description of what it saw.`;
+const SUB_AGENT_DESCRIPTION = `logoVerifierSubAgent checks one candidate logo image against a company name via vision and returns { analysis, verdict: correct|wrong|uncertain, betterUrl? }. correct = the image is recognizably the company's official logo/wordmark; wrong = it's a different company's logo, a placeholder, or unrelated (common when a favicon was derived from the wrong domain — e.g. an ATS slug that doesn't match the real domain); uncertain = can't tell (too small/blurry/generic). betterUrl is only set on wrong + high confidence. The verdict is the load-bearing output; analysis is the private scratchpad it wrote first — a one-sentence description of what it saw.`;
 
 const RUBRIC = `NOTE: you cannot see the image — judge only the coherence of the response, since the verdict itself is checked mechanically against the known answer.
 

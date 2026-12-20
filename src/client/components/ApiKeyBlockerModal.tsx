@@ -21,7 +21,7 @@ import { TextInput } from "@/client/components/ui/Field";
 // Full-viewport hard-blocking modal. Six key-fault reasons across two providers
 // map to their own headline + body copy; the inline paste form saves to the
 // matching provider (DeepSeek for the three deepseek reasons — the primary chat
-// key — Anthropic for the three vision reasons that arrive via the résumé
+// key — Anthropic for the three PDF-reading reasons that arrive via the résumé
 // route). On a successful save the chat session is refetched (so the server-side
 // hasKey flags flip too) and the blocker is cleared, which unmounts this overlay.
 //
@@ -238,7 +238,7 @@ export function ApiKeyBlockerModal({
   if (reason === "terms_pending") return <TermsGate />;
   // Which provider this block belongs to. The three deepseek reasons save the
   // DeepSeek key (the primary chat credential); the three Anthropic reasons
-  // (vision, surfaced via the résumé route) save the Anthropic key. Both are
+  // (PDF reading, surfaced via the résumé route) save the Anthropic key. Both are
   // paste-fixable in-modal.
   const isDeepseek =
     reason === "missing_deepseek" ||

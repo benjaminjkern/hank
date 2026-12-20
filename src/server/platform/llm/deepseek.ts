@@ -7,14 +7,15 @@ import Anthropic from "@anthropic-ai/sdk";
 // Why the Anthropic SDK talks to DeepSeek at all: DeepSeek exposes an
 // *Anthropic-compatible* endpoint that speaks the Messages dialect, so the same
 // client works with only `baseURL` + key + model swapped. Verified against
-// https://api-docs.deepseek.com/guides/anthropic_api (2026-06-18):
+// https://api-docs.deepseek.com/guides/anthropic_api (2026-12-18):
 //   - text + thinking blocks: supported
 //   - server_tool_use + web_search_tool_result (web search): supported
-//   - image + document content blocks: NOT supported → read_pdf and
-//     logo-verify name a Claude model for exactly this reason. As of 2026-11 a
-//     base64 document source is a hard 400 (it used to be swapped for an
-//     "[Unsupported Document]" placeholder), so no DeepSeek request may carry
-//     one — Hank's replay drops them in agent/session/loadTranscript.ts.
+//   - image blocks: `deepseek-flash` only, in user messages and tool results
+//     (jpeg/png/gif/webp). `deepseek-v4-pro` swaps one for the text
+//     "[Unsupported Image]" and carries on, so an image must never reach it.
+//   - document blocks: a base64 source is a hard 400 on every model, which is
+//     why read_pdf names a Claude model, and no DeepSeek request may carry one —
+//     Hank's replay drops them in agent/session/loadTranscript.ts.
 //   - cache_control: silently ignored (DeepSeek auto-caches by prefix). Our
 //     sub-agent cache markers therefore no-op — harmless, but see the
 //     usage-tracking note in src/server/platform/runs/pricing.ts.

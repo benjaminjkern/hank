@@ -251,9 +251,9 @@ type State = {
 };
 
 export type ApiKeyBlockerReason =
-  | "missing" // Anthropic key missing (vision path, via the résumé route)
-  | "invalid" // Anthropic key rejected mid-turn (vision path)
-  | "no_credit" // Anthropic wallet dry (vision path)
+  | "missing" // Anthropic key missing (PDF reading, via the résumé route)
+  | "invalid" // Anthropic key rejected mid-turn (PDF reading)
+  | "no_credit" // Anthropic wallet dry (PDF reading)
   | "missing_deepseek" // DeepSeek key missing — the primary chat blocker
   | "invalid_deepseek" // DeepSeek key rejected mid-turn (chat)
   | "deepseek_no_credit" // DeepSeek wallet dry (chat)
