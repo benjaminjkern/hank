@@ -15,8 +15,8 @@ declare module "next-auth" {
       // Derived from the User key columns by the session callback so the client
       // can gate UI (chat input, banner) without an extra fetch. Server-side
       // enforcement still flows through resolveDeepseekApiKey (chat) /
-      // resolveAnthropicApiKey (vision). hasDeepseekKey is the primary chat gate;
-      // hasAnthropicKey only covers the vision carve-out.
+      // resolveAnthropicApiKey (PDF reading). hasDeepseekKey is the primary chat
+      // gate; hasAnthropicKey only covers reading PDFs.
       hasAnthropicKey: boolean;
       hasDeepseekKey: boolean;
       canUseServerKey: boolean;

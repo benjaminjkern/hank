@@ -19,7 +19,7 @@ import {
   type LogoVerifierResult,
 } from "@/server/subagents/registry/logoVerifier";
 
-// Anthropic image blocks accept jpeg/png/gif/webp. ICO (favicons) and SVG
+// An image block takes jpeg/png/gif/webp. ICO (favicons) and SVG
 // (vector logos) are not supported — report "uncertain" for those rather than
 // guess. The Google favicon service always returns PNG so the common path works.
 const SUPPORTED_IMAGE_MEDIA_TYPES = new Set([
@@ -29,7 +29,7 @@ const SUPPORTED_IMAGE_MEDIA_TYPES = new Set([
   "image/webp",
 ]);
 const FETCH_TIMEOUT_MS = 10_000;
-const MAX_IMAGE_BYTES = 5_000_000; // Anthropic's per-image limit
+const MAX_IMAGE_BYTES = 5_000_000; // far above any logo
 
 export type VerifyCompanyLogoInput = {
   companyName: string;
@@ -45,7 +45,7 @@ export const runVerifyCompanyLogo = procedure(
   ): Promise<LogoVerifierResult> => {
     const fetched = await fetchImageBlock(args.candidateLogoUrl, args.signal);
     if (!fetched.ok) {
-      // The image couldn't be fetched as a Claude-supported media type. Bail
+      // The image couldn't be fetched as a supported media type. Bail
       // gracefully — no verdict, and no vision call to pay for.
       traceText(args.trace, `logo verifier: skipped — ${fetched.reason}`);
       return {
@@ -137,7 +137,7 @@ async function fetchImageBlock(
     if (!SUPPORTED_IMAGE_MEDIA_TYPES.has(contentType)) {
       return {
         ok: false,
-        reason: `unsupported content-type "${contentType}" — Anthropic image blocks accept jpeg/png/gif/webp only`,
+        reason: `unsupported content-type "${contentType}" — image blocks accept jpeg/png/gif/webp only`,
       };
     }
     const buf = Buffer.from(await res.arrayBuffer());

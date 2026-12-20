@@ -408,11 +408,10 @@ export function SettingsView({
               placeholder="sk-ant-..."
               hint={
                 <>
-                  Powers reading PDFs (attachments and PDF résumés) and logo
-                  vision — PDFs and images DeepSeek can&apos;t read. Optional:
-                  those features fall back without it. Get one at
-                  console.anthropic.com → API Keys. Encrypted at rest, never
-                  logged.
+                  Powers reading PDFs (attachments and PDF résumés), which
+                  DeepSeek can&apos;t read. Optional: without it a résumé can
+                  still be uploaded as a .docx. Get one at console.anthropic.com
+                  → API Keys. Encrypted at rest, never logged.
                 </>
               }
               serverKeyNote={

@@ -2,10 +2,10 @@
 //
 // Hank's Company rows often only have a derived favicon URL based on the
 // careers-page hostname, which is wrong when the ATS slug ≠ the real domain
-// (Cognition Labs on Ashby slug "cognition" → cognition.com's favicon, which
-// is a completely different company). This sub-agent checks one candidate
-// logo URL against the company's actual name via Claude vision and either
-// confirms the URL or proposes a better one.
+// (a company on the Ashby slug "acme" that lives at acme.ai gets acme.com's
+// favicon, which is a different company's). This sub-agent checks one candidate
+// logo URL against the company's actual name via vision and either confirms the
+// URL or proposes a better one.
 //
 // Transform-class: one forced call constrained to the output schema below, no
 // read tools, all context front-loaded. Runs in parallel with PRE_SCAN after
@@ -17,9 +17,8 @@
 // the verdict (Company.logoUrl + the logoVerifiedAt stamp) is the caller's own
 // enrichCompanies/applyLogoVerdict.ts — same split as scanJob → applyScanMatch.
 //
-// Cost note: Haiku 4-5 slugs small-image vision tasks well at a fraction
-// of Sonnet's cost. The candidate is typically a 128px favicon, so context
-// is tiny. One Anthropic call per invocation.
+// The candidate is typically a 128px favicon, so context is tiny. One call per
+// invocation.
 
 import type { LlmModel } from "@/server/platform/llm/models";
 import type {
@@ -27,15 +26,20 @@ import type {
   SubAgentOutputSchema,
 } from "@/server/subagents/lib/types";
 
-// Anthropic, not DeepSeek: this sends an image content block, which DeepSeek's
-// Anthropic-compatible endpoint rejects. Don't "optimize" it onto a DeepSeek
-// model — the request 400s.
-const MODEL: LlmModel = "claude-haiku-4-5";
+// The one DeepSeek model that reads an image block. Don't move this to
+// deepseek-v4-pro: it doesn't reject the image, it swaps it for the text
+// "[Unsupported Image]" and judges blind.
+//
+// Side by side with claude-haiku-4-5 on 39 real logo/company pairs
+// (2026-12-18): the same verdict on 36, and on the three disputed images flash
+// was right on at least two and haiku on none. Flash offers a `betterUrl` far
+// less often (on 6 of its 20 "wrong" verdicts, against haiku's 17 of 23).
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 1024;
 
 export type LogoVerdict = "correct" | "wrong" | "uncertain";
 
-// Anthropic image blocks accept jpeg/png/gif/webp only — ICO (favicons) and SVG
+// An image block takes jpeg/png/gif/webp only — ICO (favicons) and SVG
 // (vector logos) are not supported, which is why the fetch step upstream bails
 // to "uncertain" on those rather than sending them.
 export type LogoImage = {
@@ -146,7 +150,7 @@ function buildPrompt(companyName: string, candidateUrl: string): string {
 
 The candidate image URL is: ${candidateUrl}
 
-Context — this candidate is often a Google favicon-service result derived from the company's careers-page hostname. When the company's ATS slug doesn't match their real domain (e.g. Cognition Labs uses the Ashby slug "cognition" but lives at cognition.ai, not cognition.com), the derived favicon is for an unrelated company. Other failure modes: a default placeholder/404 image, a generic browser icon, or a tiny illegible glyph.
+Context — this candidate is often a Google favicon-service result derived from the company's careers-page hostname. When the company's ATS slug doesn't match their real domain (e.g. a company on the slug "acme" whose site is acme.ai, not acme.com), the derived favicon is for an unrelated company. Other failure modes: a default placeholder/404 image, a generic browser icon, or a tiny illegible glyph.
 
 Calibration — when the favicon's source domain (the \`domain=\` value in the candidate URL) IS the company's own primary domain (e.g. stripe.com for Stripe, anthropic.com for Anthropic), the image is almost certainly the company's real favicon. Default to "correct" in that case unless you see clear evidence of the slug→domain collision above (a recognizably DIFFERENT company's logo). Do not reject a real favicon as "generic" or "placeholder" just because the mark is minimal — many legitimate logos are a single letter, a simple geometric glyph, or a flat wordmark. "wrong" is for a clearly different company's logo or an actual broken/placeholder image, not for "this looks plain."
 

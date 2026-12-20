@@ -162,7 +162,10 @@ const claude = (input: number, cacheRead: number, output: number) => [
 
 // Models the app no longer runs, kept because rows name them.
 type RetiredModel =
-  "deepseek-v4-flash" | "claude-sonnet-4-6" | "claude-opus-4-8";
+  | "deepseek-v4-flash"
+  | "claude-haiku-4-5"
+  | "claude-sonnet-4-6"
+  | "claude-opus-4-8";
 // Models only the scripts call: the graders, auditors and personas.
 export const HARNESS_MODELS = ["claude-opus-5-5"] as const;
 type HarnessModel = (typeof HARNESS_MODELS)[number];

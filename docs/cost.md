@@ -26,7 +26,7 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 | `memory_consolidation`     | deepseek-v4-pro   | 1 per wrap — runs BEFORE compaction, from `runConsolidateSessionMemory` |
 | `read_pdf`                 | claude-sonnet-5-5 | 1 per PDF read: each PDF résumé upload, each `read_attachment` on a PDF (vision → Anthropic) |
 | `parse_resume`             | deepseek-v4-pro   | 1 per resume upload (text only; a PDF is read by `read_pdf` first) |
-| `logo_verifier`            | claude-haiku-4-5  | 1 per company enriched (vision → Anthropic) |
+| `logo_verifier`            | deepseek-flash    | 1 per company enriched (vision) |
 | `board_recipe`             | deepseek-v4-pro   | 2–8 per board no wired provider recognizes — authors a read-plan, never postings |
 | `shortlist_jobs`           | deepseek-flash    | 1 per round — transform (no tools). Was a judgement tool loop, and every captured prod run spent ≥1 extra turn re-sending a ~15k-token context; front-loading what it read cut the round to a single call |
 | `application_decider`      | deepseek-flash    | 1 per job — draft/skip/ask_user verdict; cached on `JobInteraction.draftDecision`; gates `application_drafting`. Transform (no tools): it decides whether a usable prior EXISTS, so it's shown a catalog of past work rather than the bodies — reading those is `application_drafting`'s job |
@@ -103,7 +103,7 @@ Rates today ($/M tokens; Anthropic web search is $10 per 1k searches):
 | deepseek-flash (V4.1 Flash), off-peak / peak | $0.15 / $0.30 | — | $0.003 / $0.006 | $0.60 / $1.20 |
 | deepseek-v4-pro, off-peak / peak | $0.66 / $1.32 | — | $0.022 / $0.044 | $1.98 / $3.96 |
 | claude-sonnet-5-5 | $2 | $2.50 | $0.10 | $10 |
-| claude-haiku-4-5 | $1 | $1.25 | $0.10 | $5 |
+| claude-haiku-4-5 (older rows only) | $1 | $1.25 | $0.10 | $5 |
 | claude-opus-5-5 (graders and personas) | $4 | $5 | $0.20 | $20 |
 
 DeepSeek reports no cache writes: it caches by prefix with no write surcharge. Its server-side web search was billed per search ($0.75 per 1k) only between 1 and 18 November 2026. Before and after that, search results are billed as input tokens only.

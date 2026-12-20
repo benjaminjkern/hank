@@ -61,9 +61,10 @@ is the part your users most need told to them:
 
 - **DeepSeek** receives every chat message, and the assembled prompts — which
   include résumé content and profile notes — because it runs the main agent and
-  all sub-agents.
-- **Anthropic** receives résumé files and company logo images, for the two
-  vision-only features.
+  every sub-agent but the PDF reader. It also receives company logo images,
+  which are public files fetched from the web.
+- **Anthropic** receives the PDFs a user uploads — a résumé, a chat attachment —
+  because it reads them.
 
 Which provider runs which call is fixed in code, not configurable — see
 [docs/llm-providers.md](llm-providers.md). Consult each provider's current terms

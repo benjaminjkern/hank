@@ -3,8 +3,8 @@
 //
 // ─ POLICY (read before running) ─────────────────────────────────────────────
 //  1. Every sub-agent runs on the model it declares in its own file — DeepSeek
-//     for all but the two vision ones (logo-verifier, parse-resume), which name
-//     a Claude model because DeepSeek can't do vision. So the audit always
+//     for all but the PDF reader the parse-resume audit goes through, which
+//     names a Claude model because DeepSeek can't take a PDF. So the audit always
 //     grades exactly what prod runs; there is nothing to flip. The Opus judge
 //     builds its own Anthropic client and is unaffected either way.
 //  2. ONLY run a sub-agent audit when you changed how that sub-agent RESPONDS —
@@ -38,7 +38,7 @@
 //
 // The sub-agents under test need a DeepSeek credential — the audit user must
 // have a DeepSeek key on file, or canUseServerKey=true with DEEPSEEK_API_KEY
-// set. The two vision audits additionally need an Anthropic one.
+// set. The parse-resume audit additionally needs an Anthropic one, to read the PDF.
 
 import "dotenv/config";
 import { spawn } from "child_process";
