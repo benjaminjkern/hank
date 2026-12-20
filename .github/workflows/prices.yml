@@ -1,0 +1,36 @@
+name: Prices
+
+# Providers re-price and retire model names without anything in this repo
+# changing, so this runs on a schedule rather than on push. A failing run is
+# the alarm: GitHub emails it to whoever last edited this schedule.
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: Prices and model ids match the providers
+    runs-on: ubuntu-latest
+    env:
+      # postinstall runs `prisma generate`, which needs the variable set but
+      # never connects; the check itself touches no database.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check prices
+        run: pnpm prices:check

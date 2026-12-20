@@ -1,12 +1,10 @@
 import { prisma } from "@/server/db/prisma";
 import { nowMs } from "@/shared/utils/now";
 
-import { costOf } from "./pricing";
-
 // A cap on how much of the server's API key one account may spend.
 //
-// The cap is `User.serverKeyBudgetUsd` (null = none), and what's spent is every
-// TokenUsage row billed to the server, priced by `costOf`. Two lines are drawn
+// The cap is `User.serverKeyBudgetUsd` (null = none), and what's spent is the
+// `costUsd` of every TokenUsage row billed to the server. Two lines are drawn
 // from that one number:
 //
 //   the budget  — no NEW message starts once it is spent. runUserMessage asks
@@ -40,43 +38,12 @@ export function isServerKeyBudgetSpent(budget: ServerKeyBudget): boolean {
   return budget.budgetUsd !== null && budget.spentUsd >= budget.budgetUsd;
 }
 
-type TokenSums = {
-  inputTokens: number | null;
-  outputTokens: number | null;
-  cacheCreationInputTokens: number | null;
-  cacheReadInputTokens: number | null;
-  webSearchRequests: number | null;
-};
-
-const TOKEN_SUMS = {
-  inputTokens: true,
-  outputTokens: true,
-  cacheCreationInputTokens: true,
-  cacheReadInputTokens: true,
-  webSearchRequests: true,
-} as const;
-
-// `costOf` is linear in every token count, so pricing one model's summed tokens
-// equals summing its rows' prices — which is what lets spend be one grouped
-// query instead of a row per LLM call.
-function costOfSums(model: string, sums: TokenSums): number {
-  return costOf({
-    model,
-    inputTokens: sums.inputTokens ?? 0,
-    outputTokens: sums.outputTokens ?? 0,
-    cacheCreationInputTokens: sums.cacheCreationInputTokens ?? 0,
-    cacheReadInputTokens: sums.cacheReadInputTokens ?? 0,
-    webSearchRequests: sums.webSearchRequests ?? 0,
-  });
-}
-
 async function readSpentUsd(userId: string): Promise<number> {
-  const byModel = await prisma.tokenUsage.groupBy({
-    by: ["model"],
+  const spent = await prisma.tokenUsage.aggregate({
     where: { userId, billedToServer: true },
-    _sum: TOKEN_SUMS,
+    _sum: { costUsd: true },
   });
-  return byModel.reduce((usd, m) => usd + costOfSums(m.model, m._sum), 0);
+  return spent._sum.costUsd ?? 0;
 }
 
 /**
@@ -87,25 +54,21 @@ export async function loadServerKeySpendByUser(): Promise<
   Map<string, { spentUsd: number; lastUsedAt: Date }>
 > {
   const rows = await prisma.tokenUsage.groupBy({
-    by: ["userId", "model"],
+    by: ["userId"],
     where: { billedToServer: true },
-    _sum: TOKEN_SUMS,
+    _sum: { costUsd: true },
     _max: { createdAt: true },
   });
-  const byUser = new Map<string, { spentUsd: number; lastUsedAt: Date }>();
-  for (const row of rows) {
-    const usd = costOfSums(row.model, row._sum);
-    // A group exists only because it has rows, so its max is never null.
-    const usedAt = row._max.createdAt ?? new Date(0);
-    const held = byUser.get(row.userId);
-    if (!held) {
-      byUser.set(row.userId, { spentUsd: usd, lastUsedAt: usedAt });
-      continue;
-    }
-    held.spentUsd += usd;
-    if (usedAt > held.lastUsedAt) held.lastUsedAt = usedAt;
-  }
-  return byUser;
+  return new Map(
+    rows.map((row) => [
+      row.userId,
+      {
+        spentUsd: row._sum.costUsd ?? 0,
+        // A group exists only because it has rows, so its max is never null.
+        lastUsedAt: row._max.createdAt ?? new Date(0),
+      },
+    ]),
+  );
 }
 
 // Spend held in memory for accounts that have a budget, so the ceiling can be

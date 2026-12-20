@@ -59,10 +59,11 @@ import { USER_FACING_VOICE } from "@/server/subagents/lib/voice";
 import type { DraftVerdict } from "@/shared/applicationDrafts";
 import type { ApplicationQuestion } from "@/shared/applicationQuestions";
 
-// flash 5/0/0 on re-run (the batch's one warn was variance). The decision is
+// V4 Flash 5/0/0 on re-run (the batch's one warn was variance). The decision is
 // grounded in the form's own questions + the catalog of past applications, so
-// there's little room to invent.
-const MODEL: LlmModel = "deepseek-v4-flash";
+// there's little room to invent. V4 Flash was retired 2026-09-10; this runs
+// V4.1 Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 8192;
 
 export type QuestionDecision = {

@@ -272,6 +272,7 @@ async function callModel(args: {
     };
     args.ctx.costUsd += costOf({
       model: args.ctx.model,
+      at: new Date(),
       inputTokens: u.input_tokens ?? 0,
       outputTokens: u.output_tokens ?? 0,
       cacheCreationInputTokens: u.cache_creation_input_tokens ?? 0,

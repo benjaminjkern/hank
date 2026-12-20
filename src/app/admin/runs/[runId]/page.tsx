@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 
 import { prisma } from "@/server/db/prisma";
 import { requireAdmin } from "@/server/platform/auth/requireAdmin";
-import { costOf } from "@/server/platform/runs/pricing";
 import { asArray, asString, isRecord } from "@/shared/utils/guards";
 
 import { RunTreeView } from "./RunTreeView";
@@ -94,7 +93,7 @@ export default async function AdminRunTreePage({
           outputTokens: true,
           cacheCreationInputTokens: true,
           cacheReadInputTokens: true,
-          webSearchRequests: true,
+          costUsd: true,
           notes: true,
           requestParams: true,
           systemPromptHash: true,
@@ -104,7 +103,7 @@ export default async function AdminRunTreePage({
   const usageByMessage = new Map<string, (typeof usageRows)[number]>();
   let runCost = 0;
   for (const u of usageRows) {
-    runCost += costOf(u);
+    runCost += u.costUsd;
     if (u.messageId && !u.parentToolUseId) usageByMessage.set(u.messageId, u);
   }
 
@@ -218,7 +217,7 @@ export default async function AdminRunTreePage({
         output: u.outputTokens,
         cacheCreate: u.cacheCreationInputTokens,
         cacheRead: u.cacheReadInputTokens,
-        cost: costOf(u),
+        cost: u.costUsd,
       },
       notes: u.notes,
     };

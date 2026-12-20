@@ -14,13 +14,20 @@
 // endpoint, so the same `@anthropic-ai/sdk` client talks to both (see
 // deepseek.ts). It rejects image/document content blocks, which is why the two
 // vision sub-agents (read_pdf, logo_verifier) name a Claude model.
+//
+// DeepSeek keeps a retired model's name working by quietly serving it with its
+// successor, so a stale id here fails nothing — it just runs a model its audits
+// never saw. `pnpm prices:check` fails when an id here is no longer one
+// DeepSeek lists. Every model here needs a price in platform/runs/pricing.ts
+// (a type error otherwise).
 
 export type LlmProvider = "anthropic" | "deepseek";
 
 export const MODELS = {
-  // The product tiers. pro is the capable one; flash is ~3x cheaper.
+  // The product tiers. pro (V4 Pro) is the one Hank and the no-verification
+  // sub-agents run; flash (V4.1 Flash, a newer generation) costs ~a third.
   "deepseek-v4-pro": "deepseek",
-  "deepseek-v4-flash": "deepseek",
+  "deepseek-flash": "deepseek",
   // Vision: PDF reading and logo verification send content blocks DeepSeek's
   // endpoint can't accept. Request shapes some of these reject are normalized
   // in anthropic.ts.

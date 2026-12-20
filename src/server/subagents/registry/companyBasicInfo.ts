@@ -41,9 +41,10 @@ import { testScrapeTool } from "@/server/tools/registry/testScrape";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
-// flash 5/0/0 — the URL hunt self-verifies via test_scrape, so flash's
-// fabrication tendency gets caught in-loop.
-const MODEL: LlmModel = "deepseek-v4-flash";
+// V4 Flash 5/0/0 — the URL hunt self-verifies via test_scrape, so flash's
+// fabrication tendency gets caught in-loop. V4 Flash was retired 2026-09-10;
+// this runs V4.1 Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 4096;
 // High cap rather than a tight budget. The hunter's entire job is "don't give
 // up early" — a too-tight cap would force premature CANNOT_SCRAPE. The

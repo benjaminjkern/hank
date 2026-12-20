@@ -203,18 +203,18 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 
 | Sub-agent | Model | Called by | Role |
 | --- | --- | --- | --- |
-| `profileEnrichmentCheckSubAgent` | `deepseek-v4-flash` | `runWhatsNext` rung 0 + `runCommitProfile` | Verdict gate: profile complete enough to leave? |
-| `preScanJobBatchSubAgent` | `deepseek-v4-flash` | `runPreScan` | Metadata-only NEW-job bucketing, per chunk |
+| `profileEnrichmentCheckSubAgent` | `deepseek-flash` | `runWhatsNext` rung 0 + `runCommitProfile` | Verdict gate: profile complete enough to leave? |
+| `preScanJobBatchSubAgent` | `deepseek-flash` | `runPreScan` | Metadata-only NEW-job bucketing, per chunk |
 | `enrichJobSubAgent` | `deepseek-v4-pro` | `runScan` | Body → terse summary + scalars; cached on `Job` |
-| `scanJobSubAgent` | `deepseek-v4-flash` | `runScan` | Summary + thesis → SCANNED / CLOSED (per-user) |
-| `shortlistJobsSubAgent` | `deepseek-v4-flash` | `shortlist/` | Proposes a board stance (pick/borderline/pass) + reason per pool role |
-| `applicationDeciderSubAgent` | `deepseek-v4-flash` | `draftApplication/` (once per job) | Per-item verdict `draft`/`skip`/`ask_user`; cached on `draftDecision` |
-| `applicationDraftingSubAgent` | `deepseek-v4-flash` | `draftApplication/` | Draft cover letter / short answer for one `draft`-verdict item |
+| `scanJobSubAgent` | `deepseek-flash` | `runScan` | Summary + thesis → SCANNED / CLOSED (per-user) |
+| `shortlistJobsSubAgent` | `deepseek-flash` | `shortlist/` | Proposes a board stance (pick/borderline/pass) + reason per pool role |
+| `applicationDeciderSubAgent` | `deepseek-flash` | `draftApplication/` (once per job) | Per-item verdict `draft`/`skip`/`ask_user`; cached on `draftDecision` |
+| `applicationDraftingSubAgent` | `deepseek-flash` | `draftApplication/` | Draft cover letter / short answer for one `draft`-verdict item |
 | `applicationCriticSubAgent` | `deepseek-v4-pro` | `draftApplication/critiqueAndRevise` | Post-draft recruiter-lens review. See [flows.md](flows.md#post-draft-review-critique-and-revise-loop) |
-| `companyBasicInfoSubAgent` | `deepseek-v4-flash` | `enrichCompanies/` | Find canonical careers URL + name + description |
-| `findCompaniesSubAgent` | `deepseek-v4-flash` | `find_companies` | Grow-the-watchlist candidates from thesis + resume + watchlist signal + optional `direction` |
+| `companyBasicInfoSubAgent` | `deepseek-flash` | `enrichCompanies/` | Find canonical careers URL + name + description |
+| `findCompaniesSubAgent` | `deepseek-flash` | `find_companies` | Grow-the-watchlist candidates from thesis + resume + watchlist signal + optional `direction` |
 | `memoryConsolidationSubAgent` | `deepseek-v4-pro` | `runConsolidateSessionMemory` | Push transcript facts into memory paths (returns writes; the caller applies them) |
-| `compactSummarySubAgent` | `deepseek-v4-flash` | `runCompactSession` | Condense the about-to-be-truncated slice into the running summary |
+| `compactSummarySubAgent` | `deepseek-flash` | `runCompactSession` | Condense the about-to-be-truncated slice into the running summary |
 | `logoVerifierSubAgent` | `claude-haiku-4-5` | `runVerifyCompanyLogo` | **Vision** — is this logo actually this company's? |
 | `readPdfSubAgent` | `claude-sonnet-5-5` | `runReadAttachment`, `mergeResumeIntoBackground` | **Vision** — transcribe one PDF to markdown. The only thing that reads a PDF |
 | `parseResumeSubAgent` | `deepseek-v4-pro` | `mergeResumeIntoBackground` | Fold a résumé's text into the `resume.md` background (the whole merged note) |

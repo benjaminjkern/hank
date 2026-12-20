@@ -2,7 +2,6 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../../src/server/generated/prisma/client";
-import { costOf } from "../../src/server/platform/runs/pricing";
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
@@ -60,7 +59,7 @@ async function main() {
     a.cacheCreate += r.cacheCreationInputTokens;
     a.cacheRead += r.cacheReadInputTokens;
     a.webSearch += r.webSearchRequests;
-    a.cost += costOf(r);
+    a.cost += r.costUsd;
   }
 
   console.log("By operation × model:");
@@ -92,7 +91,7 @@ async function main() {
     );
   }
   console.log("");
-  console.log(`Total estimated cost: ${money(totalCost)}`);
+  console.log(`Total cost: ${money(totalCost)}`);
   console.log("");
 
   // Per-tool breakdown (only meaningful once toolName has been populated; older
@@ -104,7 +103,7 @@ async function main() {
     const key = r.toolName ?? "(null)";
     const a = byTool.get(key) ?? { calls: 0, cost: 0 };
     a.calls += 1;
-    a.cost += costOf(r);
+    a.cost += r.costUsd;
     byTool.set(key, a);
   }
   const sortedTools = [...byTool.entries()].sort(

@@ -42,9 +42,10 @@ import type Anthropic from "@anthropic-ai/sdk";
 // The cheap tier: metadata-only bucketing (title/loc/comp) doesn't need
 // top-tier judgement, and output streaming is the bottleneck for big boards.
 // The scan step reads full bodies downstream, so pre-scan is purely the
-// metadata obvious-no filter. flash 6/0/0 against rebuilt self-contained
-// fixtures (2026-06-19).
-const MODEL: LlmModel = "deepseek-v4-flash";
+// metadata obvious-no filter. V4 Flash 6/0/0 against rebuilt self-contained
+// fixtures (2026-06-19). V4 Flash was retired 2026-09-10; this runs V4.1
+// Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 // Sized for the widest emission this makes: a per-job {rationale, verdict} for a
 // full CHUNK_SIZE batch, on top of the analysis scratchpad. Output tokens are
 // pay-per-emit so the headroom costs nothing on small runs, and running out

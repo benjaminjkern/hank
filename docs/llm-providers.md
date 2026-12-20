@@ -80,18 +80,21 @@ The mid-turn classifier is `classifyLlmError` in [chat/route.ts](../src/app/api/
 **Each call site declares one model, next to the prompt it applies to** — a `const MODEL: LlmModel` at the top of the sub-agent's file, [`HANK_MODEL`](../src/server/agent/hank/call.ts) for the main agent. That model runs, verbatim. It is also **private to the sub-agent** — a procedure that calls one names no model and resolves no client; the template does both. There is no operation→model map, no per-provider fork, and no env lever that swaps it.
 
 ```ts
-// flash 6/0/0 against rebuilt self-contained fixtures (2026-06-19) — the verdict
-// is bounded by the summary + thesis it's handed.
-const MODEL: LlmModel = "deepseek-v4-flash";
+// V4 Flash 6/0/0 against rebuilt self-contained fixtures (2026-06-19) — the
+// verdict is bounded by the summary + thesis it's handed. V4 Flash was retired
+// 2026-09-10; this runs V4.1 Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 ```
 
-| Model               | Use                                                    |
-| ------------------- | ------------------------------------------------------ |
-| `deepseek-v4-pro`   | default for anything unaudited                         |
-| `deepseek-v4-flash` | ~3× cheaper than pro; sub-agents that pass audit on it |
-| `claude-*`          | vision only                                            |
+| Model             | Use                                                                         |
+| ----------------- | --------------------------------------------------------------------------- |
+| `deepseek-v4-pro` | default for anything unaudited                                              |
+| `deepseek-flash`  | V4.1 Flash, a generation newer than pro; ~⅓ the price; sub-agents that pass audit on it |
+| `claude-*`        | vision only                                                                 |
 
 **Governing principle:** flash holds when the task self-verifies (e.g. `company_basic_info`'s URL hunt checks itself via `test_scrape`) or is bounded extraction/gating; use **pro** for grounded generation/coherence with **no self-verification loop** (flash fabricates or restarts the conversation there). Each pin carries its audit history as a comment above the const — read it and re-audit before moving one.
+
+**DeepSeek retires a model name without breaking it.** A retired name keeps answering, served by its successor: `deepseek-v4-flash` ran V4.1 Flash from 2026-09-10 on, so every audit comment on it described a model prod no longer ran. The response's `model` field echoes whatever was requested, so nothing at runtime can tell. [`pnpm prices:check`](cost.md#pricing) catches it instead: it fails when a DeepSeek id in `MODELS` is no longer listed, or is listed only as a legacy name. Repoint the pin, and say in its comment which model its scores were measured on.
 
 The whole ladder in one command:
 
@@ -106,7 +109,7 @@ grep -rn -B4 "MODEL: LlmModel" src/server/subagents/registry src/server/agent/ha
 - **`max_tokens` is doubled** (capped at v4-pro's 384k ceiling). Non-thinking v4-pro emits larger tool payloads and was truncating against Claude-sized caps. Billed per actual output token, so the higher cap only costs more when needed.
 - **`cache_control` is silently ignored** (DeepSeek auto-caches by prefix). Our sub-agent cache markers no-op — harmless.
 - **Mid-array `role:"system"` messages are accepted** (verified against the live API) — this is why UI-provenance replay notes ride a `role:"system"` message (see [uiProvenance.ts](../src/server/agent/session/uiProvenance.ts)).
-- **Web search:** DeepSeek advertises `server_tool_use` + `web_search_tool_result`, so `find_companies`'s web search works (bills as tokens, not per-request).
+- **Web search:** DeepSeek advertises `server_tool_use` + `web_search_tool_result`, so `find_companies`'s web search works. Its results bill as input tokens; DeepSeek charged per search as well only from 1 to 18 November 2026 (in [pricing.ts](../src/server/platform/runs/pricing.ts)).
 
 ## Claude request rules (handled in [anthropic.ts](../src/server/platform/llm/anthropic.ts))
 
@@ -118,7 +121,7 @@ Per model, in a `NORMALIZATIONS` table — a model with no row is sent as writte
 
 ## Cost
 
-DeepSeek prices live in [pricing.ts](../src/server/platform/runs/pricing.ts) (`deepseek-v4-pro` / `-flash`). Rough ladder: v4-pro ≈ 7–18× cheaper than Sonnet; v4-flash ≈ 3× cheaper again than pro. Because the factory returns the DeepSeek id, `recordUsage` / `pnpm usage` / the cost dashboard attribute correctly. See [cost.md](cost.md).
+Every model's price history lives in [pricing.ts](../src/server/platform/runs/pricing.ts). Rough ladder, off-peak: v4-pro is 3× cheaper than Sonnet 5.5 on input and 5× on output; flash is 3–4× cheaper again than pro. **DeepSeek doubles its prices in its peak hours** (01:00–04:00 and 06:00–10:00 UTC on weekdays, US evenings), which halves those gaps. That's why a call's cost is stamped on its row when it's recorded (`TokenUsage.costUsd`) rather than priced on read. Because the factory returns the id that ran, `recordUsage` prices the right model. See [cost.md → Pricing](cost.md#pricing).
 
 ## Settings & audit affordances
 

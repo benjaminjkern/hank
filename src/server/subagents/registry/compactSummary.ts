@@ -14,9 +14,10 @@ import type { SubAgentDef } from "@/server/subagents/lib/types";
 // the model, and the call, like every other sub-agent — and the compact-summary
 // audit harness can drive it directly.
 
-// Low-stakes summarizer — flash matches pro (same single warn on both, no
-// fabrication) and is ~3x cheaper for a per-compaction call.
-const MODEL: LlmModel = "deepseek-v4-flash";
+// Low-stakes summarizer — V4 Flash matched pro (same single warn on both, no
+// fabrication) and flash is ~4x cheaper per output token. V4 Flash was retired
+// 2026-09-10; this runs V4.1 Flash, not yet re-audited.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 1024;
 
 const SUMMARY_SYSTEM = `You are summarizing a job-search assistant conversation so it can be safely truncated for context. The durable state — applied/skipped jobs, watchlist, memory notes — is already persisted in a database and the agent has tools to re-read it; do not restate any of that.
