@@ -39,9 +39,14 @@ const QUEUED_MESSAGE_NOTE =
 
 export async function loadSessionMessages(
   sessionId: string,
-  // Replay as if everything so far were snipped — how runChat asks what a
-  // size-triggered snip would leave before it commits to one.
-  opts: { snipThroughLatest?: boolean } = {},
+  opts: {
+    // Replay as if everything so far were snipped — how runChat asks what a
+    // size-triggered snip would leave before it commits to one.
+    snipThroughLatest?: boolean;
+    // The synthetic user turn Hank is in the middle of answering, which is
+    // never stored. It leads the replay when the session holds no user row.
+    unstoredOpening?: string;
+  } = {},
 ): Promise<{ messages: Anthropic.MessageParam[]; endsAwaitingUser: boolean }> {
   const session = await prisma.chatSession.findUnique({
     where: { id: sessionId },
@@ -78,8 +83,22 @@ export async function loadSessionMessages(
   // head references a tool_use that lives only in the summary. runCompactSession
   // tries to land cutoffs on safe boundaries, but if a historical bad cutoff
   // is still in place (or one slips through), skip leading orphans here.
+  //
+  // The one head that isn't an orphan: a session with no user row at all, whose
+  // rows are Hank's tool calls answering an opening that was never stored.
+  // Skipping those would replay nothing, so the opening leads them instead.
+  const unstoredOpening =
+    !truncated &&
+    rawRows.length > 0 &&
+    rawRows.every((r) => r.role !== Role.USER)
+      ? opts.unstoredOpening
+      : undefined;
   let startIdx = 0;
-  while (startIdx < rawRows.length && rawRows[startIdx].role !== Role.USER) {
+  while (
+    unstoredOpening === undefined &&
+    startIdx < rawRows.length &&
+    rawRows[startIdx].role !== Role.USER
+  ) {
     startIdx++;
   }
   const rows = rawRows.slice(startIdx);
@@ -248,6 +267,9 @@ export async function loadSessionMessages(
         `Earlier in this conversation (condensed to save space) — recap of everything before the messages that follow:\n\n${summaryText}`,
       ),
     );
+  }
+  if (unstoredOpening !== undefined) {
+    replayed.unshift({ role: "user", content: unstoredOpening });
   }
 
   // Coalesce before the orphan-repair passes: re-roled provenance / status rows can

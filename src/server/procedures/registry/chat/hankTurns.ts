@@ -77,7 +77,13 @@ export const runHankTurns = procedure(
         buildSystem: (info) =>
           buildTurnSystem({ ...args, panelPath }, profileIntake, info),
         turnIndex: loop,
-        ...(args.nudge && loop === 0 ? { openingNudge: args.nudge } : {}),
+        // He answers the nudge once, on the first turn. After that it only
+        // stands in for the user row a cold start doesn't have.
+        ...(args.nudge
+          ? loop === 0
+            ? { openingNudge: args.nudge }
+            : { unstoredOpening: args.nudge }
+          : {}),
       });
       // Stop means stop: nothing he queued runs.
       if (turn.stopped) return { stopped: true };
