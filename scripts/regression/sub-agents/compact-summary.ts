@@ -15,7 +15,13 @@ import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import { compactSummarySubAgent } from "../../../src/server/subagents/registry/compactSummary";
 
 import { isEntrypoint } from "./lib/entrypoint";
-import { runAudit, prisma, type AuditCtx } from "./lib/harness";
+import {
+  runAudit,
+  prisma,
+  resolveFixtureOwnerId,
+  type AuditCtx,
+  type FixtureOwner,
+} from "./lib/harness";
 import { runJudge, judgeCost } from "./lib/judge";
 
 import type { CaseReport } from "./lib/report";
@@ -23,21 +29,24 @@ import type { CaseReport } from "./lib/report";
 // would silently drift from what's actually being graded.
 
 type Fixture = {
-  userEmail: string;
+  label: string;
+  owner: FixtureOwner;
   messageCount: number;
   notes: string;
 };
 
 export const FIXTURES: Fixture[] = [
   {
-    userEmail: "admin@example.com",
+    label: "admin-latest",
+    owner: "admin",
     messageCount: 40,
-    notes: "admin user — sample activity",
+    notes: "the admin's last 40 messages",
   },
   {
-    userEmail: "user-b@example.com",
+    label: "audit-user-latest",
+    owner: "audit_user",
     messageCount: 40,
-    notes: "second active user",
+    notes: "the seeded test user's last 40 messages",
   },
 ];
 
@@ -58,31 +67,27 @@ const RUBRIC = `Evaluate the summary against the transcript shown in context.
 If the transcript is thin (little beyond durable state), a short summary or near-empty result is acceptable — judge against what was actually in the messages, not an oracle.`;
 
 async function runOneCase(fx: Fixture, ctx: AuditCtx): Promise<CaseReport> {
-  const user = await prisma.user.findUnique({
-    where: { email: fx.userEmail },
-    select: { id: true },
-  });
-  if (!user) throw new Error(`no user ${fx.userEmail}`);
+  const ownerId = await resolveFixtureOwnerId(fx.owner, ctx);
 
   const messages = await prisma.chatMessage.findMany({
-    where: { session: { userId: user.id } },
+    where: { session: { userId: ownerId } },
     orderBy: { createdAt: "desc" },
     take: fx.messageCount,
     select: { role: true, content: true },
   });
-  if (messages.length === 0) throw new Error(`no messages for ${fx.userEmail}`);
+  if (messages.length === 0) throw new Error(`no messages for ${fx.owner}`);
   messages.reverse();
 
   const transcript = serializeTranscript(messages);
   if (transcript.trim().length === 0)
-    throw new Error(`empty transcript for ${fx.userEmail}`);
+    throw new Error(`empty transcript for ${fx.owner}`);
 
   // No sessionId: this is a fixture run, not a real compaction. The sub-agent
   // resolves its own client + model, so the audit grades exactly what prod runs.
   const result = await runSubAgent(
     compactSummarySubAgent,
     { messages, priorSummary: undefined },
-    { userId: user.id },
+    { userId: ownerId },
   );
   if (!result.ok) throw new Error(result.error);
   const text = result.output;
@@ -92,7 +97,7 @@ async function runOneCase(fx: Fixture, ctx: AuditCtx): Promise<CaseReport> {
   // past the cut as "fabrication" (the known audit-truncation gotcha). The
   // serializer already caps each tool_result at 400 chars, so this stays bounded.
   const contextMarkdown = [
-    `### User: ${fx.userEmail}`,
+    `### Fixture: ${fx.label}`,
     `### Transcript (${messages.length} messages, ${transcript.length} chars)`,
     "```",
     transcript,
@@ -117,7 +122,7 @@ async function runOneCase(fx: Fixture, ctx: AuditCtx): Promise<CaseReport> {
 
   return {
     subAgent: "compactSummarySubAgent",
-    caseName: fx.userEmail,
+    caseName: fx.label,
     caseKind: "real",
     caseDescription: fx.notes,
     source: "local",
@@ -136,7 +141,7 @@ if (isEntrypoint(import.meta.url))
   runAudit<Fixture>({
     subAgentName: "compactSummarySubAgent",
     fixtures: FIXTURES,
-    fixtureLabel: (f) => `${f.userEmail.padEnd(26)} ${f.notes}`,
+    fixtureLabel: (f) => `${f.label.padEnd(18)} ${f.notes}`,
     runCase: runOneCase,
   })
     .catch((e) => {

@@ -36,7 +36,10 @@ import { testRecipeToolFor } from "@/server/tools/registry/testRecipe";
 
 // pro, not flash: this runs once per board and its artifact is permanent and
 // shared, so the marginal cost of the capable model is amortized over every
-// future scrape of that board — while a wrong plan is re-paid forever.
+// future scrape of that board — while a wrong plan is re-paid forever. On
+// deepseek-flash (harness 2026-12-21, two rounds of six boards) pro is 12 of
+// 12; flash gives up on two boards it had read the round before, and both its
+// recipes for a third return postings with no description.
 const MODEL: LlmModel = "deepseek-v4-pro";
 const MAX_TOKENS = 4096;
 // With the evidence front-loaded a healthy run commits in 2-3 turns. The

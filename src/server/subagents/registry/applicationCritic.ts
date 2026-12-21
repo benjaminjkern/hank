@@ -51,11 +51,11 @@ import type {
 } from "@/server/subagents/lib/types";
 import { USER_FACING_VOICE } from "@/server/subagents/lib/voice";
 
-// UNTUNED on the cheap tier — conservative pin. A single-shot transform judge
-// with no self-verification loop; missing a fabrication (or inventing a fake
-// contradiction) is costly, and flash's fabrication weakness has bitten exactly
-// these self-contained judge tasks (see enrichJob / memoryConsolidation).
-// Re-audit before dropping to flash.
+// pro, not flash: flash over-flags, and every issue costs a redraft plus
+// another critique. On deepseek-flash (harness 2026-12-21, two rounds of six
+// applications) both models catch every planted problem, but flash raises an
+// issue on the clean application both times where pro raises none, and about a
+// third more issues overall.
 const MODEL: LlmModel = "deepseek-v4-pro";
 const MAX_TOKENS = 8192;
 

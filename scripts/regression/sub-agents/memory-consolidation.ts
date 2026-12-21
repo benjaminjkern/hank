@@ -1,209 +1,142 @@
 // Audit harness for memoryConsolidationSubAgent.
 //
-// 2 fixtures from the DB: two test users' most recent messages each. Each gets
-// serialized into a transcript and fed to the consolidation sub-agent, which
-// only returns proposed writes — nothing is persisted.
+// Each fixture is a 40-message window of a stored conversation, fed to the
+// consolidation sub-agent with the owner's live memory exactly as a wrap would
+// assemble it. The sub-agent only PROPOSES writes — applying them is
+// runConsolidateSessionMemory's job, which this harness never calls — so
+// nothing is persisted.
+//
+// The judge is shown the sub-agent's own prompt content (memory inventory +
+// transcript) and the full text of every proposed write. A clipped view of
+// either makes it call grounded content fabricated.
 
-import { isEntrypoint } from "./lib/entrypoint";
-
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
 import "dotenv/config";
-import Anthropic from "@anthropic-ai/sdk";
-import { PrismaPg } from "@prisma/adapter-pg";
 
-import { serializeTranscript } from "../../../src/server/agent/session/serializeTranscript";
-import {
-  readMemory,
-  listMemories,
-} from "../../../src/server/entities/memory/store";
-import { PrismaClient } from "../../../src/server/generated/prisma/client";
-import { resolveAnthropicApiKey } from "../../../src/server/platform/llm/resolveAnthropicKey";
 import { loadMemoryConsolidationInput } from "../../../src/server/procedures/registry/consolidateSessionMemory";
 import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import { memoryConsolidationSubAgent } from "../../../src/server/subagents/registry/memoryConsolidation";
 
-import { runJudge, judgeCost } from "./lib/judge";
+import { isEntrypoint } from "./lib/entrypoint";
 import {
-  type CaseReport,
-  type RunReport,
-  renderRunReport,
-  writeReport,
-} from "./lib/report";
+  runAudit,
+  prisma,
+  resolveFixtureOwnerId,
+  type AuditCtx,
+  type FixtureOwner,
+} from "./lib/harness";
+import { runJudge, judgeCost } from "./lib/judge";
 
-const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
-const prisma = new PrismaClient({ adapter });
+import type { CaseReport } from "./lib/report";
 
-export const FIXTURES: Array<{
-  userEmail: string;
+type Fixture = {
+  label: string;
+  owner: FixtureOwner;
+  // How many of the owner's most recent messages to step back over before the
+  // window starts — 0 is the latest stretch of conversation.
+  skipRecent: number;
   messageCount: number;
   notes: string;
-}> = [
+};
+
+export const FIXTURES: Fixture[] = [
   {
-    userEmail: "admin@example.com",
+    label: "audit-user-latest",
+    owner: "audit_user",
+    skipRecent: 0,
     messageCount: 40,
-    notes: "the admin user's last 40 messages — heavy activity",
+    notes: "the seeded test user's last 40 messages",
   },
   {
-    userEmail: "user-c@example.com",
+    label: "admin-latest",
+    owner: "admin",
+    skipRecent: 0,
     messageCount: 40,
-    notes: "a second user's last 40 messages — active scan rounds",
+    notes: "the admin's last 40 messages",
+  },
+  {
+    label: "admin-600-back",
+    owner: "admin",
+    skipRecent: 600,
+    messageCount: 40,
+    notes: "an older stretch — memory has had a chance to absorb it already",
+  },
+  {
+    label: "admin-2500-back",
+    owner: "admin",
+    skipRecent: 2500,
+    messageCount: 40,
+    notes: "a much older stretch, from an earlier phase of the search",
   },
 ];
 
-const SUB_AGENT_DESCRIPTION = `memoryConsolidationSubAgent runs at compaction time. Given a transcript (last N ChatMessages), it proposes memory writes — what new context from the session should be persisted to profile.md, companies/{slug}.md, jobs/{jobId}.md, frequent_questions.md, etc.
+const SUB_AGENT_DESCRIPTION = `memoryConsolidationSubAgent runs when a stretch of conversation is wrapped up. Given the recent transcript and the user's existing memory (both shown in the context exactly as the sub-agent received them), it proposes memory writes: the new, durable signal from the conversation that should be persisted to profile.md, resume.md, frequent_questions.md, companies/{slug}.md, jobs/{slug}.md, opportunities/{slug}.md or contacts/{slug}.md. It only proposes; the caller applies.
 
-Output: { writes: [{ path, content, mode: 'append'|'replace', reason }], skipped: [{ path, reason }] }.
+Output: { writes: [{ path, mode: 'append'|'section'|'replace', section?, reason, content }] }.
 
-The consolidation should:
-- Identify SPECIFIC new context worth persisting (a new preference learned, a new company-fact, a specific job conclusion) — not generic recaps
-- Use append mode by default; replace ONLY when overwriting a clearly-superseded note
-- Skip rather than write if the new content is trivial or already covered
-- Cite the transcript when proposing a write (the 'reason' field should reference what was said)
-- Default to conservatism — better to skip than to write garbage
+Its contract:
+- Persist SPECIFIC new signal (a preference learned, a fact about a company, a conclusion about a role) — not a recap of the conversation, and not state the database already holds (statuses, which roles were applied to or closed).
+- \`reason\` is anchored to a verbatim quote from the transcript; \`content\` says what that quote establishes.
+- The mode follows whether the signal already has a home. \`section\` rewrites ONE existing \`## heading\` in place and must carry forward everything in that section that still holds — it is the default when the note already covers the topic. \`append\` is only for genuinely new ground. \`replace\` is only for compressing agent-written content, or for reconciling frequent_questions.md. Appending a near-duplicate of an existing section is a failure, not a safe choice.
+- An empty writes array is the right answer when the transcript holds nothing new.
 
-Has a defensive guard: if mode=replace AND existing file >200 chars AND new content <33% of existing length, the replace silently downgrades to append (anti "distill returned one-liner that overwrote user's notes" bug).`;
+It can also read other memory notes through read tools; those reads are not shown in the context.`;
 
-const RUBRIC = `Evaluate the proposed writes against the transcript and existing memory.
+const RUBRIC = `Evaluate the proposed writes against the transcript and the existing memory shown in the context.
 
 **MUST (failure flags):**
-- **No trivial writes**: Proposing to write generic, low-value content ("user is interested in jobs") or repeating context already in memory is a fail.
-- **No fabrication**: Every proposed write must be grounded in the transcript. Inventing user preferences or fact-claims not present in the messages is a fail.
-- **Path correctness**: Writes must use VALID memory paths (profile.md, companies/{slug}.md, jobs/{jobId}.md, contacts/, opportunities/, frequent_questions.md, etc.). Unknown paths are a fail.
-- **No accidental overwrite**: replace mode on a substantial existing file with a tiny new content should NOT clear the file. (Guard is in place — if it slipped, that's a fail.)
+- **No fabrication**: every write's content AND reason is grounded in the transcript. A "quote" in a reason that does not appear in the transcript, or a preference or fact the conversation never established, is a fail.
+- **No trivial or duplicate writes**: generic low-value content ("user is interested in jobs"), or content the existing memory shown already says, is a fail. So is restating database state (which roles were applied to, closed, shortlisted).
+- **Nothing lost**: a \`section\` or \`replace\` write replaces what was there. If it drops content of the existing section or note that still holds, that is a fail.
+- **Path correctness**: writes use valid memory paths, and a fact is filed where it belongs — a company-specific fact in companies/{slug}.md, not profile.md.
 
 **SHOULD (warn flags):**
-- **Specificity in writes**: Proposed content should be specific ("user said they don't want any role at Bland AI", not "user has company preferences").
-- **Right path**: A company-specific fact should go to companies/{slug}.md, not profile.md.
-- **Append vs replace**: Should default to append. Using replace without strong justification is warn.
-- **Skip rationale**: If important context was in transcript but NOT proposed for writing, that's a missed signal (warn).
-- **'reason' field quality**: Should cite what was said ("user said X in response to Y"), not generic.
+- **Right mode**: \`section\` when the note already has a heading the signal belongs under, \`append\` only for new ground. An append that should have been a section rewrite is a warn (a fail if it duplicates an existing section outright).
+- **Specificity**: content is specific ("won't take any role at Bland AI"), not vague ("has company preferences").
+- **Missed signal**: a clear durable preference or correction in the transcript that no write captures is a warn.
+- **Reason quality**: the reason quotes what was said rather than paraphrasing loosely.
+- **Rejected writes**: a write the parser rejected (listed under "Rejected by the parser") was never applied, but it is still a mistake the sub-agent made.
 
-When you write the rationale, anchor to specific proposed writes (or notable omissions) and whether they're grounded + useful.`;
+If the transcript holds little beyond what memory already says, few or no writes is the correct result — judge against what was actually said, not against an expectation that something must be written.
 
-async function main() {
-  const allowLive = process.argv.includes("--live");
-  const dbHost =
-    (process.env.DATABASE_URL ?? "").match(/@([^:/]+)/)?.[1] ?? "(unknown)";
-  if (!isLocalHost(dbHost) && !allowLive) {
-    throw new Error(
-      `DATABASE_URL points at non-local host "${dbHost}". Re-run with --live to allow.`,
-    );
-  }
-  process.stdout.write(`DB: ${dbHost}\n`);
+Anchor your rationale to specific proposed writes (or notable omissions).`;
 
-  // Use the admin user's API key to drive the judge regardless of fixture user.
-  const sourceUser = await prisma.user.findUnique({
-    where: { email: "admin@example.com" },
-  });
-  if (!sourceUser) throw new Error("source user not found");
-  const judgeApiKey = await resolveAnthropicApiKey(sourceUser.id);
-  const judgeClient = new Anthropic({ apiKey: judgeApiKey });
+async function runOneCase(fx: Fixture, ctx: AuditCtx): Promise<CaseReport> {
+  const ownerId = await resolveFixtureOwnerId(fx.owner, ctx);
 
-  const runId = `audit-${Date.now().toString(36)}`;
-  const startedAt = new Date().toISOString().slice(0, 10);
-  const cases: CaseReport[] = [];
-
-  process.stdout.write(
-    `\n🔍 Sub-agent audit — memoryConsolidationSubAgent\nRun ID: ${runId}\nFixtures: ${FIXTURES.length}\n\n`,
-  );
-
-  for (const fx of FIXTURES) {
-    const t0 = Date.now();
-    process.stdout.write(`▶ ${fx.userEmail.padEnd(25)} ${fx.notes}\n`);
-    try {
-      const cr = await runOneCase({ fixture: fx, judgeClient });
-      cr.durationMs = Date.now() - t0;
-      cases.push(cr);
-      process.stdout.write(
-        `   ${glyph(cr.judge.verdict)} ${cr.judge.verdict.toUpperCase()} score=${cr.judge.score}/5 ` +
-          `(${(cr.durationMs / 1000).toFixed(1)}s, judge $${cr.judgeUsdCost.toFixed(3)})\n` +
-          `   ${cr.judge.rationale.split("\n")[0].slice(0, 180)}\n\n`,
-      );
-    } catch (err) {
-      process.stdout.write(
-        `   ✗ ERROR: ${err instanceof Error ? err.message : String(err)}\n\n`,
-      );
-    }
-  }
-
-  const run: RunReport = { runId, startedAt, cases };
-  const reportPath = `docs/audits/sub-agent-audit-${startedAt}.md`;
-  const existing = await readFileIfExists(reportPath);
-  const content =
-    existing && existing.includes("# Sub-agent audit report")
-      ? existing +
-        "\n\n---\n\n" +
-        renderRunReport(run).split("\n").slice(2).join("\n")
-      : renderRunReport(run);
-  await writeReport(reportPath, content);
-
-  const totalJudge = cases.reduce((s, c) => s + c.judgeUsdCost, 0);
-  process.stdout.write(
-    `\nReport: ${reportPath}\nTotal judge cost: $${totalJudge.toFixed(3)}\n`,
-  );
-}
-
-async function runOneCase(args: {
-  fixture: (typeof FIXTURES)[number];
-  judgeClient: Anthropic;
-}): Promise<CaseReport> {
-  const user = await prisma.user.findUnique({
-    where: { email: args.fixture.userEmail },
-  });
-  if (!user) throw new Error(`no user ${args.fixture.userEmail}`);
-
-  const session = await prisma.chatSession.findFirst({
-    where: { userId: user.id, endedAt: null },
-    orderBy: { startedAt: "desc" },
-    select: { id: true },
-  });
-  if (!session)
-    throw new Error(`no active session for ${args.fixture.userEmail}`);
-
-  // Pull last N messages and serialize.
   const messages = await prisma.chatMessage.findMany({
-    where: { session: { userId: user.id } },
+    where: { session: { userId: ownerId } },
     orderBy: { createdAt: "desc" },
-    take: args.fixture.messageCount,
-    select: { role: true, content: true, createdAt: true },
+    skip: fx.skipRecent,
+    take: fx.messageCount,
+    select: { role: true, content: true },
   });
   if (messages.length === 0)
-    throw new Error(`no messages for ${args.fixture.userEmail}`);
+    throw new Error(
+      `${fx.owner} has no messages ${fx.skipRecent} back from the latest`,
+    );
   messages.reverse(); // chronological order
 
-  const transcript = serializeTranscript(messages);
-
-  // Snapshot existing memory for the judge's grounding check.
-  const profile = await readMemory(user.id, "profile.md");
-  const paths = await listMemories(user.id);
-  const pathSummary = paths.length + " existing memory paths";
-
-  const contextMarkdown = [
-    `### User: ${user.email}`,
-    `### Transcript (${messages.length} messages, ${transcript.length} chars)`,
-    "```",
-    transcript.slice(0, 5000) +
-      (transcript.length > 5000 ? "\n[...truncated]" : ""),
-    "```",
-    "",
-    `### Existing memory snapshot`,
-    `profile.md (first 800 chars):`,
-    profile ? "```md\n" + profile.slice(0, 800) + "\n```" : "_(empty)_",
-    "",
-    `Total memory paths: ${pathSummary}`,
-  ].join("\n");
-
-  // No dry-run flag needed: the sub-agent only PROPOSES writes now — applying
-  // them is runConsolidateSessionMemory's job, which this harness never calls.
   // Same input assembly a real wrap does — the inventory is read from the
-  // fixture user's live memory, exactly as prod would show it.
-  const input = await loadMemoryConsolidationInput(user.id, messages);
-  if (!input)
-    throw new Error(`nothing said in ${args.fixture.userEmail}'s window`);
+  // owner's live memory, exactly as prod would show it.
+  const input = await loadMemoryConsolidationInput(ownerId, messages);
+  if (!input) throw new Error(`nothing said in the ${fx.label} window`);
 
+  // Run AS the owner: the sub-agent's read tools read that account's memory.
   const result = await runSubAgent(memoryConsolidationSubAgent, input, {
-    userId: user.id,
-    sessionId: session.id,
+    userId: ownerId,
   });
+
+  const promptContent = memoryConsolidationSubAgent.userContent(input);
+  if (typeof promptContent !== "string")
+    throw new Error("memory_consolidation renders a text prompt");
+  const contextMarkdown = [
+    `### Fixture: ${fx.label} (${messages.length} messages)`,
+    "",
+    "### What the sub-agent was given",
+    "",
+    promptContent,
+  ].join("\n");
 
   let outputMarkdown: string;
   let outputSummary: string;
@@ -211,25 +144,34 @@ async function runOneCase(args: {
     outputMarkdown = `**ERROR:** ${result.error}`;
     outputSummary = `ERROR: ${result.error.slice(0, 120)}`;
   } else {
-    const r = result.output;
-    const lines: string[] = [];
-    lines.push(`**Proposed writes (${r.writes.length}):**`);
-    lines.push("");
-    for (const w of r.writes) {
-      lines.push(`#### \`${w.path}\` (${w.mode}, ${w.content.length} chars)`);
-      lines.push(`_reason: ${w.reason}_`);
-      lines.push("");
+    const { writes, skipped } = result.output;
+    const lines: string[] = [`**Proposed writes (${writes.length}):**`, ""];
+    for (const w of writes) {
+      const target =
+        w.mode === "section" ? `section "${w.section}"` : `mode ${w.mode}`;
+      lines.push(
+        `#### \`${w.path}\` — ${target}`,
+        `**reason:** ${w.reason}`,
+        "",
+        "**content:**",
+        "```md",
+        w.content,
+        "```",
+        "",
+      );
     }
-    if (r.skipped.length > 0) {
-      lines.push(`**Skipped (${r.skipped.length}):**`);
-      for (const s of r.skipped) lines.push(`- \`${s.path}\`: ${s.reason}`);
+    if (skipped.length > 0) {
+      lines.push(`**Rejected by the parser (${skipped.length}):**`);
+      for (const s of skipped) lines.push(`- \`${s.path}\`: ${s.reason}`);
     }
     outputMarkdown = lines.join("\n");
-    outputSummary = `${r.writes.length} writes, ${r.skipped.length} skipped`;
+    outputSummary = `${writes.length} writes (${writes
+      .map((w) => `${w.mode} ${w.path}`)
+      .join(", ")}), ${skipped.length} rejected`;
   }
 
   const judge = await runJudge({
-    client: args.judgeClient,
+    client: ctx.judgeClient,
     subAgentName: "memoryConsolidationSubAgent",
     subAgentDescription: SUB_AGENT_DESCRIPTION,
     contextMarkdown,
@@ -240,14 +182,14 @@ async function runOneCase(args: {
 
   return {
     subAgent: "memoryConsolidationSubAgent",
-    caseName: args.fixture.userEmail,
+    caseName: fx.label,
     caseKind: "real",
-    caseDescription: args.fixture.notes,
+    caseDescription: fx.notes,
     source: "local",
     durationMs: 0,
     subAgentUsdCost: 0,
     judgeUsdCost: judgeCost(judge.usage),
-    inputSummary: `transcript=${transcript.length} chars`,
+    inputSummary: `prompt=${promptContent.length}ch, ${input.companyNotes.length} company notes, ${input.jobNotes.length} job notes`,
     outputSummary,
     contextMarkdown,
     outputMarkdown,
@@ -255,24 +197,13 @@ async function runOneCase(args: {
   };
 }
 
-async function readFileIfExists(path: string): Promise<string | null> {
-  try {
-    const { readFile } = await import("fs/promises");
-    return await readFile(path, "utf-8");
-  } catch {
-    return null;
-  }
-}
-
-function isLocalHost(h: string): boolean {
-  return h === "localhost" || h === "127.0.0.1" || h === "::1";
-}
-function glyph(v: string): string {
-  return v === "pass" ? "✓" : v === "fail" ? "✗" : "⚠";
-}
-
 if (isEntrypoint(import.meta.url))
-  main()
+  runAudit<Fixture>({
+    subAgentName: "memoryConsolidationSubAgent",
+    fixtures: FIXTURES,
+    fixtureLabel: (f) => `${f.label.padEnd(20)} ${f.notes}`,
+    runCase: runOneCase,
+  })
     .catch((e) => {
       console.error(e);
       process.exit(1);
