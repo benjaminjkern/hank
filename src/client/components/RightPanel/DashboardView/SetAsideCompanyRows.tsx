@@ -3,6 +3,7 @@ import type {
   DashboardClosedCompany,
   DashboardPausedCompany,
 } from "@/client/chatStore";
+import { panelLink } from "@/client/panelLink";
 import { statusLabel } from "@/shared/statusColors";
 
 import { CompanyLogoChip } from "../shared/CompanyLogoChip";
@@ -20,14 +21,14 @@ import {
 
 export function ClosedCompanyRow({
   company,
-  onPick,
 }: {
   company: DashboardClosedCompany;
-  onPick: () => void;
 }) {
   const reasonLabel = statusLabel(company.closeReason ?? "OTHER");
   return (
-    <ClosedRow onClick={onPick}>
+    <ClosedRow
+      {...panelLink({ mode: "company-context", companyId: company.companyId })}
+    >
       <ClosedRowLeft>
         <CompanyLogoChip
           logoUrl={company.logoUrl}
@@ -48,14 +49,14 @@ export function ClosedCompanyRow({
 
 export function PausedCompanyRow({
   company,
-  onPick,
 }: {
   company: DashboardPausedCompany;
-  onPick: () => void;
 }) {
   const reasonLabel = statusLabel(company.pauseReason ?? "OTHER");
   return (
-    <ClosedRow onClick={onPick}>
+    <ClosedRow
+      {...panelLink({ mode: "company-context", companyId: company.companyId })}
+    >
       <ClosedRowLeft>
         <CompanyLogoChip
           logoUrl={company.logoUrl}
@@ -76,14 +77,14 @@ export function PausedCompanyRow({
 
 export function BlockedCompanyRow({
   company,
-  onPick,
 }: {
   company: DashboardBlockedCompany;
-  onPick: () => void;
 }) {
   const reasonLabel = statusLabel(company.blockReason ?? "OTHER");
   return (
-    <ClosedRow onClick={onPick}>
+    <ClosedRow
+      {...panelLink({ mode: "company-context", companyId: company.companyId })}
+    >
       <ClosedRowLeft>
         <CompanyLogoChip
           logoUrl={company.logoUrl}

@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import styled from "styled-components";
 
-import { useChatStore } from "@/client/chatStore";
 import { IconButton } from "@/client/components/ui/Button";
 import { Card } from "@/client/components/ui/Card";
 import { pressable } from "@/client/components/ui/interaction";
@@ -31,7 +30,6 @@ export function ActivitySection({
 }: {
   advancements: Advancement[];
 }) {
-  const viewCompany = useChatStore((s) => s.viewCompany);
   const now = nowMs();
   const [tip, setTip] = useState<HoverTip | null>(null);
   const [showRejections, setShowRejections] = useState(true);
@@ -149,10 +147,7 @@ export function ActivitySection({
       {dayGroups.length === 0 ? (
         <Empty>No activity yet.</Empty>
       ) : (
-        <DayList
-          groups={dayGroups}
-          onPickCompany={(id) => void viewCompany(id)}
-        />
+        <DayList groups={dayGroups} />
       )}
     </Card>
   );

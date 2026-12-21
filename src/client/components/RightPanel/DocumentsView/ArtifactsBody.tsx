@@ -12,7 +12,6 @@ export function ArtifactsBody({
   readOnly,
   expandedArtifacts,
   onToggleArtifact,
-  onOpenApplication,
   onCanonical,
   onOptimistic,
 }: {
@@ -20,7 +19,6 @@ export function ArtifactsBody({
   readOnly: boolean;
   expandedArtifacts: string[];
   onToggleArtifact: (jobInteractionId: string) => void;
-  onOpenApplication: (jobId: string) => void;
   onCanonical: (jobId: string, fresh: FocusedJobView) => void;
   onOptimistic: (jobId: string, patch: Partial<DocumentArtifact>) => void;
 }) {
@@ -45,7 +43,6 @@ export function ArtifactsBody({
           readOnly={readOnly}
           expanded={expanded.has(a.jobInteractionId)}
           onToggle={() => onToggleArtifact(a.jobInteractionId)}
-          onOpenApplication={() => onOpenApplication(a.jobId)}
           onCanonical={onCanonical}
           onOptimistic={onOptimistic}
         />

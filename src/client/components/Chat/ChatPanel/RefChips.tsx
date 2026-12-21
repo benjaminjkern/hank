@@ -1,14 +1,15 @@
 import styled from "styled-components";
 
-import { useChatStore } from "@/client/chatStore";
 import { pressable } from "@/client/components/ui/interaction";
+import type { PanelTarget } from "@/client/panelCache";
+import { panelLink } from "@/client/panelLink";
 import { tint } from "@/shared/theme";
 
 // Inline chip for a `<job-ref/>` token — clicking opens the job-detail view
 // in the right panel without touching Hank's focus (per the focus-vs-view
 // rule in docs/architecture.md). Label is captured at send time, so the
-// chip stays readable after a rename or hard-delete; click no-ops on
-// missing jobs via viewJob's 404 handling.
+// chip stays readable after a rename or hard-delete; a click on a role that's
+// gone leaves the panel where it was.
 const JobRefChipButton = styled.button`
   display: inline-flex;
   align-items: center;
@@ -30,11 +31,10 @@ const JobRefChipButton = styled.button`
 `;
 
 export function JobRefChip({ jobId, label }: { jobId: string; label: string }) {
-  const viewJob = useChatStore((s) => s.viewJob);
   return (
     <JobRefChipButton
       type="button"
-      onClick={() => void viewJob(jobId)}
+      {...panelLink({ mode: "job-detail", jobId })}
       title={label}
     >
       {label}
@@ -44,8 +44,8 @@ export function JobRefChip({ jobId, label }: { jobId: string; label: string }) {
 
 // Inline chip for a `<focus-ref/>` token — clicking opens that destination in
 // the right panel (view-only, like JobRefChip; never touches focus). Label is
-// captured at emit time so it survives a rename / delete, and click no-ops on a
-// missing entity via the view*() 404 handling.
+// captured at emit time so it survives a rename / delete, and a click on an
+// entity that's gone leaves the panel where it was.
 //
 // This is the doorway BACK to a surface the user has navigated away from, which
 // is why the discovery list — reachable no other way, since it hangs off no
@@ -57,19 +57,26 @@ type FocusRefChipProps = { label: string } & (
 
 export function FocusRefChip(props: FocusRefChipProps) {
   const { label } = props;
-  const viewCompany = useChatStore((s) => s.viewCompany);
-  const viewJob = useChatStore((s) => s.viewJob);
-  const viewOpportunity = useChatStore((s) => s.viewOpportunity);
-  const viewDiscovery = useChatStore((s) => s.viewDiscovery);
-  const onClick = () => {
-    if (props.refKind === "discovery") void viewDiscovery();
-    else if (props.refKind === "company") void viewCompany(props.id);
-    else if (props.refKind === "job") void viewJob(props.id);
-    else void viewOpportunity(props.id);
-  };
   return (
-    <JobRefChipButton type="button" onClick={onClick} title={label}>
+    <JobRefChipButton
+      type="button"
+      {...panelLink(focusRefTarget(props))}
+      title={label}
+    >
       {label}
     </JobRefChipButton>
   );
+}
+
+function focusRefTarget(props: FocusRefChipProps): PanelTarget {
+  switch (props.refKind) {
+    case "discovery":
+      return { mode: "discovery" };
+    case "company":
+      return { mode: "company-context", companyId: props.id };
+    case "job":
+      return { mode: "job-detail", jobId: props.id };
+    case "opportunity":
+      return { mode: "opportunity-detail", opportunityId: props.id };
+  }
 }

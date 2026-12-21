@@ -109,7 +109,7 @@ export type DashboardOpportunity = {
   lastEventAt: string | null;
   // The pitched/discussed roles inside this lead — regular JobInteractions
   // linked via JobInteraction.opportunityId. Each row clicks into the normal
-  // JobDetailView via viewJob(jobId).
+  // job page.
   jobs: DashboardOpportunityJob[];
 };
 

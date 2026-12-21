@@ -5,6 +5,7 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 
+import { PanelLoadingBar } from "./PanelLoadingBar";
 import { PanelTabs } from "./PanelTabs";
 
 const Root = styled.div<{ $hasBanner: boolean }>`
@@ -132,6 +133,7 @@ export function SplitLayout({ top, left, right, banner }: SplitLayoutProps) {
 
   return (
     <Root $hasBanner={banner != null}>
+      <PanelLoadingBar />
       {banner}
       {top}
       <PanelTabs />

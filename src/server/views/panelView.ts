@@ -14,7 +14,11 @@ import {
 } from "@/server/entities/resolveBySlug";
 import type { PanelPath } from "@/shared/panelUrl";
 import { SEARCH_SCOPE, companyScope } from "@/shared/shortlistBoardScope";
-import type { PanelView } from "@/shared/views/panelView";
+import {
+  NO_PANEL_PAYLOADS,
+  payloadFreePanelView,
+  type PanelView,
+} from "@/shared/views/panelView";
 
 import { loadApplicationView } from "./application";
 import { loadDiscoveryList } from "./discoveryList";
@@ -23,23 +27,12 @@ import { getFocusedJobView } from "./getFocusedJob";
 import { getFocusedOpportunityView } from "./getFocusedOpportunity";
 import { loadShortlistBoard } from "./shortlistBoard";
 
-const EMPTY = {
-  company: null,
-  job: null,
-  opportunity: null,
-  board: null,
-  application: null,
-  discovery: null,
-  documentsSubPage: "index",
-} as const;
-
 // The dashboard with the panel stowed — also where an unresolvable address
 // degrades to, since a slug that's gone shouldn't fling a panel open.
-export const DASHBOARD_PANEL_VIEW: PanelView = {
-  panelMode: "dashboard",
-  ...EMPTY,
-  panelOpen: false,
-};
+export const DASHBOARD_PANEL_VIEW: PanelView = payloadFreePanelView({
+  kind: "dashboard",
+  open: false,
+});
 
 // Anything that doesn't resolve — a slug that's gone, a role the user doesn't
 // track, someone else's lead — degrades to the dashboard rather than 404ing,
@@ -50,24 +43,20 @@ export async function loadPanelView(
 ): Promise<PanelView> {
   switch (path.kind) {
     case "dashboard":
-      return { ...DASHBOARD_PANEL_VIEW, panelOpen: path.open };
-
     case "documents":
-      return {
-        panelMode: "documents",
-        ...EMPTY,
-        panelOpen: true,
-        documentsSubPage: path.subPage,
-      };
-
     case "analytics":
-      return { panelMode: "analytics", ...EMPTY, panelOpen: true };
+      return payloadFreePanelView(path);
 
     // Agent-opened in practice, but addressable so a refresh mid-marking lands
     // back on the list rather than the dashboard.
     case "discovery": {
       const discovery = await loadDiscoveryList(userId);
-      return { panelMode: "discovery", ...EMPTY, panelOpen: true, discovery };
+      return {
+        panelMode: "discovery",
+        ...NO_PANEL_PAYLOADS,
+        panelOpen: true,
+        discovery,
+      };
     }
 
     // A bare segment is a company or a lead; companies win, so a slug that
@@ -77,7 +66,7 @@ export async function loadPanelView(
       if (company)
         return {
           panelMode: "company-context",
-          ...EMPTY,
+          ...NO_PANEL_PAYLOADS,
           panelOpen: true,
           company,
         };
@@ -85,7 +74,7 @@ export async function loadPanelView(
       return opportunity
         ? {
             panelMode: "opportunity-detail",
-            ...EMPTY,
+            ...NO_PANEL_PAYLOADS,
             panelOpen: true,
             opportunity,
           }
@@ -100,7 +89,12 @@ export async function loadPanelView(
         companyScope(resolved.value.id),
       );
       return board
-        ? { panelMode: "shortlist-board", ...EMPTY, panelOpen: true, board }
+        ? {
+            panelMode: "shortlist-board",
+            ...NO_PANEL_PAYLOADS,
+            panelOpen: true,
+            board,
+          }
         : DASHBOARD_PANEL_VIEW;
     }
 
@@ -109,7 +103,12 @@ export async function loadPanelView(
     case "search": {
       const board = await loadShortlistBoard(userId, SEARCH_SCOPE);
       return board
-        ? { panelMode: "shortlist-board", ...EMPTY, panelOpen: true, board }
+        ? {
+            panelMode: "shortlist-board",
+            ...NO_PANEL_PAYLOADS,
+            panelOpen: true,
+            board,
+          }
         : DASHBOARD_PANEL_VIEW;
     }
 
@@ -120,7 +119,12 @@ export async function loadPanelView(
       if (!resolved.ok) return DASHBOARD_PANEL_VIEW;
       const job = await getFocusedJobView(userId, resolved.value.id);
       return job
-        ? { panelMode: "job-detail", ...EMPTY, panelOpen: true, job }
+        ? {
+            panelMode: "job-detail",
+            ...NO_PANEL_PAYLOADS,
+            panelOpen: true,
+            job,
+          }
         : DASHBOARD_PANEL_VIEW;
     }
 
@@ -129,7 +133,12 @@ export async function loadPanelView(
       if (!resolved.ok) return DASHBOARD_PANEL_VIEW;
       const application = await loadApplicationView(userId, resolved.value.id);
       return application
-        ? { panelMode: "application", ...EMPTY, panelOpen: true, application }
+        ? {
+            panelMode: "application",
+            ...NO_PANEL_PAYLOADS,
+            panelOpen: true,
+            application,
+          }
         : DASHBOARD_PANEL_VIEW;
     }
   }

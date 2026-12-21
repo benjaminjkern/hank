@@ -56,9 +56,6 @@ const BucketEmpty = styled.div`
 `;
 
 export function DashboardView({ data }: { data: DashboardData }) {
-  const viewCompany = useChatStore((s) => s.viewCompany);
-  const viewJob = useChatStore((s) => s.viewJob);
-  const viewOpportunity = useChatStore((s) => s.viewOpportunity);
   const send = useChatStore((s) => s.send);
   const setActivePanel = useChatStore((s) => s.setActivePanel);
   // View-session (impersonation) mode is read-only — send() no-ops there, so
@@ -122,9 +119,6 @@ export function DashboardView({ data }: { data: DashboardData }) {
           query={query.trim()}
           canTrackNew={canTrackNew}
           onTrackNew={() => trackNew(query)}
-          onPickCompany={(id) => void viewCompany(id)}
-          onPickJob={(id) => void viewJob(id)}
-          onPickLead={(id) => void viewOpportunity(id)}
         />
       ) : (
         <>
@@ -163,20 +157,10 @@ export function DashboardView({ data }: { data: DashboardData }) {
                 ) : (
                   <>
                     {contents.opportunities.map((o) => (
-                      <OpportunityRow
-                        key={o.opportunityId}
-                        opportunity={o}
-                        onPickLead={() => void viewOpportunity(o.opportunityId)}
-                        onPickJob={(jobId) => void viewJob(jobId)}
-                      />
+                      <OpportunityRow key={o.opportunityId} opportunity={o} />
                     ))}
                     {contents.companies.map((c) => (
-                      <CompanyGroup
-                        key={c.companyId}
-                        company={c}
-                        onPickCompany={() => void viewCompany(c.companyId)}
-                        onPickJob={(jobId) => void viewJob(jobId)}
-                      />
+                      <CompanyGroup key={c.companyId} company={c} />
                     ))}
                   </>
                 )}
@@ -193,11 +177,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
             >
               <ClosedSection>
                 {pausedList.map((c) => (
-                  <PausedCompanyRow
-                    key={c.companyId}
-                    company={c}
-                    onPick={() => void viewCompany(c.companyId)}
-                  />
+                  <PausedCompanyRow key={c.companyId} company={c} />
                 ))}
               </ClosedSection>
             </DashboardBucket>
@@ -212,11 +192,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
             >
               <ClosedSection>
                 {blockedList.map((c) => (
-                  <BlockedCompanyRow
-                    key={c.companyId}
-                    company={c}
-                    onPick={() => void viewCompany(c.companyId)}
-                  />
+                  <BlockedCompanyRow key={c.companyId} company={c} />
                 ))}
               </ClosedSection>
             </DashboardBucket>
@@ -231,11 +207,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
             >
               <ClosedSection>
                 {data.closed.map((c) => (
-                  <ClosedCompanyRow
-                    key={c.companyId}
-                    company={c}
-                    onPick={() => void viewCompany(c.companyId)}
-                  />
+                  <ClosedCompanyRow key={c.companyId} company={c} />
                 ))}
               </ClosedSection>
             </DashboardBucket>

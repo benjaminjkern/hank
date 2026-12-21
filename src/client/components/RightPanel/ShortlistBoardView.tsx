@@ -29,6 +29,7 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { Button } from "@/client/components/ui/Button";
+import { panelLink } from "@/client/panelLink";
 import type { BoardScope } from "@/shared/shortlistBoardScope";
 import {
   boardGroupOf,
@@ -221,7 +222,6 @@ function BoardRow({
   tier: ShortlistBoardTier;
   row: ShortlistBoardRow;
 }) {
-  const viewJob = useChatStore((s) => s.viewJob);
   const editShortlistBoard = useChatStore((s) => s.editShortlistBoard);
   const readOnly = useChatStore((s) => s.impersonateSessionId !== null);
   // A commit is mid-flight: the marks freeze, because a mark made now would be
@@ -270,7 +270,9 @@ function BoardRow({
           />
         )}
         {busy && <ScanTag>saving…</ScanTag>}
-        <ViewRoleButton onClick={() => void viewJob(row.jobId)}>
+        <ViewRoleButton
+          {...panelLink({ mode: "job-detail", jobId: row.jobId })}
+        >
           View role →
         </ViewRoleButton>
       </StanceRow>

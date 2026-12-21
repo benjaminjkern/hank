@@ -2,6 +2,7 @@
 
 import styled from "styled-components";
 
+import { panelLink } from "@/client/panelLink";
 import { fullDate, relativeTime } from "@/shared/utils/date";
 import type { Advancement } from "@/shared/views/analytics";
 
@@ -13,10 +14,8 @@ import { Dot } from "./styles";
 
 export function DayList({
   groups,
-  onPickCompany,
 }: {
   groups: { key: string; items: Advancement[]; latest: string }[];
-  onPickCompany: (companyId: string) => void;
 }) {
   const dayList = useExpandable(groups, 10);
   return (
@@ -36,7 +35,10 @@ export function DayList({
                   (line.companyId ? (
                     <CompanyLink
                       type="button"
-                      onClick={() => onPickCompany(line.companyId!)}
+                      {...panelLink({
+                        mode: "company-context",
+                        companyId: line.companyId,
+                      })}
                     >
                       {line.company}
                     </CompanyLink>

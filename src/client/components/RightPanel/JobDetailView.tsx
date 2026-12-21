@@ -9,6 +9,7 @@ import { Card } from "@/client/components/ui/Card";
 import { eased } from "@/client/components/ui/interaction";
 import { Pill, StatusPill } from "@/client/components/ui/Pill";
 import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { panelLink } from "@/client/panelLink";
 import type {
   ApplicationQuestion,
   ApplicationQuestionsEnvelope,
@@ -240,8 +241,6 @@ const TERMINAL = new Set([
 export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
   const send = useChatStore((s) => s.send);
   const streaming = useChatStore((s) => s.streaming);
-  const viewOpportunity = useChatStore((s) => s.viewOpportunity);
-  const viewShortlistBoard = useChatStore((s) => s.viewShortlistBoard);
   const editShortlistBoard = useChatStore((s) => s.editShortlistBoard);
   const readOnly = useChatStore((s) => s.impersonateSessionId !== null);
   const submitted = TERMINAL.has(job.jobInteraction.status);
@@ -283,13 +282,21 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
           <HeaderMain>
             <Title>{job.title}</Title>
             {lead && (
-              <BackLink onClick={() => void viewOpportunity(lead.id)}>
+              <BackLink
+                {...panelLink({
+                  mode: "opportunity-detail",
+                  opportunityId: lead.id,
+                })}
+              >
                 ← Pitched via {lead.label}
               </BackLink>
             )}
             {job.board && (
               <BackLink
-                onClick={() => void viewShortlistBoard(job.board!.scope)}
+                {...panelLink({
+                  mode: "shortlist-board",
+                  scope: job.board.scope,
+                })}
               >
                 {job.board.scope.kind === "search" || !job.company
                   ? "← Back to your role search"
@@ -444,8 +451,6 @@ function DescriptionSection({ text }: { text: string }) {
 // The application's presence on the job page: what state it's in and a way in.
 // The writing itself lives on the application page, which has room for it.
 function ApplicationBody({ job }: { job: NonNullable<FocusedJobView> }) {
-  const viewApplication = useChatStore((s) => s.viewApplication);
-
   const hasCoverLetter =
     (job.jobInteraction.coverLetter ?? "").trim().length > 0;
   const answerCount = (job.jobInteraction.shortAnswers ?? []).filter((a) =>
@@ -474,7 +479,7 @@ function ApplicationBody({ job }: { job: NonNullable<FocusedJobView> }) {
         <Button
           $variant="text"
           $size="xs"
-          onClick={() => void viewApplication(job.id)}
+          {...panelLink({ mode: "application", jobId: job.id })}
         >
           Open application →
         </Button>
