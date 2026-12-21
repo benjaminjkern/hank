@@ -17,7 +17,9 @@
 //     company is revived.
 //   - NO url on file → the hunt itself gave up, before recon existed. Re-run the
 //     hunt, which now escalates to recon on the careers page it got furthest
-//     with. Costs an LLM call by construction, so it needs --recon too.
+//     with. Costs an LLM call by construction, so it needs --recon too. The
+//     hunt is told what earlier looks found, so it stays on the same company,
+//     and a company with roles on file or a second watcher is left alone.
 //
 // HITS PROD. Dry-run by default; --apply is what writes. Read the plan it
 // prints before you pass it.
@@ -92,8 +94,17 @@ async function main() {
     orderBy: { company: { name: "asc" } },
     select: {
       userId: true,
+      blockNote: true,
       company: {
-        select: { id: true, name: true, slug: true, sourceUrl: true },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          sourceUrl: true,
+          description: true,
+          boardReader: { select: { sourceUrl: true } },
+          _count: { select: { jobs: true } },
+        },
       },
     },
   });
@@ -104,7 +115,11 @@ async function main() {
   // once per user. Reviving stays per-user, so every affected row is kept.
   const byCompany = new Map<
     string,
-    { company: (typeof rows)[number]["company"]; userIds: string[] }
+    {
+      company: (typeof rows)[number]["company"];
+      userIds: string[];
+      blockNote: string | null;
+    }
   >();
   for (const row of rows) {
     const entry = byCompany.get(row.company.id);
@@ -113,6 +128,7 @@ async function main() {
       byCompany.set(row.company.id, {
         company: row.company,
         userIds: [row.userId],
+        blockNote: row.blockNote,
       });
   }
   const blocked = [...byCompany.values()].slice(
@@ -149,6 +165,8 @@ async function main() {
       companyId: company.id,
       companyName: company.name,
       companySlug: company.slug,
+      knownSoFar: knownSoFar(entry),
+      jobsOnFile: company._count.jobs,
       // The board work is global; `userIds[0]` only decides whose credential
       // pays for the LLM call and whose memory a hunt writes to.
       userId: userIds[0],
@@ -183,10 +201,33 @@ async function main() {
   await prisma.$disconnect();
 }
 
+// What earlier looks at this company already established. A re-hunt handed
+// only the name can settle on a different company that shares it; the page an
+// earlier look reached and what it reported say which one is meant.
+function knownSoFar(entry: {
+  company: {
+    description: string | null;
+    boardReader: { sourceUrl: string } | null;
+  };
+  blockNote: string | null;
+}): string | undefined {
+  const { description, boardReader } = entry.company;
+  const lines = [
+    description ? `On file about them: ${description}` : null,
+    boardReader
+      ? `An earlier look for their openings got as far as ${boardReader.sourceUrl} and could not read them from it.`
+      : null,
+    entry.blockNote ? `What that look reported: ${entry.blockNote}` : null,
+  ].filter((line) => line !== null);
+  return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
 async function tryCompany(args: {
   companyId: string;
   companyName: string;
   companySlug: string;
+  knownSoFar: string | undefined;
+  jobsOnFile: number;
   userId: string;
   // Everyone watching this company. The board is read once; the set-aside is
   // per-user, so every one of them gets cleared.
@@ -369,6 +410,8 @@ async function rehunt(
     companyId: string;
     companyName: string;
     companySlug: string;
+    knownSoFar: string | undefined;
+    jobsOnFile: number;
     userId: string;
     userIds: string[];
   },
@@ -376,6 +419,15 @@ async function rehunt(
 ): Promise<Outcome> {
   if (!WITH_RECON) {
     return { kind: "skipped", why: `${why} — needs --recon to re-hunt` };
+  }
+  // A hunt that lands on a board another company row already holds merges the
+  // two by deleting this row, and the delete takes its roles and every other
+  // watcher's entry with it. That is right for a stub; here it is data loss.
+  if (args.jobsOnFile > 0 || args.userIds.length > 1) {
+    return {
+      kind: "skipped",
+      why: `${why} — not re-hunted: it has ${args.jobsOnFile > 0 ? `${args.jobsOnFile} role${args.jobsOnFile === 1 ? "" : "s"} on file` : `${args.userIds.length} watchers`}, which a merge into another company's row would delete`,
+    };
   }
   if (!APPLY) {
     return {
@@ -400,6 +452,7 @@ async function rehunt(
         companyId: args.companyId,
         slug: args.companySlug,
         name: args.companyName,
+        context: args.knownSoFar,
       },
     ],
   });
