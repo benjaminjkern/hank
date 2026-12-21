@@ -68,6 +68,11 @@ export type HankTurnArgs = RunContext & {
   // chat history. Supplying it also bypasses the endsAwaitingUser bail below —
   // there IS nothing for the user to have answered, which is the point.
   openingNudge?: string;
+  // That same nudge on the step's LATER turns, where there is nothing to append:
+  // the history already ends on the tool results Hank is answering. It matters
+  // only on a cold start, where it is the one user turn the session has — see
+  // loadSessionMessages.
+  unstoredOpening?: string;
 };
 
 export type HankTurnResult = {
@@ -90,7 +95,9 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
       model: HANK_MODEL,
     },
   );
-  const loaded = await loadSessionMessages(args.sessionId);
+  const loaded = await loadSessionMessages(args.sessionId, {
+    unstoredOpening: args.unstoredOpening,
+  });
 
   // A prior loop iteration that emitted a status line leaves the
   // reloaded history ending on a completed assistant/UI turn with nothing new to

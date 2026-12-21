@@ -110,8 +110,23 @@ export async function teardownUser(userId: string): Promise<string[]> {
     log,
   );
   await step(
+    "companyEvent",
+    () => prisma.companyEvent.deleteMany({ where: { userId } }),
+    log,
+  );
+  await step(
     "companyInteraction",
     () => prisma.companyInteraction.deleteMany({ where: { userId } }),
+    log,
+  );
+  await step(
+    "runTrace",
+    () => prisma.runTrace.deleteMany({ where: { userId } }),
+    log,
+  );
+  await step(
+    "subAgentRun",
+    () => prisma.subAgentRun.deleteMany({ where: { userId } }),
     log,
   );
   await step(
