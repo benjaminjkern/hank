@@ -28,6 +28,9 @@
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon        # dry run, probe + recon
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon --apply
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --limit 5 --apply
+//   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon --apply --after "Arccos Golf"
+//     ^ picks up a run that was cut short: companies are worked in name order,
+//       so pass the last name the interrupted run printed.
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon --apply --force-recon
 //     ^ after a fix to the reader/recon code: ignores the 14-day cooldown that
 //       would otherwise skip every board a previous run already gave up on.
@@ -60,6 +63,9 @@ const WITH_RECON = process.argv.includes("--recon");
 const FORCE_RECON = process.argv.includes("--force-recon");
 const LIMIT =
   Number(process.argv[process.argv.indexOf("--limit") + 1] || "0") || 0;
+const AFTER = process.argv.includes("--after")
+  ? process.argv[process.argv.indexOf("--after") + 1]
+  : undefined;
 
 type Outcome =
   | { kind: "wired"; jobs: number; sampled: boolean; provider: string }
@@ -90,6 +96,8 @@ async function main() {
       blockReason: {
         in: [CompanyBlockReason.CANNOT_SCRAPE, CompanyBlockReason.AUTH_WALLED],
       },
+      // Compared by the database, so it agrees with the ordering below.
+      ...(AFTER ? { company: { name: { gt: AFTER } } } : {}),
     },
     orderBy: { company: { name: "asc" } },
     select: {
@@ -147,7 +155,8 @@ async function main() {
         ? `\n${sharedRows} extra watchlist row${sharedRows === 1 ? "" : "s"} share these companies — each board is worked once, every row revived`
         : "") +
       `\nmode: ${APPLY ? "APPLY (writes)" : "dry run"}${WITH_RECON ? " + recon" : " (probe only)"}` +
-      `${FORCE_RECON ? " + force (ignoring cooldown)" : ""}\n`,
+      `${FORCE_RECON ? " + force (ignoring cooldown)" : ""}` +
+      `${AFTER ? `\nresuming after "${AFTER}"` : ""}\n`,
   );
   if (urlless > 0 && !WITH_RECON) {
     console.log(
