@@ -74,10 +74,6 @@ for how they handle API data; don't rely on this page for that.
 
 Stated plainly, because you'd otherwise find out later:
 
-- **No self-serve account deletion.** A user can't delete their own account.
-  You can: the **Delete** button on `/admin/users` removes an account and
-  everything recorded about its owner in one step, which is how you honour a
-  deletion request.
 - **No data export.**
 - **No retention policy.** Nothing ages out. Transcripts, prompt captures, and
   résumé bytes persist until someone deletes them.
@@ -127,8 +123,10 @@ closing the instance never locks you out of your own deployment):
    waited.
 5. The next time they open the app they're shown what they're agreeing to — it's
    early, usage is limited, you can read their conversations, which AI providers
-   see their data, and that you'll delete it on request — and can't start until
-   they click **I agree**. The wording lives in
+   see their data, and that they can delete their account from Settings — and
+   can't start until
+   they click **Agree and start** (or **Decline and sign out**). They can read
+   it again from **Terms** in the account menu. The wording lives in
    [src/shared/terms.ts](../src/shared/terms.ts); **read it and make it true for
    your deployment**, and bump `TERMS_VERSION` when you change it so everyone is
    asked again. Admin accounts are never asked.
@@ -161,8 +159,9 @@ it:
   — it names a different operator, a different database, and a different
   retention practice.
 - Disclose the third-party processors above by name.
-- Decide, and write down, how someone asks you to delete their data — and be
-  aware you'll be doing it with SQL.
+- Anyone can delete their own account from Settings, and you can delete one
+  from `/admin/users`. Both remove everything recorded about that person except
+  what's in your backups — decide how long those last.
 - Restrict `isAdmin` to people who should be able to read every user's job
   search.
 - Read the known limitations in [SECURITY.md](../SECURITY.md), especially the

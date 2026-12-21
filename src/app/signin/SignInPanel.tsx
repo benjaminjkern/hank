@@ -198,6 +198,7 @@ function GoogleMark() {
 
 export function SignInPanel({
   error,
+  deleted,
   mode,
   providers,
   inviteOnly,
@@ -206,6 +207,7 @@ export function SignInPanel({
   localAction,
 }: {
   error?: string;
+  deleted: boolean;
   mode: "local" | "oauth";
   providers: { google: boolean; github: boolean };
   inviteOnly: boolean;
@@ -255,6 +257,11 @@ export function SignInPanel({
           <Subtitle>Let&apos;s get you hired.</Subtitle>
         </Brand>
         <Title>Sign in</Title>
+        {deleted ? (
+          <Notice role="status">
+            Your account and everything in it has been deleted.
+          </Notice>
+        ) : null}
         {error ? (
           <Error>{errorMessages[error] || "Sign-in failed. Try again."}</Error>
         ) : null}

@@ -18,6 +18,7 @@ import {
   clearDeepseekKey,
   type SaveApiKeyResult,
 } from "./actions";
+import { DeleteAccount } from "./DeleteAccount";
 
 type KeyInfo = {
   hint: string | null;
@@ -30,6 +31,7 @@ type Props = {
     name: string | null;
     email: string | null;
     image: string | null;
+    isAdmin: boolean;
   };
   anthropicKey: KeyInfo;
   deepseekKey: KeyInfo;
@@ -37,6 +39,7 @@ type Props = {
   // hidden rather than disabled — an input you can type into but not submit
   // reads as a bug. The server actions refuse the write regardless.
   allowUserApiKeys: boolean;
+  inviteOnly: boolean;
 };
 
 const Page = styled.div`
@@ -330,6 +333,7 @@ export function SettingsView({
   anthropicKey,
   deepseekKey,
   allowUserApiKeys,
+  inviteOnly,
 }: Props) {
   return (
     <Page>
@@ -428,6 +432,11 @@ export function SettingsView({
             />
           </>
         ) : null}
+
+        <Section>
+          <SectionTitle>Delete account</SectionTitle>
+          <DeleteAccount isAdmin={identity.isAdmin} inviteOnly={inviteOnly} />
+        </Section>
       </Container>
     </Page>
   );

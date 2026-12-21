@@ -179,7 +179,8 @@ Most inconsistency in this app came from the same concept re-implemented per sur
 | [`MarkdownProse.tsx`](../src/client/components/ui/MarkdownProse.tsx) | `MarkdownProse` — the same markdown, read-only. The one way to SHOW stored markdown outside chat. |
 | [`prose.ts`](../src/client/components/ui/prose.ts) | `proseStyles` (headings, lists, quotes, links, tables — sized in `em`, so they follow the surface's font size) and `codeStyles` (inline + fenced code; chat uses it too). |
 | [`Switch.tsx`](../src/client/components/ui/Switch.tsx) | `Switch` — a labelled on/off pill (`on`, `label`, `onChange`). The one toggle: `ReuseSwitch` and the admin Access / Cap controls are it with a label. |
-| [`Dialog.ts`](../src/client/components/ui/Dialog.ts) | `DialogBackdrop` / `DialogCard` / `DialogTitle` / `DialogBody` / `DialogActions` / `DialogNote` — the centered card over a dimmed page. The backdrop sits below the top bar on purpose (a blocking dialog still leaves Settings and Sign out reachable); a dialog rendered inside the bar covers it. Used by the key blocker, the terms gate, and the feedback dialog. |
+| [`Dialog.ts`](../src/client/components/ui/Dialog.ts) | `DialogBackdrop` / `DialogCard` / `DialogTitle` / `DialogBody` / `DialogActions` / `DialogNote` — the centered card over a dimmed page. The backdrop sits below the top bar on purpose (a blocking dialog still leaves Settings and Sign out reachable); a dialog rendered inside the bar covers it. Used by the key blocker and the terms gate, which block the app until they're answered. |
+| [`DismissibleDialog.tsx`](../src/client/components/ui/DismissibleDialog.tsx) | The same card for a dialog the user opened and can walk away from: Escape or a click on the page behind closes it. Used by the feedback dialog, the terms viewer, and the delete-account confirm. |
 | [`SectionLabel.ts`](../src/client/components/ui/SectionLabel.ts) | The small-caps heading over a block inside a card. |
 | [`interaction.ts`](../src/client/components/ui/interaction.ts) | `eased` (a hover that recolors) and `pressable` (`eased` + a squash on press) — the two motion mixins. Rows take `eased`; button-sized controls take `pressable`. |
 
@@ -274,6 +275,10 @@ The sticky widget **overlays** the bottom of the chat (it doesn't take a layout 
 **When the trial is over, the composer is replaced, not disabled.** With `apiKeyBlocker === "budget_spent"` ChatPanel renders [`BudgetSpentNotice`](../src/client/components/Chat/ChatPanel/BudgetSpentNotice.tsx) in the composer's slot: one sentence and the feedback form. No modal — the transcript, the dashboard and every draft stay readable, which is the point of ending a trial this way.
 
 **Feedback is one form in three places.** [`FeedbackForm`](../src/client/components/Feedback/FeedbackForm.tsx) (a text box, Send, and a thank-you in their place) is what the trial-end notice shows, and what [`FeedbackDialog`](../src/client/components/Feedback/FeedbackDialog.tsx) wraps for the top bar's **Feedback** pill and the user menu's "Send feedback" (the pill hides on a narrow screen; the menu item doesn't). `source` records which one it came from.
+
+**The terms are one list in two places.** [`TermsPoints`](../src/client/components/Terms/TermsPoints.tsx) renders [`TERMS_POINTS`](../src/shared/terms.ts) in the gate a newly admitted account answers ([`TermsGate`](../src/client/components/Terms/TermsGate.tsx): **Agree and start** / **Decline and sign out**) and in the user menu's **Terms** item ([`TermsDialog`](../src/client/components/Terms/TermsDialog.tsx)), which appears only where the instance asks for them (`asksForTerms`).
+
+**Deleting your account** is the last section of Settings ([DeleteAccount.tsx](../src/app/settings/DeleteAccount.tsx)): a danger button, then a dialog that names what goes before anything does. A success signs out and lands on `/signin?deleted=1`, which says it worked. Admins see a line instead of the button, since `deleteUserAccount` refuses them.
 
 ## Stop button
 

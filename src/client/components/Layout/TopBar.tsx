@@ -12,6 +12,7 @@ import { tint } from "@/shared/theme";
 import { FeedbackDialog } from "../Feedback/FeedbackDialog";
 import { GitHubMark } from "../GitHubMark";
 import { HankLogo } from "../HankLogo";
+import { TermsDialog } from "../Terms/TermsDialog";
 
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
@@ -152,12 +153,20 @@ export interface TopBarUser {
   isAdmin: boolean;
 }
 
-export function TopBar({ user }: { user: TopBarUser }) {
+export function TopBar({
+  user,
+  showTerms,
+}: {
+  user: TopBarUser;
+  // Whether this instance has terms to show again (deployment.asksForTerms).
+  showTerms: boolean;
+}) {
   const panelMode = useChatStore((s) => s.panelMode);
   const viewDocuments = useChatStore((s) => s.viewDocuments);
   const viewAnalytics = useChatStore((s) => s.viewAnalytics);
   const setActivePanel = useChatStore((s) => s.setActivePanel);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
 
   // Bring the right panel into view: narrow viewports flip to the right tab,
   // wide viewports un-collapse it if the user had it stowed.
@@ -206,11 +215,16 @@ export function TopBar({ user }: { user: TopBarUser }) {
           <GitHubMark />
         </SourceLink>
         <ThemeToggle />
-        <UserMenu user={user} onSendFeedback={() => setFeedbackOpen(true)} />
+        <UserMenu
+          user={user}
+          onSendFeedback={() => setFeedbackOpen(true)}
+          onShowTerms={showTerms ? () => setTermsOpen(true) : null}
+        />
       </Right>
       {feedbackOpen ? (
         <FeedbackDialog onClose={() => setFeedbackOpen(false)} />
       ) : null}
+      {termsOpen ? <TermsDialog onClose={() => setTermsOpen(false)} /> : null}
     </Bar>
   );
 }

@@ -1,6 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/platform/auth/currentUser";
-import { allowUserApiKeys } from "@/server/platform/deployment";
+import { allowUserApiKeys, inviteOnly } from "@/server/platform/deployment";
 
 import { SettingsView } from "./SettingsView";
 
@@ -27,6 +27,7 @@ export default async function SettingsPage() {
         name: user.name,
         email: user.email,
         image: user.image,
+        isAdmin: user.isAdmin,
       }}
       anthropicKey={{
         hint: row.anthropicKeyHint,
@@ -43,6 +44,7 @@ export default async function SettingsPage() {
         canUseServerKey: serverKey,
       }}
       allowUserApiKeys={allowUserApiKeys}
+      inviteOnly={inviteOnly}
     />
   );
 }

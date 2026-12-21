@@ -128,9 +128,12 @@ const ItemLink = styled(Link)`
 export function UserMenu({
   user,
   onSendFeedback,
+  onShowTerms,
 }: {
   user: TopBarUser;
   onSendFeedback: () => void;
+  // Null where the instance has no terms; the item is left out.
+  onShowTerms: (() => void) | null;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -190,6 +193,18 @@ export function UserMenu({
           >
             Send feedback
           </Item>
+          {onShowTerms ? (
+            <Item
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onShowTerms();
+              }}
+            >
+              Terms
+            </Item>
+          ) : null}
           <form action={signOutAction}>
             <Item type="submit" role="menuitem">
               Sign out

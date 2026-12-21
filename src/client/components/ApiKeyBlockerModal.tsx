@@ -6,7 +6,7 @@ import styled from "styled-components";
 import { saveApiKey, saveDeepseekKey } from "@/app/settings/actions";
 import { requestAccessAction } from "@/app/settings/requestAccess";
 import { useChatStore, type ApiKeyBlockerReason } from "@/client/chatStore";
-import { TermsGate } from "@/client/components/TermsGate";
+import { TermsGate } from "@/client/components/Terms/TermsGate";
 import { Button, ButtonLink } from "@/client/components/ui/Button";
 import {
   DialogActions,

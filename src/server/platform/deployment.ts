@@ -62,6 +62,13 @@ export const oauthProviders = {
 export const serverKeyByDefault = envFlag("SERVER_KEY_BY_DEFAULT", true);
 
 /**
+ * Whether accounts here are asked to agree to the terms (shared/terms.ts). Only
+ * where a grant is what lets an account spend the server key — an instance that
+ * shares its key with everyone never asks, so it has no terms to show.
+ */
+export const asksForTerms = !serverKeyByDefault;
+
+/**
  * Whether users may save their own API keys.
  *
  * Off by default. Turning it on means anyone who can sign in can use the app on

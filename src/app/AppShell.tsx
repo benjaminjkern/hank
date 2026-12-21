@@ -9,7 +9,7 @@ import { LoadingOverlay } from "@/client/components/LoadingOverlay";
 import { PanelUrlSync } from "@/client/components/PanelUrlSync";
 import { RightPanel } from "@/client/components/RightPanel/RightPanel";
 import { auth } from "@/server/platform/auth/config";
-import { allowUserApiKeys } from "@/server/platform/deployment";
+import { allowUserApiKeys, asksForTerms } from "@/server/platform/deployment";
 import {
   isServerKeyBudgetSpent,
   loadServerKeyBudget,
@@ -64,7 +64,7 @@ export async function AppShell({ path }: { path: string }) {
       />
       <PanelUrlSync />
       <SplitLayout
-        top={<TopBar user={user} />}
+        top={<TopBar user={user} showTerms={asksForTerms} />}
         left={<ChatPanel />}
         right={<RightPanel />}
       />
