@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { cookies, headers } from "next/headers";
-
 import { nowMs } from "@/shared/utils/now";
 
 import { prisma } from "../../db/prisma";
 import { authMode } from "../deployment";
+
+import { setSessionCookie } from "./sessionCookie";
 
 // Sign-in for AUTH_MODE=local: type an email, become that account. No password,
 // no verification — the deployment has decided it doesn't need one.
@@ -18,23 +18,11 @@ import { authMode } from "../deployment";
 // would silently convert every session in the app to a JWT.
 //
 // The cost is that the row and cookie have to match what Auth.js expects to
-// read back. Both halves are below; if a future Auth.js version renames the
-// cookie, local sign-in stops working and OAuth keeps going.
+// read back: the row is written below, the cookie in sessionCookie.ts.
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 export type LocalSignInResult = { ok: true } | { ok: false; error: string };
-
-// Auth.js picks the `__Secure-` variant when it believes it's on https, from
-// the configured URL if there is one and the forwarded proto otherwise. Mirror
-// that: guess wrong and the cookie we set is not the cookie auth() reads.
-async function sessionCookieName(): Promise<string> {
-  const configuredUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
-  const secure = configuredUrl
-    ? configuredUrl.startsWith("https://")
-    : (await headers()).get("x-forwarded-proto") === "https";
-  return secure ? "__Secure-authjs.session-token" : "authjs.session-token";
-}
 
 // Deliberately loose. This is not a security boundary — local mode has none —
 // it only catches a typo before it becomes an account.
@@ -72,15 +60,7 @@ export async function signInLocally(
     data: { sessionToken, userId: user.id, expires },
   });
 
-  const cookieName = await sessionCookieName();
-  const store = await cookies();
-  store.set(cookieName, sessionToken, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure: cookieName.startsWith("__Secure-"),
-    expires,
-  });
+  await setSessionCookie(sessionToken, expires);
 
   return { ok: true };
 }

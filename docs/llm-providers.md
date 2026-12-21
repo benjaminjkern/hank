@@ -70,7 +70,7 @@ The mid-turn classifier is `classifyLlmError` in [chat/route.ts](../src/app/api/
 
 | Set by | Reason | What the user sees |
 | --- | --- | --- |
-| First load ([AppShell.tsx](../src/app/AppShell.tsx)), when `serverKeyAccess` is `"terms_pending"` | `terms_pending` | [`TermsGate`](../src/client/components/TermsGate.tsx) in the modal's place — the terms and one "I agree" button |
+| First load ([AppShell.tsx](../src/app/AppShell.tsx)), when `serverKeyAccess` is `"terms_pending"` | `terms_pending` | [`TermsGate`](../src/client/components/Terms/TermsGate.tsx) in the modal's place — the terms, "Agree and start", and "Decline and sign out" |
 | `SERVER_KEY_BUDGET_SPENT` (runUserMessage pre-flight), or `budgetSpent` on `/api/session` | `budget_spent` | No modal. [`BudgetSpentNotice`](../src/client/components/Chat/ChatPanel/BudgetSpentNotice.tsx) replaces the composer with a feedback form; everything else stays readable |
 
 `/api/session` reports `budgetSpent` on every refetch, so the notice appears at the end of the turn that spent the budget rather than on the next send, and lifts by itself when an admin raises the budget.

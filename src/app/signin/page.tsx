@@ -10,7 +10,11 @@ import {
 
 import { SignInPanel } from "./SignInPanel";
 
-type SearchParams = Promise<{ callbackUrl?: string; error?: string }>;
+type SearchParams = Promise<{
+  callbackUrl?: string;
+  error?: string;
+  deleted?: string;
+}>;
 
 export default async function SignInPage({
   searchParams,
@@ -47,6 +51,8 @@ export default async function SignInPage({
   return (
     <SignInPanel
       error={params.error}
+      // Set by the Settings page's account deletion, which lands here.
+      deleted={params.deleted === "1"}
       mode={authMode}
       providers={oauthProviders}
       // A new account can do nothing until an admin lets it in — say so

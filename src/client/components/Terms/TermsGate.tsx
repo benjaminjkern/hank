@@ -2,9 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import styled from "styled-components";
 
-import { acceptTermsAction } from "@/app/actions";
+import { acceptTermsAction, signOutAction } from "@/app/actions";
 import { useChatStore } from "@/client/chatStore";
 import { Button } from "@/client/components/ui/Button";
 import {
@@ -15,38 +14,11 @@ import {
   DialogNote,
   DialogTitle,
 } from "@/client/components/ui/Dialog";
-import { TERMS_POINTS } from "@/shared/terms";
 
-// What a newly admitted account sees before anything else: the terms, and the
-// one button that agrees to them.
+import { TermsPoints } from "./TermsPoints";
 
-const Points = styled.ul`
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.space.md};
-`;
-
-const Point = styled.li`
-  position: relative;
-  padding-left: ${({ theme }) => theme.space.lg};
-  font-size: 13px;
-  line-height: 1.55;
-  color: ${({ theme }) => theme.colors.text};
-
-  &::before {
-    content: "";
-    position: absolute;
-    left: 2px;
-    top: 0.62em;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: ${({ theme }) => theme.colors.accent};
-  }
-`;
+// What a newly admitted account sees before anything else: the terms, and a
+// real choice about them. Declining signs out; the next sign-in asks again.
 
 export function TermsGate() {
   const router = useRouter();
@@ -75,16 +47,12 @@ export function TermsGate() {
       aria-labelledby="terms-gate-title"
     >
       <DialogCard>
-        <DialogTitle id="terms-gate-title">You&apos;re in</DialogTitle>
+        <DialogTitle id="terms-gate-title">Before you start</DialogTitle>
         <DialogBody>
-          Hank is in private beta. Before you start, here&apos;s what that
-          means:
+          You have access to Hank&apos;s private beta. Here&apos;s what
+          you&apos;re agreeing to:
         </DialogBody>
-        <Points>
-          {TERMS_POINTS.map((point) => (
-            <Point key={point}>{point}</Point>
-          ))}
-        </Points>
+        <TermsPoints />
         <DialogActions>
           <Button
             type="button"
@@ -92,8 +60,13 @@ export function TermsGate() {
             disabled={pending}
             onClick={() => startTransition(() => void agree())}
           >
-            {pending ? "One moment…" : "I agree"}
+            {pending ? "One moment…" : "Agree and start"}
           </Button>
+          <form action={signOutAction}>
+            <Button type="submit" $variant="ghost" disabled={pending}>
+              Decline and sign out
+            </Button>
+          </form>
         </DialogActions>
         {failed ? (
           <DialogNote $tone="danger">

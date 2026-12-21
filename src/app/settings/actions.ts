@@ -2,9 +2,15 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
 import { prisma } from "@/server/db/prisma";
+import {
+  deleteUserAccount,
+  type DeleteUserAccountResult,
+} from "@/server/entities/profile/deleteUserAccount";
 import { getCurrentUser } from "@/server/platform/auth/currentUser";
+import { clearSessionCookie } from "@/server/platform/auth/sessionCookie";
 import { allowUserApiKeys } from "@/server/platform/deployment";
 import { DEEPSEEK_ANTHROPIC_BASE_URL } from "@/server/platform/llm/deepseek";
 import { encryptApiKey, keyHint } from "@/server/platform/llm/keyCrypto";
@@ -183,4 +189,19 @@ export async function clearDeepseekKey(): Promise<void> {
     },
   });
   revalidatePath("/settings");
+}
+
+// The account's owner deleting it. On success there is no account left to
+// render for, so this signs them out and lands them on the sign-in page; it
+// returns only when the delete was refused.
+export async function deleteMyAccount(): Promise<
+  Extract<DeleteUserAccountResult, { ok: false }>
+> {
+  const user = await getCurrentUser();
+  const result = await deleteUserAccount(user.id);
+  if (!result.ok) return result;
+  // The delete took the Session row with it, which is what signs them out
+  // everywhere; this only drops the cookie that pointed at it.
+  await clearSessionCookie();
+  redirect("/signin?deleted=1");
 }

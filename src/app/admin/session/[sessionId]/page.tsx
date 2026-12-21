@@ -9,6 +9,7 @@ import { LoadingOverlay } from "@/client/components/LoadingOverlay";
 import { RightPanel } from "@/client/components/RightPanel/RightPanel";
 import { prisma } from "@/server/db/prisma";
 import { requireAdmin } from "@/server/platform/auth/requireAdmin";
+import { asksForTerms } from "@/server/platform/deployment";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,7 @@ export default async function AdminSessionPage({
               image: admin.image,
               isAdmin: admin.isAdmin,
             }}
+            showTerms={asksForTerms}
           />
         }
         left={<ChatPanel />}

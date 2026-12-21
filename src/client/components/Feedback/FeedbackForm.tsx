@@ -58,7 +58,7 @@ export function FeedbackForm({
   if (sent) {
     return (
       <>
-        <Thanks role="status">Thank you — that came straight to us.</Thanks>
+        <Thanks role="status">Thanks — we read every one of these.</Thanks>
         {onCancel ? (
           <DialogActions>
             <Button type="button" onClick={onCancel}>
