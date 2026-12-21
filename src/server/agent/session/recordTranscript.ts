@@ -69,9 +69,10 @@ export function recordTranscript(
       await downstream(ev);
       return;
     }
-    const block = claimed ? null : contentBlockFor(ev);
+    const said = claimed ? ev : asOwnParagraph(ev, blocks);
+    const block = claimed ? null : contentBlockFor(said);
     if (block === null) {
-      await downstream(ev);
+      await downstream(said);
       return;
     }
     if (rowId === null) {
@@ -83,7 +84,7 @@ export function recordTranscript(
     }
     appendBlock(blocks, block);
     await writeRow(args, rowId, blocks);
-    await downstream(ev);
+    await downstream(said);
   };
 
   let tail: Promise<void> = Promise.resolve();
@@ -122,10 +123,23 @@ function contentBlockFor(ev: StreamEvent): ContentBlock | null {
   return null;
 }
 
-// Coalesce consecutive text into one block — Anthropic-friendly, and it reads
-// naturally when a sentence is said in pieces. The client's mergeTextDelta
-// applies the same rule to the same events, so the live bubble and the
-// persisted row agree block for block.
+// Text said here is a whole line, never a piece of one: the emitter that
+// streams a sentence in pieces (a Hank turn) claims its row and writes it
+// itself. So a line said straight after another starts a paragraph of its own
+// — unseparated, a batch's lines run together ("✓ Added A.✓ Added B."). The
+// break rides in the event rather than in how blocks are joined, because the
+// client's mergeTextDelta only concatenates: this way the live bubble and the
+// persisted row still agree character for character.
+function asOwnParagraph(ev: StreamEvent, blocks: ContentBlock[]): StreamEvent {
+  if (ev.type !== "text" || ev.parentToolUseId) return ev;
+  return blocks[blocks.length - 1]?.type === "text"
+    ? { ...ev, text: `\n\n${ev.text}` }
+    : ev;
+}
+
+// Consecutive text is one block — Anthropic-friendly, and the client's
+// mergeTextDelta applies the same rule to the same events, so the live bubble
+// and the persisted row agree block for block.
 function appendBlock(blocks: ContentBlock[], block: ContentBlock): void {
   const last = blocks[blocks.length - 1];
   if (

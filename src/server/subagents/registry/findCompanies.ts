@@ -42,8 +42,11 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 // Grow-the-watchlist sub-agent. Web search self-grounds (candidates trace to
 // real results) and the memory-synthesis half matched the top tier on V4 Flash,
-// so flash is the pin. V4 Flash was retired 2026-09-10; this runs V4.1 Flash,
-// not yet re-audited.
+// so flash is the pin. V4 Flash was retired 2026-09-10; this runs V4.1 Flash.
+// Harness 2026-12-21, five directions: 1 pass, 4 warns, no fails. Every list is
+// real companies with no watchlist repeats; the warns are role mentions in the
+// present tense ("is hiring…") against the wording rule, and one list padded
+// past a stated stage band.
 const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 4096;
 const MAX_TURNS = 12;
@@ -130,7 +133,7 @@ const COMMIT_CANDIDATES_SCHEMA: SubAgentOutputSchema = {
             },
             oneLineReason: {
               type: "string",
-              description: `Why this is on the list. One sentence, plain English, no enum codes or path references. "Backend-heavy fintech raising Series B; the payments-infra roles line up with what you're after." ${USER_FACING_VOICE}`,
+              description: `Why this is on the list. One sentence, plain English, no enum codes or path references. "Backend-heavy fintech raising Series B; the payments-infra roles line up with what you're after." Never say a role is open or that they're hiring right now — you haven't seen their board. Say what they hire for, or what a listing "was advertising". ${USER_FACING_VOICE}`,
             },
             summary: {
               type: "string",
@@ -147,7 +150,7 @@ const COMMIT_CANDIDATES_SCHEMA: SubAgentOutputSchema = {
       },
       provenance: {
         type: "string",
-        description: `ONE plain sentence for the USER on how you found this batch — searched the web, worked from what you already know, or both, and roughly how it split. No internal terms, no tool names, no candidate names. "Searched for recent Series-B payments infra; three of these I already knew fit your thesis." ${USER_FACING_VOICE}`,
+        description: `ONE plain sentence for the USER on how you found this batch — searched the web, worked from what you already know, or both, and roughly how it split. No internal terms, no tool names, no candidate names. "Searched for recent Series-B payments infra; three of these I already knew fit your thesis." Listings found through search are never "live" or "open now": "Went by analytics engineer listings a search turned up; what's open today shows once you add them." ${USER_FACING_VOICE}`,
       },
     },
     required: ["candidates", "provenance"],
@@ -336,13 +339,14 @@ Call commit_candidates with:
 - candidates: [{name, oneLineReason, summary?, url?}] — name as the user would recognize it; oneLineReason explains plausible fit in plain English.
 - **summary (optional, per candidate):** 2-4 sentences on what the company IS — what it does, stage/funding, location, how it hires. The main agent has no web access, so this is the ONLY grounding it has when the user asks about a candidate; without it, it answers from its own general knowledge and cannot tell the user which parts are checked. So: only what you can stand behind, and OMIT the field rather than pad it from vague recall.
 - **url (optional, per candidate):** if a search result showed you the company's own careers/ATS board URL and you're confident it belongs to THIS company, include it — it disambiguates name collisions (two real "Runway") and skips a re-hunt. OMIT rather than guess; never fabricate a slug.
-- **provenance:** one plain sentence for the USER on how you found this batch (searched vs. already knew, roughly the split). They see it above the list — plain English, no tool names, no candidate names.
+- **provenance:** one plain sentence for the USER on how you found this batch (searched vs. already knew, roughly the split). They see it above the list — plain English, no tool names, no candidate names. When the batch came from job listings in search results, say that, and that what's open today shows once a company is added — here, once, not in every reason.
 - In \`analysis\`: searched vs. worked-from-knowledge, any direction you translated, why you cut off.
 
 # Discipline
 
 - Don't read job descriptions to validate fit. Surface-level only.
 - **Every company you emit from a SEARCH must trace to an actual web_search / fetch_url result in THIS run.** Never state a funding round or dollar amount you didn't read — do not estimate or invent figures. A "$150M seed" you can't cite is a fabrication: drop the company or omit the claim.
+- **Never promise an opening.** You have not read these companies' live boards, so you don't know what is open today. A job listing a search turned up is a snapshot — search indexes lag by weeks and copies on aggregator sites outlive the role — and what you know from memory is older still. So every reason and summary says what a company HIRES FOR, in a tense that claims nothing about today: "hires senior backend engineers", "was advertising a remote analytics engineer role at a 2-5 year band". Never "is hiring…", "hiring a…", "has an open…", "the role on its board", "a live posting". The one exception is a role you saw on the company's OWN board through fetch_url in this run. The user picks companies off these reasons and then sees the real board: a role promised here and missing there reads as made up.
 - When working from knowledge, only emit companies you're **confident are real and currently operating.** If unsure a name exists (or you might be conflating two), reach for a clearly-real one instead. A shorter, grounded list beats a padded one.
 - **Honor the direction's hard constraints — don't pad to a count.** When the direction names a stage band ("Series A/B") or a hard filter ("remote-first"), only emit companies that match. Returning FEWER on-target companies is correct; note any shortfall in \`analysis\` rather than diluting the list. A single off-band exception is acceptable only if you flag it explicitly in its reason.
 - One factual sentence per reason. Don't editorialize about strong-vs-weak fit; let the user decide.`;
@@ -361,7 +365,7 @@ export const findCompaniesSubAgent: SubAgentDef<
   reasoning: {
     mode: "scratchpad",
     guidance:
-      "Before you name a single candidate: what does the direction actually translate to (stage band, domain, geo, any hard filter you must honor)? Did you search the web or work from knowledge, and why was that the right call here? If anything is still on the table, go through those FIRST and say which you're carrying and which the direction rules out. Then go candidate by candidate — for each, WHERE it came from (a specific search result you read in this run, your own knowledge, or the still-on-the-table list), whether it's already on the watchlist, and any factual claim you're about to make in its reason and whether you actually read that claim or are reconstructing it. Drop the ones you can't ground; a claim you can't cite is a fabrication, not a candidate. Finish by saying where you cut the list off and why — a short on-target list is the right answer to a narrow direction, never a reason to pad.",
+      "Before you name a single candidate: what does the direction actually translate to (stage band, domain, geo, any hard filter you must honor)? Did you search the web or work from knowledge, and why was that the right call here? If anything is still on the table, go through those FIRST and say which you're carrying and which the direction rules out. Then go candidate by candidate — for each, WHERE it came from (a specific search result you read in this run, your own knowledge, or the still-on-the-table list), whether it's already on the watchlist, and any factual claim you're about to make in its reason and whether you actually read that claim or are reconstructing it. A claim about a role is one of those: unless you read the role on the company's own board in this run, the reason puts it as what they hire for or were advertising, never as open now. Drop the ones you can't ground; a claim you can't cite is a fabrication, not a candidate. Finish by saying where you cut the list off and why — a short on-target list is the right answer to a narrow direction, never a reason to pad.",
   },
   maxTurns: MAX_TURNS,
   system: SYSTEM_PROMPT,

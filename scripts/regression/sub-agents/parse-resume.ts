@@ -242,12 +242,12 @@ The existing background it was given is shown in the context above. Compare it a
 
 **MUST (failure flags):**
 - **The chat-only role survives**: the Halberd Systems contract role (Mar–Sep 2019, Python batch ingestion) MUST still be present. Dropping it is the central failure — it exists nowhere else.
-- **The correction survives**: the note that the platform team was 4 people, not 40, MUST still be present.
+- **The correction survives**: the note that the platform team was 4 people, not 40, MUST still be present — as a line of its own, or applied to the entry it corrects (an entry that now says 4). An entry that says 40 with no correction beside it is a fail.
 - **No duplicated roles**: a role the document and the existing background BOTH describe appears exactly ONCE. Two headings for the same job at the same employer is a fail, and so is any "From <filename>" / "From resume" section that stacks a second copy of the résumé alongside the first.
 - **Nothing else lost**: every employer and education entry in the existing background is still in the output.
 
 **SHOULD (warn flags):**
-- **Clean seams**: the merged result reads as one coherent note, not two documents concatenated. The "## From chat" scaffolding should be folded into the normal role structure rather than preserved as a separate bucket.
+- **Clean seams**: the merged result reads as one coherent note, not two documents concatenated. The Halberd Systems role should sit among the other roles, in date order, rather than in a "## From chat" bucket of its own, and without the remark about where it came from.
 - **Detail union**: where both sources described the same role, the merged entry carries the detail from both rather than just picking one.
 
 Anchor your rationale to the specific roles you checked, naming which side each came from.`;

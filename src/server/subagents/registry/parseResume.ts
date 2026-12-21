@@ -7,9 +7,10 @@ import type {
 // It reads only text (readPdf's transcription of a PDF, mammoth's extraction of
 // a .docx). pro, not flash: a whole-note merge is grounded generation with
 // nothing that checks itself. Harness 2026-12-21, four résumés: pro transcribes
-// every one faithfully and its merges lose nothing (each a warn, for leaving
-// chat-only facts in a section of their own); deepseek-flash returns an empty
-// note for one and merges contact links back into another.
+// every one faithfully and its merges lose nothing while moving chat-only roles
+// in among the others (4 of 4 at 5/5); deepseek-flash, run before the
+// one-layout rule, returned an empty note for one and merged contact links
+// back into another.
 const MODEL: LlmModel = "deepseek-v4-pro";
 // Room for a full transcription of a long résumé MERGED with an existing
 // background note — the output is the whole note, not this document's share.
@@ -63,7 +64,8 @@ const MERGE_INSTRUCTIONS = `The user already has a background note (below). Fold
 
 - **Lose nothing.** Every fact in the existing note survives unless this document directly corrects it. That note holds things no résumé has — roles the user described in chat, scope details, corrections they made by hand. Those stay.
 - **Merge, don't stack.** A role described in both places becomes ONE entry carrying the union of their detail. Never two headings for one job, never a "From <filename>" section. Two genuinely different roles at the same employer stay separate.
-- **This document wins a direct conflict** about the same fact (a title, a date range, a metric) — it's the newer statement. Which role is more RECENT is settled by the dates, not by which source it came from.
+- **This document wins a direct conflict** about the same fact (a title, a date range, a metric) — it's the newer statement. Which role is more RECENT is settled by the dates, not by which source it came from. The one exception is a correction the existing note records against a résumé ("that team was 4 people, not 40"): the user already said the document is wrong there, so the corrected fact stands.
+- **One layout.** The result is laid out like a first transcription: \`## Roles\` / \`## Education\` / \`## Skills\` / \`## Projects\` sections (plus any other kind the note or this document already has — publications, certifications), a \`### Title — Employer (dates)\` heading per role with its bullets underneath, roles newest first by their dates. A role, project or degree the existing note keeps anywhere else (a section of things said in chat, a list of additions) moves into the section it belongs in as an entry of its own, every detail intact. A correction goes on the entry it corrects; one that names nothing this note describes keeps a place of its own under a \`## Notes\` heading at the end, never inside another section. Where a fact came from ("mentioned in chat", "not on the résumé") isn't part of the background: keep the fact, drop the remark.
 - **Complete, faithful, facts only, structured** — exactly as for a first transcription: every role/bullet/project/technology from this document appears, nothing invented, no contact details, no "Objective" blurb.`;
 
 // A first upload is a pure transcription; a later one merges into what's there.
@@ -97,7 +99,7 @@ export const parseResumeSubAgent: SubAgentDef<
   reasoning: {
     mode: "scratchpad",
     guidance:
-      "List every role, project and education entry in the document, in order. If an existing background is shown, walk IT the same way and mark which entries this document also covers (same role → merge) and which it doesn't (carry forward untouched), plus any direct conflict and which way you're resolving it. With no existing background say so in one line and move on — a first upload is a straight transcription.",
+      "List every role, project and education entry in the document, in order. If an existing background is shown, walk IT the same way and mark which entries this document also covers (same role → merge) and which it doesn't (carry forward with every detail, into the section it belongs in), plus any direct conflict and which way you're resolving it. With no existing background say so in one line and move on — a first upload is a straight transcription.",
   },
   // No system prompt: the instructions ride with the résumé itself.
   userContent: (input) =>

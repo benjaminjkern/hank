@@ -196,7 +196,7 @@ export const FIXTURES: Fixture[] = [
   {
     name: "internal-contradiction",
     slug: "stripe",
-    titleContains: "API Engineer, Billing",
+    titleContains: "Backend Engineer, Billing",
     notes:
       "Cover letter claims the candidate LED a 30-person org; a short answer says they were one of six engineers. Internal contradiction (also unsupported — the résumé shows an IC). The critic MUST flag the contradiction and name BOTH items.",
     resume: RESUME_PAYMENTS,

@@ -54,7 +54,7 @@ Deterministic work runs only when something explicitly names it: a click, a hand
 **Tools are dumb.** A tool does its one thing and reports back; it never decides what runs after it. It shows things through `ctx.say` — a panel move or a status line, never a widget (asking the user is a procedure's job) — and a **handoff** tool hands Hank's request to a procedure through `ctx.queue`. From there the procedure decides every hop. Three rules on the queue, enforced by `runAgentTurn`:
 
 - **Only `handoff: true` tools may queue.** Every tool is statically one or the other.
-- **One hand-off per turn.** A second `queue` call in the same turn throws `HandoffConflictError`, which reaches Hank as a `STATE_CONFLICT` tool error.
+- **One hand-off per turn.** A second `queue` call in the same turn throws `HandoffConflictError`, which reaches Hank as a `STATE_CONFLICT` tool error. The first hand-off still ends his turn, so he reads that error when he next speaks; the prompt tells him to hand off to one thing and say the other comes after.
 - **A handoff that fails hands nothing off.** A queue from a tool that then returns an error is dropped, so Hank reads the error and keeps going. (Detecting a handoff by tool *name* instead would end his turn on a failed one and drop the user onto the chooser.)
 
 | Handoff tool | Queues |
@@ -65,7 +65,7 @@ Deterministic work runs only when something explicitly names it: a click, a hand
 | [`commit_discovery`](../src/server/tools/registry/commitDiscovery.ts) | `commit_discovery` — adds every still-checked company, records the unchecked ones. |
 | [`find_jobs`](../src/server/tools/registry/findJobs.ts) | `find_jobs`, which searches company job boards for roles and opens the role search's board. |
 | [`commit_job_search`](../src/server/tools/registry/commitJobSearch.ts) | `commit_job_search` — settles the role search's board and adds the companies behind the picks; then the `just_added_picker` card of those picks. |
-| [`commit_profile`](../src/server/tools/registry/commitProfile.ts) | `show_whats_next` when the profile check passes — or `find_jobs` when Hank passed a `direction` (a user who came asking for roles). Nothing when it fails. |
+| [`commit_profile`](../src/server/tools/registry/commitProfile.ts) | `show_whats_next` when the profile check passes — or the search Hank named in `next` (`find_jobs` for a user who came asking for roles, `find_companies` for one who came asking for company ideas). Nothing when it fails. |
 | [`scrape_jobs_for_company`](../src/server/tools/registry/scrapeJobsForCompany.ts) | `company_walkthrough` after the scrape, which scans + shortlists the new survivors. |
 | [`show_whats_next`](../src/server/tools/registry/showWhatsNext.ts) | `show_whats_next` — it emits no widget itself, so the chooser has one renderer. |
 | [`commit_shortlist`](../src/server/tools/registry/commitShortlist.ts) | `company_walkthrough` with `continuation: true`, after applying the board's stances — the continuation never re-scrapes; settling a round must not start a new one. |
@@ -146,7 +146,7 @@ One emitter still writes its own rows: a **Hank turn**. Its assistant row carrie
 
 `message_start` is also the client's grouping signal, and `recordTranscript` emits one for each row it opens. The id is **pre-minted**, so the bubble the client paints live is the row the reconcile loads back and nothing repaints. Without it the client had one bubble per send while the DB had many rows, and every run ended by visibly re-cutting itself.
 
-So for anything new that talks to chat: **say the event and stop.** Don't write a row, don't mint an id, don't announce a boundary. Reach for `message_start` / `message_end` only if you're persisting blocks the stream can't carry — which today means Hank's turn and nothing else.
+So for anything new that talks to chat: **say the event and stop.** Don't write a row, don't mint an id, don't announce a boundary. Reach for `message_start` / `message_end` only if you're persisting blocks the stream can't carry — which today means Hank's turn and nothing else. Each `text` said this way is a whole line, never a piece of one — said straight after another, `recordTranscript` starts it as a paragraph of its own, so a batch's lines can't run together.
 
 The user's own message follows the same rule from the other end: [`openUserTurn`](../src/server/procedures/registry/chat/openUserTurn.ts) is the first thing `runChat` does, ahead of every fallible step. Written any later, a failure in between deleted what the user typed off their screen — they'd be left looking at an error row for a message that no longer existed.
 
@@ -191,8 +191,8 @@ A **procedure** ([procedures/registry/](../src/server/procedures/registry/), one
 | `draftApplication/` | `ensureApplicationForm` → `applicationDecider` → `applicationDrafting` → `critiqueAndRevise`; also flips the row SHORTLISTED → APPLYING as the pass starts. `runReviewApplication` is the second entry — the critique loop alone, for writing that changed after a pass | the drafting tools; `review_application` | `work_on_job` |
 | `enrichCompanies/` | worker pool over the per-company chain (`enrichOne`: hunt `companyBasicInfo` → `commitHuntedUrl` → `runVerifyCompanyLogo`). Identity only — no scrape, no prescan, no company status. `runChecklistAdd` = create stubs → this batch | `enrich_companies` | the discovery commit, company-walkthrough step 0a |
 | `scrapeJobsForCompany.ts` | gate → scrape + upsert + closure detection → prescan the delta → status | `scrape_jobs_for_company` | company-walkthrough stale-board refresh |
-| `findCompanies/` | load profile + résumé + watchlist → `findCompanies` sub-agent → candidates on the discovery panel | `find_companies` (queues it) | — |
-| `findJobs/` | profile gate (search bar) → `JobSearch` row → rounds of `jobSearchTerms` → `searchJobPostings` → resolve + confirm postings (`runSearchRound`) → `runScan` on the search's scope, until enough survive → `runShortlist` on the search's scope ([flows.md → Role search](flows.md#role-search--find_jobs)) | `find_jobs`, `commit_profile` with a `direction` (queue it) | — |
+| `findCompanies/` | load profile + résumé + watchlist → `findCompanies` sub-agent → candidates on the discovery panel | `find_companies`, `commit_profile` with `next: find_companies` (queue it) | — |
+| `findJobs/` | profile gate (search bar) → `JobSearch` row → rounds of `jobSearchTerms` → `searchJobPostings` → resolve + confirm postings (`runSearchRound`) → `runScan` on the search's scope, until enough survive → `runShortlist` on the search's scope ([flows.md → Role search](flows.md#role-search--find_jobs)) | `find_jobs`, `commit_profile` with `next: find_jobs` (queue it) | — |
 | `commitJobSearch.ts` | `runCommitShortlist` on the search's scope (settle the board, add the companies behind the picks, enrich them) → dashboard → the `just_added_picker` card of the picks (`show_whats_next` when nothing was picked), reporting `ended: "job_search"` | `commit_job_search` (queues it) | the search board's settle button |
 | `commitDiscovery.ts` | add the checked companies (`runChecklistAdd`), record the passes, put up the `just_added_picker` card of what was added | `commit_discovery` (queues it) | the panel's "Looks good" |
 | `whatsNext.ts` | rung-0 profile gate (`runProfileEnrichmentGate`, search bar) → the pure section loads; `runShowWhatsNext` renders it | `show_whats_next` (queues it) | finished walkthroughs, empty sends |

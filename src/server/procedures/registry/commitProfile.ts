@@ -10,8 +10,7 @@
 //
 // It persists no mode either way. Profile intake is derived per turn from the
 // memory slots step 1 just wrote, so a passing verdict drops Hank out of intake
-// on the next turn by itself — and the hank step (chat/hankTurns.ts) reads that
-// same flip as the completion that brings up the what's-next chooser.
+// on the next turn by itself. What runs after a pass is the caller's to queue.
 
 import { appendPipelineActivity } from "@/server/agent/session";
 import type { RunContext } from "@/server/platform/runContext";
