@@ -24,20 +24,22 @@ export function inviteEmail(to: {
     subject: INVITE_SUBJECT,
     body: `${greeting(to.name)}
 
-Thanks for signing up for Hank. I've taken you off the waitlist, so you can sign in at ${to.appUrl} and start.
+Thanks for signing up for Hank! I really appreciate it!
+
+I took you off the waitlist, so you can sign in at ${to.appUrl} and start whenever.
 
 A few things to know, since this is a private beta:
 
 - It's early. Things will break, and I may change things without much notice.
 - You get a limited amount of free usage: enough to set up, add some companies, and draft your first applications.
-- I use what happens in the beta to make Hank better. That means I can read your conversations with it, and I do. Your résumé and messages are stored on my server and processed by two AI providers, DeepSeek and Anthropic.
+- I use what happens in the beta to make Hank better. That means I can read your conversations with it, and I do. Your résumé and messages are stored on my server and processed by two AI providers, DeepSeek and Anthropic. If you want to try Hank but aren't comfortable with me being able to see your data, it's open source and you can self-host with your own DeepSeek and Anthropic keys: https://github.com/benjaminjkern/hank
 - If you want your data deleted, reply to this email and I'll delete it.
 
 You'll be asked to agree to these when you first sign in.
 
-The fastest way to see what it does: upload your résumé, add five companies you'd like to work at, and ask it to draft one application.
+The fastest way to see what it does: upload your resume, add five companies you'd like to work at, and ask it to draft one application.
 
-In return I'd love your honest feedback. Just reply here; this is my real inbox.
+I'd love your feedback. Just reply here!
 `,
   };
 }
