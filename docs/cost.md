@@ -33,12 +33,12 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 | `application_drafting`     | deepseek-flash    | 1–4 per draft — judgement; only fires for the decider's `draft`-verdict items. The extra turns are `read_reusable_application` fetching a comparable prior letter/answer, which is the whole reason it's a loop |
 | `application_critic`       | deepseek-v4-pro   | 1 per draft — post-draft recruiter-lens critic; feeds revisions back to the drafter |
 | `job_search_terms`         | deepseek-flash    | 1 per role-search round that needs titles (usually 1–2 per `find_jobs`) — transform, no tools |
-| `search_job_postings`      | deepseek-flash    | 1 per 5 search queries, run in parallel (~2 per round) — relays prebuilt `site:` queries to the hosted `web_search`; the hits are read from the search results, which bill as input tokens. A `find_jobs` run also pays `enrich_job` + `scan_job` per posting it reads in full (capped at 150) and one `shortlist_jobs` |
+| `search_job_postings`      | deepseek-flash    | 1 per 5 search queries, run in parallel (~2 per round) — relays prebuilt `site:` queries to the hosted `web_search`; the hits are read from the search results, which bill as input tokens. A `find_jobs` run also pays `pre_scan_job_batch` per 30 postings it saves, `enrich_job` + `scan_job` per posting the pre-scan keeps (capped at 150 full reads), and one `shortlist_jobs` |
 | `find_companies`           | deepseek-flash    | 1–12 per call — grow-the-watchlist judgement; `web_search` (10-use budget) + `fetch_url` available (decides). Merges the former `discovery_search` + `company_suggestions` |
 | `company_basic_info`       | deepseek-flash    | 1–20 per call — judgement + web_search/scrape probe tools (free); high `maxTurns` (giving up early is costly) |
 | `enrich_job`               | deepseek-flash    | scan pass 1 — user-independent enrichment (body → summary + scalars), cached on `Job` |
 | `scan_job`                 | deepseek-flash    | scan pass 2 — per-user match verdict (summary + thesis → SCANNED / CLOSED) |
-| `pre_scan_job_batch`       | deepseek-flash    | 1–15 per call — PRE_SCAN pt1 (metadata-only bucketing); skipped on cold-start |
+| `pre_scan_job_batch`       | deepseek-flash    | 1 per 30 new roles on a board — the metadata-only obvious-no pass, on a company's board and after each role-search round; skipped on cold-start |
 
 **Legacy operations** — old `TokenUsage` rows only, no live emitter: `prescan_deep`, `whats_next`, `eval_fit`, `scrape_html`, `users_distill`, `rescan`, `company_hunter` (alias of `company_basic_info`). The `UsageOperation` union in [track.ts](../src/server/platform/runs/usage.ts) keeps them so old rows still price. Harness-side keys (`qa_audit_persona`, `session_audit`, `subagent_runtime_audit`) are dev spend, not product.
 

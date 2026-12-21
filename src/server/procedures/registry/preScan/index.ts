@@ -1,5 +1,6 @@
-// The PRE_SCAN procedure: bulk metadata-only filtering of a company's board at
-// watchlist-add / rescan time.
+// The PRE_SCAN procedure: bulk metadata-only filtering of one board's new roles
+// before anything is paid to read them in full — a company's board when it is
+// scraped or walked, the role search's after each round of hits.
 //
 // Chain: load the candidate context + the not-yet-judged job pool (see pool.ts)
 // → split the pool into chunks → run the chunk sub-agent on each in parallel →
@@ -35,6 +36,7 @@ import {
   preScanJobBatchSubAgent,
   type PreScanJobBatchInput,
 } from "@/server/subagents/registry/preScanJobBatch";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import { chunk } from "@/shared/utils/array";
 import { nowDate } from "@/shared/utils/now";
 
@@ -71,7 +73,7 @@ export type PreScanResult =
   | { ok: false; error: string; turns: number };
 
 type PreScanArgs = RunContext & {
-  companyId: string;
+  scope: BoardScope;
   sessionId: string;
   extraContext?: string;
   // Skip every DB write — the LLM still runs and usage is still recorded, so
@@ -94,17 +96,7 @@ export const runPreScan = procedure(
 async function preScan(args: PreScanArgs): Promise<PreScanResult> {
   const context =
     args.context ??
-    (await loadPreScanContext({
-      userId: args.userId,
-      companyId: args.companyId,
-    }));
-  if (!context) {
-    return {
-      ok: false,
-      error: `no company found for id ${args.companyId}`,
-      turns: 0,
-    };
-  }
+    (await loadPreScanContext({ userId: args.userId, scope: args.scope }));
 
   if (!(context.profile ?? "").trim()) {
     return {
@@ -127,11 +119,9 @@ async function preScan(args: PreScanArgs): Promise<PreScanResult> {
 
   const chunkResults = await Promise.all(
     chunks.map(async (jobs) => {
+      const names = new Set(jobs.map((j) => j.company));
       const input: PreScanJobBatchInput = {
-        companyName: context.companyName,
-        companyDescription: context.companyDescription,
-        companyNote: context.companyNote,
-        companyNotePath: context.companyNotePath,
+        companies: context.companies.filter((c) => names.has(c.name)),
         profile: context.profile ?? "(no profile.md yet)",
         resume: context.resume,
         extraContext: args.extraContext,
@@ -223,10 +213,14 @@ function emitStartCaption(
   chunkCount: number,
 ): void {
   const n = context.jobs.length;
+  const at =
+    context.companies.length === 1
+      ? context.companies[0].name
+      : `${context.companies.length} companies`;
   traceText(
     trace,
     chunkCount > 1
-      ? `PRE_SCAN: bucketing ${n} jobs at ${context.companyName} across ${chunkCount} parallel chunks…`
-      : `PRE_SCAN: bucketing ${n} job${n === 1 ? "" : "s"} at ${context.companyName} against thesis…`,
+      ? `PRE_SCAN: bucketing ${n} jobs at ${at} across ${chunkCount} parallel chunks…`
+      : `PRE_SCAN: bucketing ${n} job${n === 1 ? "" : "s"} at ${at} against thesis…`,
   );
 }
