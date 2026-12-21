@@ -17,7 +17,9 @@
 //     company is revived.
 //   - NO url on file → the hunt itself gave up, before recon existed. Re-run the
 //     hunt, which now escalates to recon on the careers page it got furthest
-//     with. Costs an LLM call by construction, so it needs --recon too.
+//     with. Costs an LLM call by construction, so it needs --recon too. The
+//     hunt is told what earlier looks found, so it stays on the same company,
+//     and a company with roles on file or a second watcher is left alone.
 //
 // HITS PROD. Dry-run by default; --apply is what writes. Read the plan it
 // prints before you pass it.
@@ -26,6 +28,9 @@
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon        # dry run, probe + recon
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon --apply
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --limit 5 --apply
+//   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon --apply --after "Arccos Golf"
+//     ^ picks up a run that was cut short: companies are worked in name order,
+//       so pass the last name the interrupted run printed.
 //   pnpm tsx scripts/ats/retry-blocked-boards.ts --recon --apply --force-recon
 //     ^ after a fix to the reader/recon code: ignores the 14-day cooldown that
 //       would otherwise skip every board a previous run already gave up on.
@@ -58,6 +63,9 @@ const WITH_RECON = process.argv.includes("--recon");
 const FORCE_RECON = process.argv.includes("--force-recon");
 const LIMIT =
   Number(process.argv[process.argv.indexOf("--limit") + 1] || "0") || 0;
+const AFTER = process.argv.includes("--after")
+  ? process.argv[process.argv.indexOf("--after") + 1]
+  : undefined;
 
 type Outcome =
   | { kind: "wired"; jobs: number; sampled: boolean; provider: string }
@@ -88,12 +96,23 @@ async function main() {
       blockReason: {
         in: [CompanyBlockReason.CANNOT_SCRAPE, CompanyBlockReason.AUTH_WALLED],
       },
+      // Compared by the database, so it agrees with the ordering below.
+      ...(AFTER ? { company: { name: { gt: AFTER } } } : {}),
     },
     orderBy: { company: { name: "asc" } },
     select: {
       userId: true,
+      blockNote: true,
       company: {
-        select: { id: true, name: true, slug: true, sourceUrl: true },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          sourceUrl: true,
+          description: true,
+          boardReader: { select: { sourceUrl: true } },
+          _count: { select: { jobs: true } },
+        },
       },
     },
   });
@@ -104,7 +123,11 @@ async function main() {
   // once per user. Reviving stays per-user, so every affected row is kept.
   const byCompany = new Map<
     string,
-    { company: (typeof rows)[number]["company"]; userIds: string[] }
+    {
+      company: (typeof rows)[number]["company"];
+      userIds: string[];
+      blockNote: string | null;
+    }
   >();
   for (const row of rows) {
     const entry = byCompany.get(row.company.id);
@@ -113,6 +136,7 @@ async function main() {
       byCompany.set(row.company.id, {
         company: row.company,
         userIds: [row.userId],
+        blockNote: row.blockNote,
       });
   }
   const blocked = [...byCompany.values()].slice(
@@ -120,7 +144,9 @@ async function main() {
     LIMIT > 0 ? LIMIT : undefined,
   );
   const urlless = blocked.filter((b) => !b.company.sourceUrl).length;
-  const sharedRows = rows.length - blocked.length;
+  const sharedRows =
+    blocked.reduce((count, entry) => count + entry.userIds.length, 0) -
+    blocked.length;
 
   console.log(
     `\n${blocked.length} blocked compan${blocked.length === 1 ? "y" : "ies"}` +
@@ -129,7 +155,8 @@ async function main() {
         ? `\n${sharedRows} extra watchlist row${sharedRows === 1 ? "" : "s"} share these companies — each board is worked once, every row revived`
         : "") +
       `\nmode: ${APPLY ? "APPLY (writes)" : "dry run"}${WITH_RECON ? " + recon" : " (probe only)"}` +
-      `${FORCE_RECON ? " + force (ignoring cooldown)" : ""}\n`,
+      `${FORCE_RECON ? " + force (ignoring cooldown)" : ""}` +
+      `${AFTER ? `\nresuming after "${AFTER}"` : ""}\n`,
   );
   if (urlless > 0 && !WITH_RECON) {
     console.log(
@@ -147,6 +174,8 @@ async function main() {
       companyId: company.id,
       companyName: company.name,
       companySlug: company.slug,
+      knownSoFar: knownSoFar(entry),
+      jobsOnFile: company._count.jobs,
       // The board work is global; `userIds[0]` only decides whose credential
       // pays for the LLM call and whose memory a hunt writes to.
       userId: userIds[0],
@@ -175,16 +204,39 @@ async function main() {
         ? ` ${unreachable} didn't answer — run again later for those.`
         : "") +
       (APPLY
-        ? " Companies a wired provider or a re-hunt reads are revived. A board the probe or recon learned keeps its set-aside with the reader saved, so reviving it re-scrapes through the new reader.\n"
+        ? " All of them are revived, and any board or reader found along the way is saved.\n"
         : " Nothing written. Re-run with --apply to revive and save the readers.\n"),
   );
   await prisma.$disconnect();
+}
+
+// What earlier looks at this company already established. A re-hunt handed
+// only the name can settle on a different company that shares it; the page an
+// earlier look reached and what it reported say which one is meant.
+function knownSoFar(entry: {
+  company: {
+    description: string | null;
+    boardReader: { sourceUrl: string } | null;
+  };
+  blockNote: string | null;
+}): string | undefined {
+  const { description, boardReader } = entry.company;
+  const lines = [
+    description ? `On file about them: ${description}` : null,
+    boardReader
+      ? `An earlier look for their openings got as far as ${boardReader.sourceUrl} and could not read them from it.`
+      : null,
+    entry.blockNote ? `What that look reported: ${entry.blockNote}` : null,
+  ].filter((line) => line !== null);
+  return lines.length > 0 ? lines.join("\n") : undefined;
 }
 
 async function tryCompany(args: {
   companyId: string;
   companyName: string;
   companySlug: string;
+  knownSoFar: string | undefined;
+  jobsOnFile: number;
   userId: string;
   // Everyone watching this company. The board is read once; the set-aside is
   // per-user, so every one of them gets cleared.
@@ -367,6 +419,8 @@ async function rehunt(
     companyId: string;
     companyName: string;
     companySlug: string;
+    knownSoFar: string | undefined;
+    jobsOnFile: number;
     userId: string;
     userIds: string[];
   },
@@ -374,6 +428,15 @@ async function rehunt(
 ): Promise<Outcome> {
   if (!WITH_RECON) {
     return { kind: "skipped", why: `${why} — needs --recon to re-hunt` };
+  }
+  // A hunt that lands on a board another company row already holds merges the
+  // two by deleting this row, and the delete takes its roles and every other
+  // watcher's entry with it. That is right for a stub; here it is data loss.
+  if (args.jobsOnFile > 0 || args.userIds.length > 1) {
+    return {
+      kind: "skipped",
+      why: `${why} — not re-hunted: it has ${args.jobsOnFile > 0 ? `${args.jobsOnFile} role${args.jobsOnFile === 1 ? "" : "s"} on file` : `${args.userIds.length} watchers`}, which a merge into another company's row would delete`,
+    };
   }
   if (!APPLY) {
     return {
@@ -398,6 +461,7 @@ async function rehunt(
         companyId: args.companyId,
         slug: args.companySlug,
         name: args.companyName,
+        context: args.knownSoFar,
       },
     ],
   });
@@ -430,9 +494,9 @@ function describe(o: Outcome): string {
     case "unreachable":
       return `no answer right now — ${o.detail}`;
     case "probe":
-      return `READABLE (probe) — ${o.jobs} jobs via ${o.technique} [${o.family}]`;
+      return `READABLE (probe) — ${o.jobs} jobs via ${o.technique} [${o.family}]${APPLY ? "; reader saved, company revived" : ""}`;
     case "recon":
-      return `READABLE (recon) — ${o.jobs} jobs. ${o.note}`;
+      return `READABLE (recon) — ${o.jobs} jobs; reader saved, company revived. ${o.note}`;
     case "rehunt":
       return `READABLE (re-hunt) — board found at ${o.sourceUrl}; company revived`;
     case "needs_browser":
