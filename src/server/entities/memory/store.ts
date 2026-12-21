@@ -1,3 +1,4 @@
+import type { Prisma } from "@/server/generated/prisma/client";
 import { splitSections } from "@/shared/utils/markdown";
 
 import { prisma } from "../../db/prisma";
@@ -53,8 +54,50 @@ export async function appendMemory(
   content: string,
 ): Promise<void> {
   const existing = await readMemory(userId, path);
-  const next = existing ? `${existing.trimEnd()}\n\n${content}` : content;
-  await writeMemory(userId, path, next);
+  await writeMemory(userId, path, appended(existing, content));
+}
+
+function appended(existing: string | null | undefined, content: string) {
+  return existing ? `${existing.trimEnd()}\n\n${content}` : content;
+}
+
+// Carry every user's note at `fromPath` over to `intoPath`, for when the entity
+// one path names is folded into the entity the other names. A user holding a
+// note at both keeps the `intoPath` one with the other appended to it. `link`
+// is the entity `intoPath` names. Three statements however many notes move, on
+// the caller's transaction so the notes land with the rest of the fold.
+export async function moveMemoryNotes(
+  tx: Prisma.TransactionClient,
+  args: { fromPath: string; intoPath: string; link: FK },
+): Promise<void> {
+  const { fromPath, intoPath, link } = args;
+  validatePath(fromPath);
+  validatePath(intoPath);
+  const notes = await tx.memoryNote.findMany({
+    where: { path: { in: [fromPath, intoPath] } },
+    select: { userId: true, path: true, content: true },
+  });
+  const moving = notes.filter((note) => note.path === fromPath);
+  if (moving.length === 0) return;
+  const standing = new Map(
+    notes
+      .filter((note) => note.path === intoPath)
+      .map((note) => [note.userId, note.content]),
+  );
+  await tx.memoryNote.deleteMany({
+    where: {
+      userId: { in: moving.map((note) => note.userId) },
+      path: { in: [fromPath, intoPath] },
+    },
+  });
+  await tx.memoryNote.createMany({
+    data: moving.map((note) => ({
+      userId: note.userId,
+      path: intoPath,
+      content: appended(standing.get(note.userId), note.content),
+      ...link,
+    })),
+  });
 }
 
 // Replace (or insert) a single `## heading` section in a note, preserving every

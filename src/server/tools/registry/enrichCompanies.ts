@@ -48,10 +48,13 @@ function lineFor(result: CompanyEnrichResult): string {
         result.outcome.hunted ? "looked up its careers page" : null,
         result.outcome.logoVerified ? "checked its logo" : null,
       ].filter(Boolean);
-      const attached = result.outcome.attachedToExisting
-        ? " (merged into the company already on file with that board)"
-        : "";
-      return `- ${result.name}: ${did.join(" and ")}${attached}`;
+      const merge = result.outcome.mergedIntoExisting;
+      const merged = !merge
+        ? ""
+        : merge.alreadyOnWatchlist
+          ? " (the same company as one already on the user's watchlist — the two are merged, and that entry is as they left it)"
+          : " (merged into the company already on file with that board)";
+      return `- ${result.name}: ${did.join(" and ")}${merged}`;
     }
     case "already_enriched":
       return `- ${result.name}: already up to date`;

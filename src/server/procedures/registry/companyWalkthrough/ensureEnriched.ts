@@ -22,8 +22,8 @@ import { sayStateChange } from "./sayStateChange";
 type EnsureEnrichedResult =
   | { wrapped: true; endedCompanyId?: string }
   // `companyId` can DIFFER from the one passed in: if the hunted board URL
-  // already belonged to another Company row, this user's watchlist entry was
-  // re-pointed at it and the stub deleted. The arm must carry on with this id.
+  // already belonged to another Company row, the two were merged into that
+  // row. The arm must carry on with this id.
   | { wrapped: false; companyId: string };
 
 export async function ensureEnriched(

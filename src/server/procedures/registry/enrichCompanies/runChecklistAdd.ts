@@ -45,7 +45,9 @@ function lineFor(result: CompanyEnrichResult): string | null {
   switch (result.outcome.kind) {
     case "enriched":
     case "already_enriched":
-      return `✓ Added ${result.name}.`;
+      return alreadyOnWatchlist(result)
+        ? `${result.name} is already on your list.`
+        : `✓ Added ${result.name}.`;
     case "cannot_scrape":
       return `I couldn't find a readable job board for ${result.name} — they're on your list, set aside for now, and I can try again anytime.`;
     case "no_board":
@@ -63,8 +65,8 @@ function lineFor(result: CompanyEnrichResult): string | null {
 }
 
 // A company that landed on the watchlist: the row the lookup ended on (which
-// differs from the stub when the stub attached to an existing company) and the
-// name to show for it.
+// differs from the stub when the stub was merged into an existing company) and
+// the name to show for it.
 export type AddedCompany = { companyId: string; name: string };
 
 // `awaitingDisambiguation` = a picker is on screen and owes an answer, so the
@@ -78,8 +80,8 @@ export type ChecklistAddResult = {
 };
 
 // The lookups finish in whatever order the pool gets to them; put the landed
-// ones back in the order they were asked for. One that attached to an existing
-// company has an id the request never named, so it goes last.
+// ones back in the order they were asked for. One that was merged into an
+// existing company has an id the request never named, so it goes last.
 function inAskedOrder(
   added: AddedCompany[],
   asked: Array<{ companyId: string }>,
@@ -89,12 +91,21 @@ function inAskedOrder(
   return [...added].sort((a, b) => at(a) - at(b));
 }
 
-// Did this company end up on the watchlist? "already_enriched" counts: the
-// company is there and ready, which is what the user asked for.
+// Did this add put a company on the watchlist? "already_enriched" counts: the
+// company is there and ready, which is what the user asked for. A name that
+// turned out to be a company they were already watching does not.
 function landed(result: CompanyEnrichResult): boolean {
   return (
-    result.outcome.kind === "enriched" ||
-    result.outcome.kind === "already_enriched"
+    (result.outcome.kind === "enriched" ||
+      result.outcome.kind === "already_enriched") &&
+    !alreadyOnWatchlist(result)
+  );
+}
+
+function alreadyOnWatchlist(result: CompanyEnrichResult): boolean {
+  return (
+    result.outcome.kind === "enriched" &&
+    result.outcome.mergedIntoExisting?.alreadyOnWatchlist === true
   );
 }
 

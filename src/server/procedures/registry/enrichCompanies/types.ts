@@ -50,9 +50,10 @@ export type EnrichOutcome =
       hunted: boolean;
       logoVerified: boolean;
       sourceUrl: string | null;
-      // The hunted URL already belonged to another user's Company row, so this
-      // user's watchlist entry was re-pointed at that row and the stub deleted.
-      attachedToExisting: boolean;
+      // Set when the hunted board already had a Company row: the hunted row was
+      // merged into it, and the result names that one. `alreadyOnWatchlist`
+      // says the user was watching it before, so nothing was added for them.
+      mergedIntoExisting: { alreadyOnWatchlist: boolean } | null;
     }
   | { kind: "already_enriched" }
   // Chain wrote BLOCKED / CANNOT_SCRAPE: there's a board, or might be, and
@@ -70,8 +71,8 @@ export type EnrichOutcome =
   | { kind: "not_found" };
 
 export type CompanyEnrichResult = {
-  // The company the chain ENDED on — differs from the input id when the stub
-  // attached to an existing row.
+  // The company the chain ENDED on — differs from the input id when the hunted
+  // row was merged into the one that already held its board.
   companyId: string;
   // Best name to show the user: the hunter's canonical name once there is one,
   // else what the caller asked about.
