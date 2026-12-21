@@ -8,6 +8,8 @@
 // request around a paste. Nothing is written: the sub-agent returns a string and
 // this never calls the step that stores it.
 
+import "dotenv/config";
+
 import { readSnippedText } from "../../../src/server/agent/session";
 import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import {
