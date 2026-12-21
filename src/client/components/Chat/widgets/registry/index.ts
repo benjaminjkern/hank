@@ -17,20 +17,20 @@
 
 import type { WidgetKind } from "@/shared/widgetKinds";
 
-import { addMoreCompaniesDef } from "./addMoreCompanies/def";
 import { companyDisambiguationDef } from "./companyDisambiguation/def";
 import { confirmApplicationSubmitDef } from "./confirmApplicationSubmit/def";
 import { confirmReviveCompanyDef } from "./confirmReviveCompany/def";
+import { justAddedPickerDef } from "./justAddedPicker/def";
 import { nextCompanyPickerDef } from "./nextCompanyPicker/def";
 import { nextJobPickerDef } from "./nextJobPicker/def";
 
 import type { ErasedWidgetDef } from "./defineWidget";
 
 const WIDGET_DEFS = {
-  add_more_companies: addMoreCompaniesDef,
   company_disambiguation: companyDisambiguationDef,
   confirm_revive_company: confirmReviveCompanyDef,
   confirm_application_submit: confirmApplicationSubmitDef,
+  just_added_picker: justAddedPickerDef,
   next_company_picker: nextCompanyPickerDef,
   next_job_picker: nextJobPickerDef,
 } satisfies Record<WidgetKind, ErasedWidgetDef>;

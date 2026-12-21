@@ -1,7 +1,8 @@
 // A role search's own record: what was asked, which titles it searched, and
 // how far down the funnel each stage got. Its roles point back at it
-// (JobInteraction.jobSearchId) until a commit settles the board they sit on;
-// the record outlives that, as the measure of what searching yields.
+// (JobInteraction.jobSearchId) until a commit picks or closes them — a held
+// role keeps pointing at it, waiting for the next search; the record outlives
+// all of that, as the measure of what searching yields.
 
 import { prisma } from "@/server/db/prisma";
 

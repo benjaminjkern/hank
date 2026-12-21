@@ -32,7 +32,7 @@ import {
 import { companyLogoUrl } from "@/shared/companyLogo";
 import type { BoardScope } from "@/shared/shortlistBoardScope";
 import {
-  BOARD_GROUP_OF_TIER,
+  boardGroupOf,
   SHORTLIST_BOARD_TIERS,
   type ShortlistBoardTier,
 } from "@/shared/shortlistBoardTiers";
@@ -56,7 +56,7 @@ export function countBoard(board: ShortlistBoardView): BoardCounts {
   const count = (tier: ShortlistBoardTier) =>
     board.tiers.find((t) => t.tier === tier)?.rows.length ?? 0;
   const closing = board.tiers
-    .filter((t) => BOARD_GROUP_OF_TIER[t.tier] === "discard")
+    .filter((t) => boardGroupOf(t.tier, board.scope.kind) === "discard")
     .reduce((sum, t) => sum + t.rows.length, 0);
   const total = board.tiers.reduce((sum, t) => sum + t.rows.length, 0);
   return {

@@ -5,7 +5,7 @@
 // "clicks" land, without calling Anthropic or touching the DB.
 
 import {
-  parseAddMoreCompaniesSubmission,
+  parseJustAddedPickerSubmission,
   parseNextCompanyPickerSubmission,
   parseWidgetSubmission,
 } from "@/server/widgets/parse";
@@ -25,36 +25,94 @@ type Case = {
 
 const CASES: Case[] = [
   {
-    name: "add_more_companies:done",
-    kind: "add_more_companies",
+    name: "just_added_picker:role",
+    kind: "just_added_picker",
     payload: {
-      kind: "add_more_companies",
-      addedThisBatch: ["Vercel"],
-      passedCount: 2,
+      source: "role_search",
+      roles: [
+        {
+          jobId: "job1",
+          title: "Engineering Manager",
+          companyId: "cmpP",
+          companyName: "Pearl",
+          logoUrl: null,
+          sourceUrl: null,
+        },
+        {
+          jobId: "job2",
+          title: "Engineering Manager",
+          companyId: "cmpQ",
+          companyName: "Quill",
+          logoUrl: null,
+          sourceUrl: null,
+        },
+      ],
     },
-    action: { optionRef: "done" },
-    // "Done adding" is the primary action, and `settled` (added + passed) is
-    // what tells the server this round is a real topic boundary.
-    parse: parseAddMoreCompaniesSubmission,
+    action: { optionRef: "2" },
+    parse: parseJustAddedPickerSubmission,
     assert: (p) =>
-      p && p.answer === "no" && p.settled === 3
+      p && p.choice === "role" && p.jobId === "job2"
         ? null
-        : `bad add_more done: ${JSON.stringify(p)}`,
+        : `bad just_added role: ${JSON.stringify(p)}`,
   },
   {
-    name: "add_more_companies:more",
-    kind: "add_more_companies",
+    name: "just_added_picker:company",
+    kind: "just_added_picker",
     payload: {
-      kind: "add_more_companies",
-      addedThisBatch: ["Vercel"],
+      source: "discovery",
+      companies: [
+        {
+          companyId: "cmpV",
+          name: "Vercel",
+          logoUrl: null,
+          sourceUrl: null,
+          description: "Frontend cloud",
+        },
+      ],
+      passedCount: 2,
+    },
+    action: { optionRef: "1" },
+    parse: parseJustAddedPickerSubmission,
+    assert: (p) =>
+      p && p.choice === "company" && p.companyId === "cmpV"
+        ? null
+        : `bad just_added company: ${JSON.stringify(p)}`,
+  },
+  {
+    name: "just_added_picker:more",
+    kind: "just_added_picker",
+    payload: {
+      source: "discovery",
+      companies: [
+        {
+          companyId: "cmpV",
+          name: "Vercel",
+          logoUrl: null,
+          sourceUrl: null,
+          description: null,
+        },
+      ],
       passedCount: 0,
     },
     action: { optionRef: "more" },
-    parse: parseAddMoreCompaniesSubmission,
+    parse: parseJustAddedPickerSubmission,
     assert: (p) =>
-      p && p.answer === "yes"
+      p && p.choice === "find_more"
         ? null
-        : `bad add_more more: ${JSON.stringify(p)}`,
+        : `bad just_added more: ${JSON.stringify(p)}`,
+  },
+  {
+    name: "just_added_picker:done",
+    kind: "just_added_picker",
+    payload: { source: "discovery", companies: [], passedCount: 3 },
+    action: { optionRef: "done" },
+    // With nothing added, "Done adding" is the primary, and `settled` (the
+    // passes) is what tells the server this round is a real topic boundary.
+    parse: parseJustAddedPickerSubmission,
+    assert: (p) =>
+      p && p.choice === "done" && p.settled === 3
+        ? null
+        : `bad just_added done: ${JSON.stringify(p)}`,
   },
   {
     name: "confirm_revive_company",

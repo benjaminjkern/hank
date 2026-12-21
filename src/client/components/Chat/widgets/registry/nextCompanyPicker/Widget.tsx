@@ -2,7 +2,7 @@
 
 // Between-pipeline picker. Replaces the silent auto-advance from
 // runWhatsNext with user agency: pick a company, pick an open opportunity,
-// or jump into add-more-companies (or, from the empty state, a role search).
+// or jump into finding more companies (or, from the empty state, a role search).
 // Rendered in the sticky bar above the
 // composer; composer stays active so free-text falls through to the
 // walkthrough-agent (the default pipeline for cold-start free text).
@@ -26,10 +26,7 @@ import { companyLogoUrl } from "@/shared/companyLogo";
 import { CompanyLogoChip } from "../../../../RightPanel/shared/CompanyLogoChip";
 import { ButtonRow, Meta } from "../../sharedStyles";
 import {
-  PickerRow,
-  PickerRowBody,
-  PickerRowName,
-  PickerRowSubtitle,
+  PickerOption,
   PickerSection,
   PickerSectionTitle,
   PickerShowMore,
@@ -135,7 +132,7 @@ export function NextCompanyPickerWidget({ payload }: Props) {
             choice: "job",
             jobId: row.id,
           },
-          `[Continue with ${row.title}]`,
+          `[Continue with ${row.title}${row.companyName ? ` at ${row.companyName}` : ""}]`,
           {
             title: row.title,
             companyName: row.companyName,
@@ -214,10 +211,10 @@ export function NextCompanyPickerWidget({ payload }: Props) {
   if (picker.view === "confirm" && selected) {
     const name = rowDisplayName(selected);
     // Only Immediate (active) rows are auto-suggested, but the user can pick a
-    // DEFERRED company from the full list — confirming it revives it, so the
+    // PAUSED company from the full list — confirming it revives it, so the
     // button names that explicitly.
     const reviving =
-      selected.kind === "company" && selected.status === "DEFERRED";
+      selected.kind === "company" && selected.status === "PAUSED";
     const primaryLabel =
       selected.kind === "job"
         ? jobPrimaryLabel(selected)
@@ -248,7 +245,7 @@ export function NextCompanyPickerWidget({ payload }: Props) {
         <SuggestionCard
           avatar={<Avatar row={selected} />}
           name={name}
-          subtitle={selected.subtitle}
+          subtitle={rowSubtitle(selected)}
         />
       </WidgetShell>
     );
@@ -353,10 +350,20 @@ function rowKey(row: NextCompanyPickerRow): string {
   return `${row.kind}:${row.id}`;
 }
 
+// Every row leads with a company where it has one: a role row's title alone
+// doesn't say where it is, and titles repeat across companies. The role moves
+// into the subtitle, ahead of what the row is asking for.
 function rowDisplayName(row: NextCompanyPickerRow): string {
   if (row.kind === "company") return row.name;
   if (row.kind === "opportunity") return row.label;
-  return row.title;
+  return row.companyName ?? row.title;
+}
+
+function rowSubtitle(row: NextCompanyPickerRow): string {
+  if (row.kind === "job" && row.companyName) {
+    return `${row.title} — ${row.subtitle}`;
+  }
+  return row.subtitle;
 }
 
 // Confirm-button label for a picked job row — phrased by what the user is about
@@ -365,34 +372,27 @@ function jobPrimaryLabel(row: NextCompanyPickerJobRow): string {
   const title = truncateLabel(row.title);
   if (row.status === "INTERVIEW_DEBRIEF") return `Debrief ${title}`;
   if (row.status === "OFFERED") return `Review ${title} offer`;
-  return `Pick ${title} back up`;
+  if (row.status === "WAITING_ON_RESPONSE") return `Follow up on ${title}`;
+  return `Open ${title}`;
 }
 
 type RowButtonProps = {
   row: NextCompanyPickerRow;
   disabled: boolean;
-  // Outlines the row matching the current confirm-card selection so the user
-  // can see which one "Back" will return to.
   highlighted: boolean;
-  // Clicking a list row selects it and returns to the confirm card (not an
-  // immediate submit) — the second tap on the confirm button commits.
   onChoose: (row: NextCompanyPickerRow) => void;
 };
 
 function RowButton({ row, disabled, highlighted, onChoose }: RowButtonProps) {
   return (
-    <PickerRow
-      type="button"
+    <PickerOption
+      avatar={<Avatar row={row} />}
+      name={rowDisplayName(row)}
+      subtitle={rowSubtitle(row)}
       onClick={() => onChoose(row)}
       disabled={disabled}
-      $highlighted={highlighted}
-    >
-      <Avatar row={row} />
-      <PickerRowBody>
-        <PickerRowName>{rowDisplayName(row)}</PickerRowName>
-        <PickerRowSubtitle>{row.subtitle}</PickerRowSubtitle>
-      </PickerRowBody>
-    </PickerRow>
+      highlighted={highlighted}
+    />
   );
 }
 

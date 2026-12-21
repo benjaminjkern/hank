@@ -18,7 +18,7 @@
 // the roster.
 
 import { appendPipelineActivity } from "@/server/agent/session/appendMessages";
-import { sayUiEvents } from "@/server/contracts";
+import { sayUiEvents, widgetEvent } from "@/server/contracts";
 import type { StepArgs, StepOutcome } from "@/server/contracts";
 import { settleSuggestionBatch } from "@/server/entities/companies/suggestionMark";
 import { CompanySuggestionVerdict } from "@/server/generated/prisma/client";
@@ -26,10 +26,11 @@ import { buildShowEvents } from "@/server/panels/showEvents";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runConsolidateSessionMemory } from "@/server/procedures/registry/consolidateSessionMemory";
 import {
-  addMoreCompaniesWidget,
   runChecklistAdd,
+  type AddedCompany,
 } from "@/server/procedures/registry/enrichCompanies";
 import { loadDiscoveryList } from "@/server/views/discoveryList";
+import { loadJustAddedCompanies } from "@/server/views/justAddedPicker";
 
 function renderPassRelay(passed: string[], added: string[]): string {
   const kept = added.length
@@ -84,7 +85,7 @@ export const runCommitDiscovery = procedure(
     await sayUiEvents(args.say, (await buildShowEvents(args.userId)).events);
 
     const passedNames = toPass.map((r) => r.name);
-    let added: string[] = [];
+    let added: AddedCompany[] = [];
     if (toAdd.length > 0) {
       // Each pick carries the search's own case for it (→ hunter extraContext)
       // and any captured board URL (→ hunter candidateUrl), not just the bare
@@ -99,7 +100,8 @@ export const runCommitDiscovery = procedure(
       });
       added = result.added;
       // A disambiguation picker is a genuine wait-for-user question — stop rather
-      // than stacking the add-more card under an unanswered one.
+      // than stacking the just-added card under an unanswered one. Answering it
+      // brings that card up.
       if (result.awaitingDisambiguation) {
         return {};
       }
@@ -113,13 +115,26 @@ export const runCommitDiscovery = procedure(
       // the consolidation pass below has the passes stated plainly.
       await appendPipelineActivity(
         args.sessionId,
-        renderPassRelay(passedNames, added),
+        renderPassRelay(
+          passedNames,
+          added.map((c) => c.name),
+        ),
         { runId: args.runId },
       );
       await runConsolidateSessionMemory(args);
     }
 
-    await args.say(addMoreCompaniesWidget(added, toPass.length));
+    // What landed, to start on — the next step after an add, rather than the
+    // general what's-next picker, which answers a question they didn't ask.
+    await args.say(
+      widgetEvent(
+        "just_added_picker",
+        await loadJustAddedCompanies(
+          added.map((c) => c.companyId),
+          toPass.length,
+        ),
+      ),
+    );
     return {};
   },
 );

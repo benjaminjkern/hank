@@ -29,10 +29,7 @@ import { Button } from "@/client/components/ui/Button";
 
 import { ButtonRow, Meta } from "../../sharedStyles";
 import {
-  PickerRow,
-  PickerRowBody,
-  PickerRowName,
-  PickerRowSubtitle,
+  PickerOption,
   PickerSection,
   PickerSectionTitle,
   PickerShowMore,
@@ -196,24 +193,16 @@ export function NextJobPickerWidget({ payload }: Props) {
         <PickerSection>
           <PickerSectionTitle>Shortlisted</PickerSectionTitle>
           {shortlistedVisible.map((row) => (
-            <PickerRow
+            <PickerOption
               key={row.jobId}
-              type="button"
+              name={row.title}
+              subtitle={[row.location, row.compensation]
+                .filter(Boolean)
+                .join(" · ")}
               onClick={() => picker.choose({ bucket: "shortlisted", row })}
               disabled={disabled}
-              $highlighted={row.jobId === selectedJobId}
-            >
-              <PickerRowBody>
-                <PickerRowName>{row.title}</PickerRowName>
-                {(row.location || row.compensation) && (
-                  <PickerRowSubtitle>
-                    {[row.location, row.compensation]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </PickerRowSubtitle>
-                )}
-              </PickerRowBody>
-            </PickerRow>
+              highlighted={row.jobId === selectedJobId}
+            />
           ))}
           {shortlistedHidden > 0 && (
             <PickerShowMore
@@ -230,18 +219,14 @@ export function NextJobPickerWidget({ payload }: Props) {
         <PickerSection>
           <PickerSectionTitle>Deferred</PickerSectionTitle>
           {deferredVisible.map((row) => (
-            <PickerRow
+            <PickerOption
               key={row.jobId}
-              type="button"
+              name={row.title}
+              subtitle={deferredSubtitle(row)}
               onClick={() => picker.choose({ bucket: "deferred", row })}
               disabled={disabled}
-              $highlighted={row.jobId === selectedJobId}
-            >
-              <PickerRowBody>
-                <PickerRowName>{row.title}</PickerRowName>
-                <PickerRowSubtitle>{deferredSubtitle(row)}</PickerRowSubtitle>
-              </PickerRowBody>
-            </PickerRow>
+              highlighted={row.jobId === selectedJobId}
+            />
           ))}
           {deferredHidden > 0 && (
             <PickerShowMore

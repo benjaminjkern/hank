@@ -16,20 +16,20 @@
 
 import type { WidgetKind } from "@/shared/widgetKinds";
 
-import { AddMoreCompaniesWidget } from "./addMoreCompanies/Widget";
 import { CompanyDisambiguationWidget } from "./companyDisambiguation/Widget";
 import { ConfirmApplicationSubmitWidget } from "./confirmApplicationSubmit/Widget";
 import { ConfirmReviveCompanyWidget } from "./confirmReviveCompany/Widget";
+import { JustAddedPickerWidget } from "./justAddedPicker/Widget";
 import { NextCompanyPickerWidget } from "./nextCompanyPicker/Widget";
 import { NextJobPickerWidget } from "./nextJobPicker/Widget";
 
 import type { ComponentType } from "react";
 
 export const WIDGET_COMPONENTS = {
-  add_more_companies: AddMoreCompaniesWidget,
   company_disambiguation: CompanyDisambiguationWidget,
   confirm_revive_company: ConfirmReviveCompanyWidget,
   confirm_application_submit: ConfirmApplicationSubmitWidget,
+  just_added_picker: JustAddedPickerWidget,
   next_company_picker: NextCompanyPickerWidget,
   next_job_picker: NextJobPickerWidget,
 } satisfies Record<WidgetKind, ComponentType<never>>;
