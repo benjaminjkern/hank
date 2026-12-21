@@ -103,10 +103,10 @@ export function parseWidgetSubmission(
 
 // ---------------------------------------------------------------------------
 // Grow-the-watchlist widgets: company_disambiguation (resolve a name collision
-// the URL hunter flagged) and add_more_companies (done, or keep hunting). Like
-// every answer they're dispatched before Hank runs, so either one commits the
-// same way from ANY conversation — growing the watchlist is conversational, not
-// a flow of its own. (Picking WHICH companies
+// the URL hunter flagged) and just_added_picker (start on what an add just
+// landed). Like every answer they're dispatched before Hank runs, so either one
+// commits the same way from ANY conversation — growing the watchlist is
+// conversational, not a flow of its own. (Picking WHICH companies
 // is not a widget at all: it's marks on the discovery panel, relayed as
 // panel_edits and settled by Hank's commit_discovery.)
 // ---------------------------------------------------------------------------
@@ -126,19 +126,36 @@ export type DisambiguationResolution = {
   shortDescription: string;
 };
 
-// add_more_companies submission — the yes/no that follows a completed add.
-// "yes" re-enters discovery; "no" hands off to what's next. Returns null when
-// the message isn't an add_more_companies marker.
-export function parseAddMoreCompaniesSubmission(
+// just_added_picker submission — what the user started on from the card that
+// follows an add: a role the search picked, a company discovery added, another
+// discovery round, or (when the round added nothing) leaving it. `settled` on
+// "done" is how many companies the round decided, which says whether leaving it
+// is worth filing away.
+export type JustAddedPickerSubmission =
+  | { choice: "role"; jobId: string }
+  | { choice: "company"; companyId: string }
+  | { choice: "find_more" }
+  | { choice: "done"; settled: number };
+
+export function parseJustAddedPickerSubmission(
   userMessage: string,
-): { answer: "yes" | "no"; settled: number } | null {
+): JustAddedPickerSubmission | null {
   const obj = extractWidgetMarker(userMessage);
-  if (!obj || obj.kind !== "add_more_companies") return null;
-  if (obj.answer !== "yes" && obj.answer !== "no") return null;
-  // Absent on markers persisted before the count rode along — treat as "we
-  // don't know", which errs toward wrapping rather than skipping it.
-  const settled = typeof obj.settled === "number" ? obj.settled : 1;
-  return { answer: obj.answer, settled };
+  if (!obj || obj.kind !== "just_added_picker") return null;
+  if (obj.choice === "role" && typeof obj.jobId === "string") {
+    return { choice: "role", jobId: obj.jobId };
+  }
+  if (obj.choice === "company" && typeof obj.companyId === "string") {
+    return { choice: "company", companyId: obj.companyId };
+  }
+  if (obj.choice === "find_more") return { choice: "find_more" };
+  if (obj.choice === "done") {
+    return {
+      choice: "done",
+      settled: typeof obj.settled === "number" ? obj.settled : 0,
+    };
+  }
+  return null;
 }
 
 // company_disambiguation submission — the user resolved one or more flagged name
@@ -191,9 +208,9 @@ export type NextCompanyPickerSubmission =
       choice: "opportunity";
       opportunityId: string;
     }
-  // A specific job surfaced as immediate on its own (interview debrief / offer
-  // / a due job-level deferral). Picking it opens the job and drops into the
-  // free-form default flow so Hank can run that conversation directly.
+  // A role the user owes a move on (interview debrief / offer / an application
+  // gone quiet). Picking it opens the job with an opener naming what's owed,
+  // and Hank runs that conversation.
   | { kind: "next_company_picker"; choice: "job"; jobId: string }
   | { kind: "next_company_picker"; choice: "add_companies" }
   | { kind: "next_company_picker"; choice: "find_roles" };

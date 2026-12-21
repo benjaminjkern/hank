@@ -19,8 +19,8 @@ export const nextCompanyPickerDef = defineWidget<NextCompanyPickerPayload>({
         return `  ${i + 1}. ${r.name}${r.subtitle ? ` — ${r.subtitle}` : ""} [${r.status}]`;
       }
       if (r.kind === "job") {
-        const at = r.companyName ? ` @ ${r.companyName}` : "";
-        return `  ${i + 1}. ${r.title}${at} (role)${r.subtitle ? ` — ${r.subtitle}` : ""} [${r.status}]`;
+        const lead = r.companyName ? `${r.companyName}: ${r.title}` : r.title;
+        return `  ${i + 1}. ${lead} (role)${r.subtitle ? ` — ${r.subtitle}` : ""} [${r.status}]`;
       }
       return `  ${i + 1}. ${r.label} (lead)${r.subtitle ? ` — ${r.subtitle}` : ""} [${r.status}]`;
     };
@@ -72,7 +72,7 @@ export const nextCompanyPickerDef = defineWidget<NextCompanyPickerPayload>({
       if (row.kind === "job") {
         return widgetMarker(
           { kind: "next_company_picker", choice: "job", jobId: row.id },
-          `[Continue with ${row.title}]`,
+          `[Continue with ${row.title}${row.companyName ? ` at ${row.companyName}` : ""}]`,
         );
       }
       return widgetMarker(

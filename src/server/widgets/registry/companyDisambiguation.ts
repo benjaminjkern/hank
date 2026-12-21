@@ -1,13 +1,13 @@
 // The user resolved a name collision the board hunt flagged while adding
-// companies: commit each chosen board, then ask the same add-more question,
-// since this is the tail of the same add. Typed equivalent: update_company with
-// the right careers URL, then enrich_companies.
+// companies: commit each chosen board, then offer what landed to start on —
+// the same card the discovery commit ends on, since this is the tail of the
+// same add. Typed equivalent: update_company with the right careers URL, then
+// enrich_companies.
 
+import { widgetEvent } from "@/server/contracts";
 import type { StepOutcome } from "@/server/contracts";
-import {
-  addMoreCompaniesWidget,
-  runDisambiguationResolution,
-} from "@/server/procedures/registry/enrichCompanies";
+import { runDisambiguationResolution } from "@/server/procedures/registry/enrichCompanies";
+import { loadJustAddedCompanies } from "@/server/views/justAddedPicker";
 
 import { parseCompanyDisambiguationSubmission } from "../parse";
 
@@ -25,7 +25,15 @@ export const companyDisambiguationAnswer: WidgetAnswerDef<DisambiguationAnswer> 
         ...args,
         resolved: submission.resolved,
       });
-      await args.say(addMoreCompaniesWidget(added, 0));
+      await args.say(
+        widgetEvent(
+          "just_added_picker",
+          await loadJustAddedCompanies(
+            added.map((c) => c.companyId),
+            0,
+          ),
+        ),
+      );
       return {};
     },
   };

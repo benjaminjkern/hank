@@ -140,7 +140,7 @@ export function WidgetResponseCard({
               />
             }
             tone="accent"
-            title={`Continuing with ${title}`}
+            title={`Continuing with ${title}${companyName ? ` at ${companyName}` : ""}`}
             opens={jobId ? { mode: "job-detail", jobId } : undefined}
           />
         );
@@ -151,6 +151,52 @@ export function WidgetResponseCard({
       return (
         <Chip icon="+" tone="accent" title="Adding companies to watchlist" />
       );
+    }
+
+    case "just_added_picker": {
+      if (obj.choice === "role") {
+        const jobId = asNonEmptyString(obj.jobId);
+        const title = asNonEmptyString(view.title) ?? label;
+        const companyName = asNonEmptyString(view.companyName);
+        return (
+          <Chip
+            icon={
+              <CompanyLogoChip
+                logoUrl={asNonEmptyString(view.logoUrl)}
+                name={companyName ?? title}
+                size={16}
+              />
+            }
+            tone="accent"
+            title={`Starting with ${title}${companyName ? ` at ${companyName}` : ""}`}
+            opens={jobId ? { mode: "job-detail", jobId } : undefined}
+          />
+        );
+      }
+      if (obj.choice === "company") {
+        const companyId = asNonEmptyString(obj.companyId);
+        const name = asNonEmptyString(view.name) ?? label;
+        return (
+          <Chip
+            icon={
+              <CompanyLogoChip
+                logoUrl={asNonEmptyString(view.logoUrl)}
+                name={name}
+                size={16}
+              />
+            }
+            tone="accent"
+            title={`Starting with ${name}`}
+            opens={
+              companyId ? { mode: "company-context", companyId } : undefined
+            }
+          />
+        );
+      }
+      if (obj.choice === "find_more") {
+        return <Chip icon="+" tone="accent" title="Finding more companies" />;
+      }
+      return <Chip title="Done adding" />;
     }
 
     default:

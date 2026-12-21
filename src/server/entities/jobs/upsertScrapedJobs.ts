@@ -38,15 +38,12 @@ import type {
   ScrapedJob,
 } from "@/server/platform/scrape/types";
 
+import { delistJobs } from "./delistJobs";
 import { mintJobSlugs, type JobSlugParts } from "./jobSlug";
 import { roleAttrColumns } from "./roleAttrs";
 
 // Closure tuning. CLOSURE_MIN_BOARD: below this many currently-open scraped jobs
 // we don't apply the "suspicious mass-closure" guard (small boards swing a lot).
-// CLOSURE_FLIP_STATUSES: JobInteraction statuses a taken-down posting drags to
-// DELISTED — only the non-terminal set; applied/interviewing/closed rows keep
-// their state, because the posting's fate says nothing about an application
-// already in flight.
 const CLOSURE_MIN_BOARD = 5;
 // Fraction of a non-trivial board that can go missing in one pass before we
 // assume scraper regression rather than mass takedown. Deliberately well under
@@ -56,12 +53,6 @@ const CLOSURE_MIN_BOARD = 5;
 // false close writes terminal DELISTED across a user's shortlist, a false skip
 // just leaves rows stale-open until the next scrape.
 const CLOSURE_MAX_MISSING_RATIO = 0.34;
-const CLOSURE_FLIP_STATUSES = [
-  JobInteractionStatus.NEW,
-  JobInteractionStatus.SCANNED,
-  JobInteractionStatus.SHORTLISTED,
-  JobInteractionStatus.DEFERRED,
-] as const;
 
 type UpsertScrapedJobsResult = {
   totalJobs: number;
@@ -298,48 +289,7 @@ async function detectAndApplyClosures(args: {
   }
 
   const goneIds = gone.map((j) => j.id);
-  // Capture the JobInteractions we're about to delist BEFORE the flip — updateMany
-  // returns no ids, and we need them to log one DELISTED JobEvent per row (the
-  // posting-came-down marker on each affected user's job timeline). No userId
-  // filter: Job.closedAt is a global fact about the posting, so every user
-  // watching it gets the projection in the same pass.
-  const affected = await prisma.jobInteraction.findMany({
-    where: {
-      jobId: { in: goneIds },
-      status: { in: [...CLOSURE_FLIP_STATUSES] },
-    },
-    select: { id: true },
-  });
-  await prisma.job.updateMany({
-    where: { id: { in: goneIds } },
-    data: { closedAt: args.closedAt },
-  });
-  if (affected.length > 0) {
-    // Flip + event commit atomically so a status can't strand without its event.
-    await prisma.$transaction([
-      prisma.jobInteraction.updateMany({
-        where: { id: { in: affected.map((a) => a.id) } },
-        data: {
-          status: JobInteractionStatus.DELISTED,
-          // Clear-on-transition: a role that just came down can't still be
-          // carrying a shortlist stance from the round it was proposed in.
-          agentVerdict: null,
-          userVerdict: null,
-          placementVerdict: null,
-          agentReason: null,
-          stanceAt: null,
-        },
-      }),
-      prisma.jobEvent.createMany({
-        data: affected.map((a) => ({
-          jobInteractionId: a.id,
-          type: JobEventType.DELISTED,
-          occurredAt: args.closedAt,
-          source: EventSource.CHAT_EXTRACTED,
-        })),
-      }),
-    ]);
-  }
+  await delistJobs({ jobIds: goneIds, closedAt: args.closedAt });
 
   // One collapsed company-feed row for the batch, mirroring SCRAPE_FOUND above
   // (the per-user DELISTED JobEvents still fan out). Worded as a takedown, not
