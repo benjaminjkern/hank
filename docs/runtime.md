@@ -217,7 +217,7 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 | --- | --- | --- | --- |
 | `profileEnrichmentCheckSubAgent` | `deepseek-flash` | `runProfileEnrichmentGate`, from `runWhatsNext` rung 0 + `runCommitProfile` (search bar) and `runWorkOnJob` (apply bar) | Verdict gate: does the profile clear the bar the caller named? |
 | `preScanJobBatchSubAgent` | `deepseek-flash` | `runPreScan` | Metadata-only NEW-job bucketing, per chunk |
-| `enrichJobSubAgent` | `deepseek-v4-pro` | `runScan` | Body → terse summary + scalars; cached on `Job` |
+| `enrichJobSubAgent` | `deepseek-flash` | `runScan` | Body → terse summary + scalars; cached on `Job` |
 | `scanJobSubAgent` | `deepseek-flash` | `runScan` | Summary + thesis → SCANNED / CLOSED (per-user) |
 | `shortlistJobsSubAgent` | `deepseek-flash` | `shortlist/` | Proposes a board stance (pick/borderline/pass) + reason per pool role |
 | `applicationDeciderSubAgent` | `deepseek-flash` | `draftApplication/` (once per job) | Per-item verdict `draft`/`skip`/`ask_user`; cached on `draftDecision` |

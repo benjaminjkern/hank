@@ -49,7 +49,7 @@ import { buildSearchQueries, runSearchRound } from "./searchRound";
 // Stop once this many roles survive the full read: enough for a ranker to pick
 // from without paying to read a hundred.
 const TARGET_MATCHES = 20;
-// The most full reads one search pays for, about $0.40 at today's prices.
+// The most full reads one search pays for, about $0.20 at today's prices.
 const MAX_FULL_READS = 150;
 // Titles searched per round: six boards each, so about twenty queries.
 const TITLES_PER_ROUND = 3;
