@@ -94,7 +94,7 @@ const MODEL: LlmModel = "deepseek-flash";
 
 **Governing principle:** flash holds when the task self-verifies (e.g. `company_basic_info`'s URL hunt checks itself via `test_scrape`) or is bounded extraction/gating; use **pro** for grounded generation/coherence with **no self-verification loop** (flash fabricates or restarts the conversation there). Each pin carries its audit history as a comment above the const — read it and re-audit before moving one.
 
-**DeepSeek retires a model name without breaking it.** A retired name keeps answering, served by its successor: `deepseek-v4-flash` ran V4.1 Flash from 2026-09-10 on, so every audit comment on it described a model prod no longer ran. The response's `model` field echoes whatever was requested, so nothing at runtime can tell. [`pnpm prices:check`](cost.md#pricing) catches it instead: it fails when a DeepSeek id in `MODELS` is no longer listed, or is listed only as a legacy name. Repoint the pin, and say in its comment which model its scores were measured on.
+**DeepSeek retires a model name without breaking it.** A retired name keeps answering, served by its successor: `deepseek-v4-flash` ran V4.1 Flash from 2026-09-10 on, so every audit comment on it described a model prod no longer ran. The response's `model` field echoes whatever was requested, so nothing at runtime can tell. [The daily price check](cost.md#pricing) catches it instead: it reports a DeepSeek id in `MODELS` that is no longer listed, or is listed only as a legacy name. Repoint the pin, and say in its comment which model its scores were measured on.
 
 The whole ladder in one command:
 

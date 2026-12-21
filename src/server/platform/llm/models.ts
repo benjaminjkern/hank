@@ -17,7 +17,7 @@
 //
 // DeepSeek keeps a retired model's name working by quietly serving it with its
 // successor, so a stale id here fails nothing — it just runs a model its audits
-// never saw. `pnpm prices:check` fails when an id here is no longer one
+// never saw. The daily price check reports an id here that is no longer one
 // DeepSeek lists. Every model here needs a price in platform/runs/pricing.ts
 // (a type error otherwise).
 

@@ -85,18 +85,18 @@ When a spike shows up: (1) check the token-type breakdown — high `cache_create
 - **Providers re-price.** DeepSeek has changed its rates four times since this app first called it. A single rate table applied on read prices every past call at today's rates.
 - **DeepSeek charges double in peak hours**: 01:00–04:00 and 06:00–10:00 UTC (09:00–12:00 and 14:00–18:00 Beijing), Monday to Friday, except Chinese public holidays. That's US weekday evenings, so the same tokens cost twice as much depending on when they were spent.
 
-So `pricing.ts` holds each model's **price history**: a list of eras, each in force from its `from` until the next one, the DeepSeek ones marked with which days their peak hours apply on. `CN_HOLIDAYS_BY_YEAR` lists the holidays that are off-peak. The table is typed over every `LlmModel`, so a model added to `MODELS` without a price fails to compile. A model with no price (another deployment's old row) is charged Sonnet 4.6 rates and logs a warning.
+So `pricing.ts` holds each model's **price history**: a list of eras, each in force from its `from` until the next one, the DeepSeek ones marked with which days their peak hours apply on. Which days are Chinese public holidays comes from the [`chinese-days`](https://www.npmjs.com/package/chinese-days) package. The table is typed over every `LlmModel`, so a model added to `MODELS` without a price fails to compile. A model with no price (another deployment's old row) is charged Sonnet 4.6 rates and logs a warning.
 
 **When a price changes, add an era starting at the moment the change took effect. Don't edit the current one.** Rows already written keep what they cost either way. Editing an era only matters for a backfill, which is a migration: [20261218180000_token_usage_cost](../prisma/migrations/20261218180000_token_usage_cost/migration.sql) is the worked example, and it checks out against `costOf` row for row.
 
-**`pnpm prices:check`** ([scripts/cost/check-prices.ts](../scripts/cost/check-prices.ts)) reads DeepSeek's and Anthropic's pricing pages and the published Chinese holiday schedule, and fails when the code disagrees with them:
+**The price check** ([priceCheck.ts](../src/server/platform/runs/priceCheck.ts)) reads DeepSeek's and Anthropic's pricing pages and the published Chinese holiday schedule, and reports where the code disagrees with them:
 
 - a DeepSeek model the app runs that DeepSeek no longer lists, or lists only as a retired alias it routes to a newer model (the response's `model` field echoes whatever was requested, so a call can't tell);
 - a current rate in `pricing.ts` that differs from the provider's page;
 - a change to the peak-hour or web-search rules `pricing.ts` implements;
-- this year's holidays missing, or next year's once they're published.
+- this year's holidays missing from the installed `chinese-days`, or next year's once they're published (fix: `pnpm update --latest chinese-days`).
 
-It reads no database, calls no LLM and needs no key, so it's free to run. It also [runs daily in CI](../.github/workflows/prices.yml), where a failure emails whoever last edited the schedule.
+Neither provider publishes prices through an API, so the check can only notice a change; a person adds the era. A production server runs it daily at 07:17 UTC ([dailyPriceCheck.ts](../src/server/platform/runs/dailyPriceCheck.ts), scheduled from [instrumentation.ts](../src/instrumentation.ts)) and pushes a finding to the admins' devices through `notifyAdmin`, again each day until it's fixed. `pnpm prices:check` runs the same check on demand; it reads no database, calls no LLM and needs no key, so it's free to run.
 
 Rates today ($/M tokens; Anthropic web search is $10 per 1k searches):
 
