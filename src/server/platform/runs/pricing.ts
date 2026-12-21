@@ -1,3 +1,5 @@
+import { getHolidaysInRange } from "chinese-days";
+
 import type { LlmModel } from "@/server/platform/llm/models";
 
 // What every model this app has called costs, and when.
@@ -35,45 +37,26 @@ const PEAK_HOURS_UTC = [1, 2, 3, 6, 7, 8, 9];
 const PEAK_MULTIPLIER = 2;
 
 // Chinese public holidays are off-peak in full. These are the State Council's
-// days off (weekends among them, which are off-peak regardless); a weekend
-// make-up working day stays off-peak, since DeepSeek's rule names weekends
-// whole. The holiday rule was announced in September 2026, but no weekday
-// holiday fell between the start of peak pricing and then, so applying it to
-// every peak era is exact. A year missing here prices its holidays as peak —
-// an over-count — and `pnpm prices:check` fails until it is added.
-// prettier-ignore
-export const CN_HOLIDAYS_BY_YEAR: Record<number, readonly string[]> = {
-  2026: [
-    "2026-01-01", "2026-01-02", "2026-01-03",
-    "2026-02-15", "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19",
-    "2026-02-20", "2026-02-21", "2026-02-22", "2026-02-23",
-    "2026-04-04", "2026-04-05", "2026-04-06",
-    "2026-05-01", "2026-05-02", "2026-05-03", "2026-05-04", "2026-05-05",
-    "2026-06-19", "2026-06-20", "2026-06-21",
-    "2026-09-25", "2026-09-26", "2026-09-27",
-    "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05",
-    "2026-10-06", "2026-10-07",
-  ],
-  2027: [
-    "2027-01-01", "2027-01-02", "2027-01-03",
-    "2027-02-05", "2027-02-06", "2027-02-07", "2027-02-08", "2027-02-09",
-    "2027-02-10", "2027-02-11", "2027-02-12", "2027-02-13",
-    "2027-04-03", "2027-04-04", "2027-04-05",
-    "2027-05-01", "2027-05-02", "2027-05-03", "2027-05-04", "2027-05-05",
-    "2027-06-09",
-    "2027-09-15",
-    "2027-10-01", "2027-10-02", "2027-10-03", "2027-10-04", "2027-10-05",
-    "2027-10-06", "2027-10-07",
-  ],
-};
-const CN_HOLIDAYS = new Set(Object.values(CN_HOLIDAYS_BY_YEAR).flat());
+// days off as `chinese-days` lists them, weekends inside a holiday among them;
+// a weekend make-up working day stays off-peak, since DeepSeek's rule names
+// weekends whole. The holiday rule was announced in September 2026, but no
+// weekday holiday fell between the start of peak pricing and then, so applying
+// it to every peak era is exact. A year the installed package doesn't cover
+// yet prices its holidays as peak — an over-count — and the daily price check
+// reports it until the package is updated.
+//
+// `day` is a YYYY-MM-DD string: handed a Date, the package reads it in the
+// server's timezone.
+function isCnPublicHoliday(day: string): boolean {
+  return getHolidaysInRange(day, day, false).length > 0;
+}
 
 // Which days DeepSeek's peak hours apply on: at first every day, then only
 // Monday through Friday. Holidays are excluded from both.
 export type PeakDays = "every_day" | "weekdays";
 
 export function isDeepseekPeak(at: Date, days: PeakDays): boolean {
-  if (CN_HOLIDAYS.has(at.toISOString().slice(0, 10))) return false;
+  if (isCnPublicHoliday(at.toISOString().slice(0, 10))) return false;
   const weekday = at.getUTCDay();
   if (days === "weekdays" && (weekday === 0 || weekday === 6)) return false;
   return PEAK_HOURS_UTC.includes(at.getUTCHours());
