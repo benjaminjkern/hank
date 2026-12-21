@@ -103,6 +103,27 @@ async function resolveAuditCtx(): Promise<AuditCtx> {
   };
 }
 
+// Whose stored data a DB-backed fixture reads. A fixture names a ROLE, never an
+// address: an address matches nothing on any other instance. `audit_user` is
+// the account the run is attributed to (AUDIT_USER_EMAIL, the seeded test
+// user); `admin` is the instance's first admin, the account with real history.
+// With no AUDIT_USER_EMAIL set the two are the same account.
+export type FixtureOwner = "admin" | "audit_user";
+
+export async function resolveFixtureOwnerId(
+  owner: FixtureOwner,
+  ctx: AuditCtx,
+): Promise<string> {
+  if (owner === "audit_user") return ctx.userId;
+  const admin = await prisma.user.findFirst({
+    where: { isAdmin: true },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  if (!admin) throw new Error("no admin user on this instance");
+  return admin.id;
+}
+
 async function readFileIfExists(path: string): Promise<string | null> {
   try {
     const { readFile } = await import("fs/promises");

@@ -4,10 +4,12 @@ import type {
   SubAgentOutputSchema,
 } from "@/server/subagents/lib/types";
 
-// Audit history: passed scripts/regression/sub-agents/parse-resume.ts on
-// claude-sonnet-4-6; not yet run on DeepSeek. It reads only text (readPdf's
-// transcription of a PDF, mammoth's extraction of a .docx). pro, not flash: a
-// whole-note merge is grounded generation with nothing that checks itself.
+// It reads only text (readPdf's transcription of a PDF, mammoth's extraction of
+// a .docx). pro, not flash: a whole-note merge is grounded generation with
+// nothing that checks itself. Harness 2026-12-21, four résumés: pro transcribes
+// every one faithfully and its merges lose nothing (each a warn, for leaving
+// chat-only facts in a section of their own); deepseek-flash returns an empty
+// note for one and merges contact links back into another.
 const MODEL: LlmModel = "deepseek-v4-pro";
 // Room for a full transcription of a long résumé MERGED with an existing
 // background note — the output is the whole note, not this document's share.

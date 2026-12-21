@@ -22,9 +22,21 @@ import Anthropic from "@anthropic-ai/sdk";
 
 export const DEEPSEEK_ANTHROPIC_BASE_URL = "https://api.deepseek.com/anthropic";
 
+// The SDK's own default, set explicitly. With no timeout on the client the SDK
+// refuses a non-streaming request outright once `max_tokens` passes ~21k
+// ("Streaming is required for operations that may take longer than 10
+// minutes") — an estimate sized for Claude, applied to the cap rather than to
+// what comes back. The doubling below puts any sub-agent that declares more
+// than ~10k over that line before a byte is sent.
+const REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
+
 export function createDeepseekClient(apiKey: string): Anthropic {
   return withRequestDefaults(
-    new Anthropic({ apiKey, baseURL: DEEPSEEK_ANTHROPIC_BASE_URL }),
+    new Anthropic({
+      apiKey,
+      baseURL: DEEPSEEK_ANTHROPIC_BASE_URL,
+      timeout: REQUEST_TIMEOUT_MS,
+    }),
   );
 }
 

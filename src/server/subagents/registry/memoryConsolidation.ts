@@ -33,10 +33,11 @@ import type {
   SubAgentOutputSchema,
 } from "@/server/subagents/lib/types";
 
-// Tried on flash, REVERTED to pro: flash fabricated quotes that weren't in the
-// transcript (1/2 fail) where pro was clean (2/2). Self-contained judgement with
-// no verification loop, and it writes the persistent profile — the expensive
-// place to be wrong.
+// pro, not flash: flash writes down things nobody said. On deepseek-flash
+// (harness 2026-12-21) 2 of 4 conversation windows fail — a question recorded
+// as a fact, a hedged remark hardened into a dealbreaker — where pro fails
+// none. Self-contained judgement with no verification loop, and it writes the
+// persistent profile — the expensive place to be wrong.
 const MODEL: LlmModel = "deepseek-v4-pro";
 
 const COMMIT_CONSOLIDATION_SCHEMA: SubAgentOutputSchema = {
