@@ -30,6 +30,7 @@ import { runReconBoard } from "@/server/procedures/registry/reconBoard";
 import type { ReconBoardResult } from "@/server/procedures/registry/reconBoard";
 import { runSyncCompanyBoard } from "@/server/procedures/registry/syncCompanyBoard";
 import type { UiEvent } from "@/shared/chatStream";
+import { companyScope } from "@/shared/shortlistBoardScope";
 
 const TIMEOUT_MS = 90_000;
 // Recon's own budget, spent OUTSIDE the scrape's. It's an LLM loop with a
@@ -288,7 +289,10 @@ async function drive(
   // it back to CAUGHT_UP. Neither demotes a company that's past those states
   // (markCompanyPostFilter only overwrites the pre-walkthrough set — APPLYING
   // stays put).
-  const preScan = await runPreScan({ ...args, companyId: args.company.id });
+  const preScan = await runPreScan({
+    ...args,
+    scope: companyScope(args.company.id),
+  });
   if (preScan.ok && preScan.mode === "ran") {
     await markCompanyPostFilter(
       args.company.id,

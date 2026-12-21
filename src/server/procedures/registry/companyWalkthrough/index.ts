@@ -235,7 +235,7 @@ export const runCompanyWalkthrough = procedure(
               ? `Doing a first pass over ${unjudgedCount} new posting${unjudgedCount === 1 ? "" : "s"}…`
               : `Doing a first pass over ${unjudgedCount} posting${unjudgedCount === 1 ? "" : "s"} I haven't reviewed yet…`;
         await args.say(statusEvent(firstPassLine));
-        await runPreScan({ ...args, companyId });
+        await runPreScan({ ...args, scope: companyScope(companyId) });
       }
 
       // Phase B — the scan step proper. Count what's still unjudged (the

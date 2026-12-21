@@ -70,6 +70,27 @@ export function fullDateTime(at: string | Date): string {
   });
 }
 
+// As much date as it takes to place the instant: "2:14 PM" today, "Mon, Sep 3,
+// 2:14 PM" earlier this year, "Sep 3, 2025, 2:14 PM" before that.
+export function timeOrDateTime(at: string | Date): string {
+  const d = typeof at === "string" ? new Date(at) : at;
+  const now = new Date(nowMs());
+  if (dayKey(d) === dayKey(now)) {
+    return d.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+  if (d.getFullYear() === now.getFullYear()) return fullDateTime(d);
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 // Bare calendar date in the viewer's locale, e.g. "9/3/2026".
 export function shortDate(at: string | Date): string {
   const d = typeof at === "string" ? new Date(at) : at;

@@ -3,6 +3,7 @@ import styled from "styled-components";
 
 import type { MessageView } from "@/client/chatStore";
 import { tint } from "@/shared/theme";
+import { timeOrDateTime } from "@/shared/utils/date";
 
 import {
   WidgetResponseCard,
@@ -11,8 +12,36 @@ import {
 
 import { SegmentView } from "./SegmentView";
 
-const Bubble = styled.div<{ $role: "user" | "assistant" }>`
+// One message as the list lays it out: the bubble (or widget-answer card) and
+// its timestamp. The row hugs the speaker's edge and is the hover target.
+const MessageRow = styled.div<{ $role: "user" | "assistant" }>`
+  position: relative;
   align-self: ${({ $role }) => ($role === "user" ? "flex-end" : "flex-start")};
+  display: flex;
+  flex-direction: column;
+`;
+
+// Hangs in the gap below the message, so revealing it never moves the list.
+const Stamp = styled.time<{ $role: "user" | "assistant" }>`
+  position: absolute;
+  top: 100%;
+  ${({ $role, theme }) =>
+    $role === "user" ? `right: ${theme.space.sm};` : `left: ${theme.space.sm};`}
+  padding-top: 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: ${({ theme }) => theme.colors.textSubtle};
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity ${({ theme }) => theme.motion.base};
+
+  ${MessageRow}:hover & {
+    opacity: 1;
+  }
+`;
+
+const Bubble = styled.div<{ $role: "user" | "assistant" }>`
   max-width: 720px;
   padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
   /* The user's side is a wash of the accent, so the two voices differ by color
@@ -175,10 +204,36 @@ export const MessageBubble = memo(function MessageBubble({
     return null;
   }
 
-  if (widgetResponseParsed) {
-    return <WidgetResponseCard parsed={widgetResponseParsed} />;
-  }
+  return (
+    <MessageRow $role={message.role}>
+      {widgetResponseParsed ? (
+        <WidgetResponseCard parsed={widgetResponseParsed} />
+      ) : (
+        <MessageBody
+          message={message}
+          streamingPlaceholder={streamingPlaceholder}
+          runTail={runTail}
+        />
+      )}
+      {/* An optimistic row has no time until the server has written it. */}
+      {message.createdAt && (
+        <Stamp $role={message.role} dateTime={message.createdAt}>
+          {timeOrDateTime(message.createdAt)}
+        </Stamp>
+      )}
+    </MessageRow>
+  );
+});
 
+function MessageBody({
+  message,
+  streamingPlaceholder,
+  runTail,
+}: {
+  message: MessageView;
+  streamingPlaceholder: boolean;
+  runTail: boolean;
+}) {
   return (
     <Bubble $role={message.role}>
       {message.attachments && message.attachments.length > 0 && (
@@ -225,4 +280,4 @@ export const MessageBubble = memo(function MessageBubble({
       )}
     </Bubble>
   );
-});
+}

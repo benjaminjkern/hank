@@ -3,14 +3,17 @@
 // `direction` is what the user asked for.
 //
 //   terms → search the job boards → confirm each posting is still listed →
-//   save the new ones on the search's board → read them in full (the scan) →
-//   repeat with further titles until enough survive → rank → the board
+//   save the new ones on the search's board → pass on the obvious no's from
+//   what the board says about them (the pre-scan) → read the rest in full (the
+//   scan) → repeat with further titles until enough survive → rank → the board
 //
-// It reuses the company path's stages rather than copying them: the same full
-// read (runScan) and the same ranker and board (runShortlist), each given the
-// search's BoardScope instead of a company's. The metadata pre-scan is skipped:
-// a search's hits already matched a title, which is the coarse cut that pass
-// makes on a whole company board.
+// It reuses the company path's stages rather than copying them: the same
+// metadata pass (runPreScan), the same full read (runScan) and the same ranker
+// and board (runShortlist), each given the search's BoardScope instead of a
+// company's. A matched title doesn't make a hit a fit — "Head of Engineering"
+// finds civil-engineering firms too — so the metadata pass earns its place
+// here as on a company board: it keeps whatever it isn't sure of, and what it
+// passes on sits on the board with its reason, one click from a full read.
 //
 // No company joins the watchlist here. The search's roles sit on its own board,
 // and settling it (commit_job_search) is what adds the companies behind the
@@ -34,6 +37,7 @@ import {
 } from "@/server/entities/jobs/shortlistPool";
 import { JobInteractionStatus } from "@/server/generated/prisma/client";
 import { procedure } from "@/server/procedures/lib/procedure";
+import { runPreScan } from "@/server/procedures/registry/preScan";
 import { runProfileEnrichmentGate } from "@/server/procedures/registry/profileEnrichmentGate";
 import { runScan } from "@/server/procedures/registry/scan";
 import { runShortlist } from "@/server/procedures/registry/shortlist";
@@ -148,7 +152,24 @@ export const runFindJobs = procedure(
         await recordJobSearchRound(jobSearchId, { titles });
         break;
       }
-      await args.say(statusEvent(describeRound(result)));
+      // Judges what's new on the search's board from its metadata, so the
+      // obvious no's never cost a full read. A pass that fails judges nothing
+      // and everything goes to the full read.
+      const preScan =
+        result.saved > 0
+          ? await runPreScan({ ...args, scope: SEARCH_SCOPE })
+          : null;
+      // Its own counts, not this round's: it judges whatever on the board
+      // hasn't been, which can include an earlier search's unread saves.
+      const judged = preScan?.ok && preScan.mode === "ran" ? preScan : null;
+      await args.say(
+        statusEvent(
+          describeRound(result, {
+            passedOn: judged?.skippedJobs ?? 0,
+            reading: judged?.survivingJobs ?? result.saved,
+          }),
+        ),
+      );
 
       // Reads whatever is waiting on the search's board — this round's saves,
       // plus any an earlier search saved and never got to.
@@ -222,22 +243,39 @@ export const runFindJobs = procedure(
   },
 );
 
-function describeRound(r: {
-  postingCount: number;
-  liveCount: number;
-  alreadySeen: number;
-  ruledOut: number;
-  saved: number;
-}): string {
+function describeRound(
+  r: {
+    postingCount: number;
+    liveCount: number;
+    alreadySeen: number;
+    ruledOut: number;
+    saved: number;
+  },
+  // Of the saved roles, how many the metadata pass passed on, and how many go
+  // on to the full read.
+  next: { passedOn: number; reading: number },
+): string {
   if (r.postingCount === 0) return "No postings came back for those.";
   const open = `${r.liveCount} of the ${r.postingCount} postings I found ${r.liveCount === 1 ? "is" : "are"} still open`;
   const skipped = [
     r.alreadySeen > 0 ? `${r.alreadySeen} you've seen` : null,
     r.ruledOut > 0 ? `${r.ruledOut} at companies you've set aside` : null,
   ].filter(Boolean);
-  const reading =
-    r.saved > 0 ? `Reading ${r.saved} in full…` : "Nothing new among them.";
-  return `${open}${skipped.length ? ` (${skipped.join(", ")})` : ""}. ${reading}`;
+  return `${open}${skipped.length ? ` (${skipped.join(", ")})` : ""}. ${describeNext(r.saved, next)}`;
+}
+
+function describeNext(
+  saved: number,
+  { passedOn, reading }: { passedOn: number; reading: number },
+): string {
+  if (saved === 0) return "Nothing new among them.";
+  if (passedOn === 0) return `Reading ${reading} in full…`;
+  if (reading === 0) {
+    return passedOn === 1
+      ? "The new one clearly isn't what you're after."
+      : `None of the ${passedOn} new ones is what you're after.`;
+  }
+  return `${passedOn} clearly ${passedOn === 1 ? "isn't" : "aren't"} what you're after; reading the other ${reading} in full…`;
 }
 
 function describeNothingFound(args: {
