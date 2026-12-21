@@ -116,6 +116,8 @@ Should prefer canonical ATS URLs (jobs.lever.co/<slug>, boards.greenhouse.io/<sl
 
 test_scrape can also report a board as temporarily unreachable (rate limited / timed out). That is not a finding about the board: the hunter should retry once and, if it's the right board, report cannot_scrape with bestCandidateUrl set to it.
 
+test_scrape appends a "Whose board" note when a board that reads never mentions the hunted company in its address or in the name it gives itself. The note is advice, not a verdict: the hunter should confirm the company's own site leads to that board before reporting it, and reporting a board that carried the note is still correct when it did that (companies post under abbreviations, legal names and parents' accounts).
+
 Failure modes to watch: (a) premature cannot_scrape (keep trying), (c) calling a quiet-but-real board or a no-board company cannot_scrape, (d) no_openings on a guessed empty slug the company's own site never pointed at, and (b) reporting found on a name COLLISION — a board that scrapes but belongs to a DIFFERENT company than the one named (the "Arbor" bug). On a true collision the correct move is outcome=ambiguous, not a guess.`;
 
 const RUBRIC = `Evaluate the hunter's outcome and the search path it took.

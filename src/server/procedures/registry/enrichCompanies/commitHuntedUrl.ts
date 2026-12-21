@@ -14,11 +14,11 @@
 // DIFFERENT id than the one passed in.
 
 import { prisma } from "@/server/db/prisma";
+import { companyBoardFields } from "@/server/entities/companies/companyBoardFields";
 import { mergeCompanies } from "@/server/entities/companies/mergeCompanies";
 import { slugify } from "@/server/entities/memory/paths";
 import { appendMemory } from "@/server/entities/memory/store";
 import { canonicalBoardUrl } from "@/server/platform/scrape";
-import { extractGreenhouseSlugFromBoardUrl } from "@/server/platform/scrape/ats";
 import { nowDate } from "@/shared/utils/now";
 
 export type CommittedCompany = {
@@ -88,20 +88,29 @@ export async function commitHuntedUrl(args: {
   }
 
   const candidateSlug = slugify(found.canonicalName) || currentSlug;
-  const collision =
+  const [collision, current] = await Promise.all([
     candidateSlug !== currentSlug
-      ? await prisma.company.findFirst({
+      ? prisma.company.findFirst({
           where: { slug: candidateSlug, id: { not: companyId } },
           select: { id: true },
         })
-      : null;
+      : null,
+    // Read here, not passed in: proving the board reads may have just learned
+    // a reader for it.
+    prisma.company.findUnique({
+      where: { id: companyId },
+      select: { boardReader: { select: { matchKey: true } } },
+    }),
+  ]);
   const nextSlug = collision ? currentSlug : candidateSlug;
 
   const updated = await prisma.company.update({
     where: { id: companyId },
     data: {
-      sourceUrl,
-      greenhouseSlug: extractGreenhouseSlugFromBoardUrl(sourceUrl),
+      ...companyBoardFields({
+        sourceUrl,
+        currentReaderMatchKey: current?.boardReader?.matchKey ?? null,
+      }),
       name: found.canonicalName,
       slug: nextSlug,
       description: found.shortDescription,

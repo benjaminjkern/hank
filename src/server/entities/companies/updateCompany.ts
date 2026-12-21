@@ -1,13 +1,13 @@
 // Domain core for editing a watchlisted Company's table fields. Shared behind the
-// update_company tool: owns the slug re-derivation on a name change, the
-// greenhouseSlug re-derivation on a URL change, the field diff, and the write.
-// Works purely in ids — the agent's company slug → id translation is the tool's
-// job.
+// update_company tool: owns the slug re-derivation on a name change, what a URL
+// change does to the columns derived from it (companyBoardFields), the field
+// diff, and the write. Works purely in ids — the agent's company slug → id
+// translation is the tool's job.
 
 import { prisma } from "@/server/db/prisma";
 import { canonicalBoardUrl } from "@/server/platform/scrape";
-import { extractGreenhouseSlugFromBoardUrl } from "@/server/platform/scrape/ats";
 
+import { companyBoardFields } from "./companyBoardFields";
 import { companySlug } from "./companySlug";
 
 export type UpdateCompanyFieldsPatch = {
@@ -28,7 +28,11 @@ export async function updateCompanyFields(args: {
 
   const existing = await prisma.company.findUnique({
     where: { id: companyId },
-    select: { name: true, slug: true },
+    select: {
+      name: true,
+      slug: true,
+      boardReader: { select: { matchKey: true } },
+    },
   });
   if (!existing) return { ok: false, reason: "not_found" };
 
@@ -40,28 +44,21 @@ export async function updateCompanyFields(args: {
       ? companySlug(finalName) || existing.slug
       : existing.slug;
 
-  const data: {
-    sourceUrl?: string;
-    greenhouseSlug?: string | null;
-    name?: string;
-    slug?: string;
-    logoUrl?: string | null;
-    description?: string | null;
-  } = {};
-  if (patch.url !== undefined) {
-    data.sourceUrl = canonicalBoardUrl(patch.url);
-    // Re-derive greenhouseSlug whenever sourceUrl changes — null for non-
-    // Greenhouse URLs so a switch off Greenhouse clears the stale slug rather
-    // than leaving it stranded.
-    data.greenhouseSlug = extractGreenhouseSlugFromBoardUrl(data.sourceUrl);
-  }
-  if (patch.name !== undefined) {
-    data.name = finalName;
-    data.slug = nextSlug;
-  }
-  if (patch.logoUrl !== undefined) data.logoUrl = patch.logoUrl;
-  if (patch.description !== undefined) data.description = patch.description;
-
-  await prisma.company.update({ where: { id: companyId }, data });
+  await prisma.company.update({
+    where: { id: companyId },
+    data: {
+      ...(patch.url !== undefined
+        ? companyBoardFields({
+            sourceUrl: canonicalBoardUrl(patch.url),
+            currentReaderMatchKey: existing.boardReader?.matchKey ?? null,
+          })
+        : {}),
+      ...(patch.name !== undefined ? { name: finalName, slug: nextSlug } : {}),
+      ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
+      ...(patch.description !== undefined
+        ? { description: patch.description }
+        : {}),
+    },
+  });
   return { ok: true, finalName };
 }

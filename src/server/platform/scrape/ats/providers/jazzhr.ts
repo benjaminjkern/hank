@@ -4,6 +4,7 @@ import type {
 } from "@/shared/applicationQuestions";
 import { decodeEntities, htmlToText } from "@/shared/utils/html";
 import { titleCaseSlug } from "@/shared/utils/text";
+import { urlHost } from "@/shared/utils/url";
 
 import {
   boardFetchFailed,
@@ -29,6 +30,10 @@ const JAZZHR_JOB_RE =
 //   detail:    GET {slug}.applytojob.com/apply/jobs/details/{code} → schema.org JobPosting (ld+json)
 //   questions: GET {slug}.applytojob.com/apply/get/questions/{code} → token-free Indeed-Apply JSON
 //              (screenerQuestions.questions[]; the resumator-* ids are built-in PII, skipped)
+//
+// A subdomain nobody holds doesn't 404: it redirects to JazzHR's own marketing
+// site, which answers 200 and reads as a board with nothing on it. A real
+// board, empty or not, answers on its own host.
 const JAZZHR_MAX_DETAIL_JOBS = 300;
 const JAZZHR_DETAIL_CONCURRENCY = 5;
 const JAZZHR_UA =
@@ -170,6 +175,11 @@ async function fetchAllJazzHR(
     headers: { Accept: "text/html", "User-Agent": JAZZHR_UA },
   });
   if (!res.ok) return boardFetchFailed("jazzhr list", res);
+  if (
+    urlHost(res.finalUrl)?.toLowerCase() !== urlHost(listUrl)?.toLowerCase()
+  ) {
+    return { ok: false, error: `jazzhr: no job board named "${slug}"` };
+  }
   // The list page is complete in one response (no pagination markers exist on
   // it), so `allCodes.length` is the true board size — which makes both the cap
   // and a failed detail fetch visible below.
