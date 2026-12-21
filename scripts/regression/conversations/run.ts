@@ -20,6 +20,8 @@ import { join } from "path";
 import { HANK_MODEL } from "@/server/agent/hank/call";
 import { prisma } from "@/server/db/prisma";
 
+import { mainCheckoutDir, startHarnessRun } from "../../lib/harnessRuns";
+
 import {
   PERSONA_MODEL,
   runPersona,
@@ -135,8 +137,11 @@ async function main() {
   }
 
   const runId = makeRunId();
+  const harnessRun = startHarnessRun("conversations");
+  // In the main checkout even from a worktree, so the run log's link to it
+  // outlives the worktree.
   const artifactsDir = join(
-    process.cwd(),
+    mainCheckoutDir(),
     "scripts/regression/conversations/artifacts",
     runId,
   );
@@ -310,11 +315,22 @@ async function main() {
       maxTurns: args.maxTurns,
       spendCapUsd: args.spendCap,
       startedAtIso,
+      git: harnessRun.git,
     },
     entries,
     totals,
     globalHalt,
   );
+  const allChecksPassed = entries.filter((e) =>
+    e.extras.assertions.every((a) => a.passed),
+  ).length;
+  harnessRun.record({
+    result:
+      `${allChecksPassed}/${entries.length} personas passed every check` +
+      (globalHalt ? ` · halted at ${globalHalt.personaId}` : ""),
+    costUsd: totals.totalUsd,
+    report: indexPath,
+  });
 
   console.log(`\n=== done ===`);
   console.log(

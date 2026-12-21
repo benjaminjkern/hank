@@ -63,3 +63,7 @@ scripts/jobs/.rescan-recovered*.tsv
 scripts/jobs/.revalidate-reclosed.tsv
 
 * - temporary.yaml
+
+# Harness reports + the run log (scripts/lib/harnessRuns.ts). They quote real
+# users' chats, résumés and messages, and this repo is public.
+docs/audits/

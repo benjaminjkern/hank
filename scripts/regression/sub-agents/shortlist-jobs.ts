@@ -45,12 +45,7 @@ import {
 import { SEARCH_SCOPE } from "../../../src/shared/shortlistBoardScope";
 
 import { runJudge, judgeCost } from "./lib/judge";
-import {
-  type CaseReport,
-  type RunReport,
-  renderRunReport,
-  writeReport,
-} from "./lib/report";
+import { type CaseReport, finishAuditRun, startAuditRun } from "./lib/report";
 
 const COMPANY_PICK_CEILING = shortlistPickCeiling({
   kind: "company",
@@ -897,8 +892,7 @@ async function main() {
     apiKey: await resolveAnthropicApiKey(userId),
   });
 
-  const runId = `audit-${nowMs().toString(36)}`;
-  const startedAt = new Date().toISOString().slice(0, 10);
+  const run = startAuditRun();
   const cases: CaseReport[] = [];
 
   // --only=<substr> runs just the matching fixtures (cheap iteration loop).
@@ -910,7 +904,7 @@ async function main() {
     : FIXTURES;
 
   process.stdout.write(
-    `\n🔍 Sub-agent audit — shortlistJobsSubAgent\nRun ID: ${runId}\nFixtures: ${fixtures.length}${only ? ` (filtered by "${only}")` : ""}\nUser: ${user.email}\n\n`,
+    `\n🔍 Sub-agent audit — shortlistJobsSubAgent\nRun ID: ${run.runId}\nFixtures: ${fixtures.length}${only ? ` (filtered by "${only}")` : ""}\nUser: ${user.email}\n\n`,
   );
 
   for (const fx of fixtures) {
@@ -937,21 +931,7 @@ async function main() {
     }
   }
 
-  const run: RunReport = { runId, startedAt, cases };
-  const reportPath = `docs/audits/sub-agent-audit-${startedAt}.md`;
-  const existing = await readFileIfExists(reportPath);
-  const content =
-    existing && existing.includes("# Sub-agent audit report")
-      ? existing +
-        "\n\n---\n\n" +
-        renderRunReport(run).split("\n").slice(2).join("\n")
-      : renderRunReport(run);
-  await writeReport(reportPath, content);
-
-  const totalJudge = cases.reduce((s, c) => s + c.judgeUsdCost, 0);
-  process.stdout.write(
-    `\nReport: ${reportPath}\nTotal judge cost: $${totalJudge.toFixed(3)}\n`,
-  );
+  await finishAuditRun(run, cases, fixtures.length);
 }
 
 async function runOneCase(args: {
@@ -1126,14 +1106,6 @@ function verdictGlyph(v: string): string {
 }
 function isLocalHost(host: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "::1";
-}
-async function readFileIfExists(path: string): Promise<string | null> {
-  try {
-    const { readFile } = await import("fs/promises");
-    return await readFile(path, "utf-8");
-  } catch {
-    return null;
-  }
 }
 
 if (isEntrypoint(import.meta.url))

@@ -50,7 +50,7 @@ To bill the Opus persona to your Claude subscription instead of the API key
 
 ## Output
 
-`scripts/regression/conversations/artifacts/<runId>/` (gitignored):
+`scripts/regression/conversations/artifacts/<runId>/` (gitignored), in the main checkout even when the run is in a worktree. Each run is also logged in `docs/audits/runs.md`:
 
 - `<persona>.jsonl` — one line per turn (perception, reaction, action, assessment, halt, cost), appended live.
 - `<persona>.md` — reactions + overall perspective + terse lossless summary + halt callout, plus what Hank's side spent by operation and model.

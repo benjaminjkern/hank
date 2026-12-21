@@ -1,14 +1,10 @@
-// Shared driver for the sub-agent audit scripts.
+// Shared driver for the sub-agent audit scripts: DB guard, audit context, the
+// fixture loop, and the report. A script that uses it is just FIXTURES + RUBRIC
+// + runOneCase. The scripts with a main() of their own still start and finish
+// their runs through report.ts's startAuditRun / finishAuditRun.
 //
-// The original six audits (shortlist-jobs, pre-scan, discovery-search,
-// company-basic-info, memory-consolidation, application-drafting) each inline
-// the same ~50 lines of main()/DB-guard/report-append boilerplate. The 2026-06
-// batch (the two unaudited judgement sub-agents + the six transform sub-agents)
-// hoists that boilerplate here so each new script is just FIXTURES + RUBRIC +
-// runOneCase. The old six still work unchanged — this is additive.
-//
-// All audit DB access is read-only (or dryRun); recordUsage rows + a markdown
-// report under docs/audits/ are the only writes, matching the existing scripts.
+// All audit DB access is read-only (or dryRun); recordUsage rows, the markdown
+// report and the run log under docs/audits/ are the only writes.
 
 import "dotenv/config";
 import Anthropic from "@anthropic-ai/sdk";
@@ -17,12 +13,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../../../src/server/generated/prisma/client";
 import { resolveAnthropicApiKey } from "../../../../src/server/platform/llm/resolveAnthropicKey";
 
-import {
-  type CaseReport,
-  type RunReport,
-  renderRunReport,
-  writeReport,
-} from "./report";
+import { type CaseReport, finishAuditRun, startAuditRun } from "./report";
 
 export const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL,
@@ -124,35 +115,6 @@ export async function resolveFixtureOwnerId(
   return admin.id;
 }
 
-async function readFileIfExists(path: string): Promise<string | null> {
-  try {
-    const { readFile } = await import("fs/promises");
-    return await readFile(path, "utf-8");
-  } catch {
-    return null;
-  }
-}
-
-// Append this run's cases to the day's report file (creating it if absent), so
-// run-all's sequential audits accumulate into one docs/audits/<date>.md.
-async function appendRunReport(
-  runId: string,
-  startedAt: string,
-  cases: CaseReport[],
-): Promise<string> {
-  const run: RunReport = { runId, startedAt, cases };
-  const reportPath = `docs/audits/sub-agent-audit-${startedAt}.md`;
-  const existing = await readFileIfExists(reportPath);
-  const content =
-    existing && existing.includes("# Sub-agent audit report")
-      ? existing +
-        "\n\n---\n\n" +
-        renderRunReport(run).split("\n").slice(2).join("\n")
-      : renderRunReport(run);
-  await writeReport(reportPath, content);
-  return reportPath;
-}
-
 function nowMs(): number {
   return Date.now();
 }
@@ -175,13 +137,12 @@ export async function runAudit<F>(config: AuditConfig<F>): Promise<void> {
   process.stdout.write(`DB: ${host}\n`);
   const ctx = await resolveAuditCtx();
 
-  const startedAt = new Date().toISOString().slice(0, 10);
-  const runId = `audit-${nowMs().toString(36)}`;
+  const run = startAuditRun();
   const cases: CaseReport[] = [];
 
   process.stdout.write(
     `\n🔍 Sub-agent audit — ${config.subAgentName}\n` +
-      `Run ID: ${runId}\nFixtures: ${config.fixtures.length}\nUser: ${ctx.userEmail}\n\n`,
+      `Run ID: ${run.runId}\nFixtures: ${config.fixtures.length}\nUser: ${ctx.userEmail}\n\n`,
   );
 
   for (const fx of config.fixtures) {
@@ -203,9 +164,5 @@ export async function runAudit<F>(config: AuditConfig<F>): Promise<void> {
     }
   }
 
-  const reportPath = await appendRunReport(runId, startedAt, cases);
-  const totalJudge = cases.reduce((s, c) => s + c.judgeUsdCost, 0);
-  process.stdout.write(
-    `\nReport: ${reportPath}\nTotal judge cost: $${totalJudge.toFixed(3)}\n`,
-  );
+  await finishAuditRun(run, cases, config.fixtures.length);
 }

@@ -12,7 +12,9 @@ import { truncate } from "@/shared/utils/text";
 // which picks the blocks and stores what comes back.
 
 // Low-stakes summarizer, the same shape of call as compact_summary, which runs
-// on Flash. Not audited yet: scripts/regression/sub-agents/snip-summary.ts.
+// on Flash. Audited on Flash 2026-12-21 (scripts/regression/sub-agents/
+// snip-summary.ts): 3 pass, 3 warn, nothing invented; the warns are details a
+// 100-word note leaves out.
 const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 400;
 
@@ -30,6 +32,7 @@ const SYSTEM = `You write the note that stands in for a long piece of text in an
 Write it like this:
 - Open with what it is, specifically: "Job posting for Senior SRE at Stripe", "The user's résumé", "An error log from their build", "A LinkedIn job page the user pasted".
 - Then the key specifics, as the text states them: names, titles, numbers, dates, locations, pay, requirements, decisions, outcomes. Never add anything the text doesn't say, and don't judge, rate or recommend.
+- Never count, add up or estimate anything yourself: a number goes in only if the text states it. For a list, say what kinds of entries it has and name the ones that stand out, and give a total only if the text gives one. Don't call a share of it "most", "mostly" or "a few" either, since that's a count too.
 - Then say briefly what else it covers, so Hank knows what fetching it would give him ("also lists benefits, the team's structure and three application questions").
 - If the user wrote a request or question of their own around something they pasted, quote it word for word.
 - Leave out boilerplate: site navigation, cookie and legal text, equal-opportunity statements, generic mission copy.

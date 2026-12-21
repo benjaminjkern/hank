@@ -44,12 +44,7 @@ import { readReusableApplicationTool } from "../../../src/server/tools/registry/
 import { truncate } from "../../../src/shared/utils/text";
 
 import { runJudge, judgeCost } from "./lib/judge";
-import {
-  type CaseReport,
-  type RunReport,
-  renderRunReport,
-  writeReport,
-} from "./lib/report";
+import { type CaseReport, finishAuditRun, startAuditRun } from "./lib/report";
 
 import type { PastDrafts } from "../../../src/server/entities/jobs/pastDrafts";
 import type { AnyToolDef } from "../../../src/server/tools/lib/types";
@@ -417,12 +412,11 @@ async function main() {
   const judgeApiKey = await resolveAnthropicApiKey(user.id);
   const judgeClient = new Anthropic({ apiKey: judgeApiKey });
 
-  const runId = `audit-${nowMs().toString(36)}`;
-  const startedAt = new Date().toISOString().slice(0, 10);
+  const run = startAuditRun();
   const cases: CaseReport[] = [];
 
   process.stdout.write(
-    `\n🔍 Sub-agent audit — applicationDraftingSubAgent\nRun ID: ${runId}\nFixtures: ${FIXTURES.length}\nUser: ${user.email}\n\n`,
+    `\n🔍 Sub-agent audit — applicationDraftingSubAgent\nRun ID: ${run.runId}\nFixtures: ${FIXTURES.length}\nUser: ${user.email}\n\n`,
   );
 
   for (const fx of FIXTURES) {
@@ -449,21 +443,7 @@ async function main() {
     }
   }
 
-  const run: RunReport = { runId, startedAt, cases };
-  const reportPath = `docs/audits/sub-agent-audit-${startedAt}.md`;
-  const existing = await readFileIfExists(reportPath);
-  const content =
-    existing && existing.includes("# Sub-agent audit report")
-      ? existing +
-        "\n\n---\n\n" +
-        renderRunReport(run).split("\n").slice(2).join("\n")
-      : renderRunReport(run);
-  await writeReport(reportPath, content);
-
-  const totalJudge = cases.reduce((s, c) => s + c.judgeUsdCost, 0);
-  process.stdout.write(
-    `\nReport: ${reportPath}\nTotal judge cost: $${totalJudge.toFixed(3)}\n`,
-  );
+  await finishAuditRun(run, cases, FIXTURES.length);
 }
 
 function clip(s: string, max: number): string {
@@ -630,15 +610,6 @@ async function runOneCase(args: {
     outputMarkdown,
     judge,
   };
-}
-
-async function readFileIfExists(path: string): Promise<string | null> {
-  try {
-    const { readFile } = await import("fs/promises");
-    return await readFile(path, "utf-8");
-  } catch {
-    return null;
-  }
 }
 
 function isLocalHost(h: string): boolean {

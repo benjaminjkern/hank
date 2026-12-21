@@ -212,7 +212,7 @@ Each sub-agent gets its own `operation` value in `TokenUsage`. When adding one: 
 
 ## Testing
 
-Every judgement AND transform sub-agent has a paired audit script under [scripts/regression/sub-agents/](../scripts/regression/sub-agents/) that runs ~5 fixtures through the sub-agent and pipes the output to an Opus 5.5 LLM-judge for a pass/warn/fail verdict, with a deterministic exact-match fast path for pinnable discrete fields. Shared infra is in [scripts/regression/sub-agents/lib/](../scripts/regression/sub-agents/lib/); the aggregator is [run-all.ts](../scripts/regression/sub-agents/run-all.ts) (`--only <name>` runs one, `--list` enumerates).
+Every judgement AND transform sub-agent has a paired audit script under [scripts/regression/sub-agents/](../scripts/regression/sub-agents/) that runs ~5 fixtures through the sub-agent and pipes the output to an Opus 5.5 LLM-judge for a pass/warn/fail verdict, with a deterministic exact-match fast path for pinnable discrete fields. Shared infra is in [scripts/regression/sub-agents/lib/](../scripts/regression/sub-agents/lib/); the aggregator is [run-all.ts](../scripts/regression/sub-agents/run-all.ts) (`--only <name>` runs one, `--list` enumerates). A run's report is added to that day's `docs/audits/sub-agent-audit-<date>.md`, and the run is logged in `docs/audits/runs.md`, both in the main checkout (see [harnessRuns.ts](../scripts/lib/harnessRuns.ts)).
 
 **A fixture is just a hand-written input object.** Because a sub-agent takes its whole context as an argument and writes nothing, there's no injection mode and no dry-run flag — the harness constructs the input, calls the sub-agent, and grades what comes back.
 

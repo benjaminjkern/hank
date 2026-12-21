@@ -1,10 +1,20 @@
 // Markdown report rendering for sub-agent audits.
 //
-// One report per audit run. Per-case verdict + judge rationale, per-sub-agent
-// aggregate, run-level summary. Written to docs/audits/sub-agent-audit-<date>.md.
+// One block per audit run: per-case verdict + judge rationale, per-sub-agent
+// aggregate, run-level summary. A day's runs share one file,
+// docs/audits/sub-agent-audit-<date>.md in the main checkout, and every run is
+// also logged in docs/audits/runs.md (scripts/lib/harnessRuns.ts).
 
-import { writeFile, mkdir } from "fs/promises";
-import { dirname } from "path";
+import { readFile, writeFile, mkdir } from "fs/promises";
+import { basename, dirname, join } from "path";
+
+import {
+  auditsDir,
+  describeGitStamp,
+  startHarnessRun,
+  type GitStamp,
+  type HarnessRun,
+} from "../../../lib/harnessRuns";
 
 import type { JudgeResult, JudgeVerdict } from "./judge";
 
@@ -32,6 +42,7 @@ export type CaseReport = {
 export type RunReport = {
   runId: string;
   startedAt: string;
+  git: GitStamp;
   cases: CaseReport[];
 };
 
@@ -39,7 +50,7 @@ export function renderRunReport(run: RunReport): string {
   const lines: string[] = [];
   lines.push(`# Sub-agent audit report — ${run.startedAt}`);
   lines.push("");
-  lines.push(`Run ID: \`${run.runId}\``);
+  lines.push(`Run ID: \`${run.runId}\` · ran on ${describeGitStamp(run.git)}`);
   lines.push("");
   lines.push(renderSummary(run));
   lines.push("");
@@ -160,10 +171,64 @@ function money(usd: number): string {
   return `$${usd.toFixed(3)}`;
 }
 
-export async function writeReport(
-  path: string,
-  content: string,
+export type AuditRun = { runId: string; harnessRun: HarnessRun };
+
+// Call once, before the first case. Each audit script runs as its own process
+// (run-all spawns them), so the script's file name is the harness's name.
+export function startAuditRun(): AuditRun {
+  const script = basename(process.argv[1] ?? "unknown", ".ts");
+  const harnessRun = startHarnessRun(`sub-agents/${script}`);
+  return {
+    runId: `audit-${harnessRun.startedAt.getTime().toString(36)}`,
+    harnessRun,
+  };
+}
+
+// Add this run to the day's report, log it, and print the two lines run-all
+// reads. `attempted` counts the cases that threw too, which leave no report.
+export async function finishAuditRun(
+  run: AuditRun,
+  cases: CaseReport[],
+  attempted: number,
 ): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content, "utf-8");
+  const { harnessRun } = run;
+  const startedAt = harnessRun.startedAt.toISOString().slice(0, 10);
+  const report: RunReport = {
+    runId: run.runId,
+    startedAt,
+    git: harnessRun.git,
+    cases,
+  };
+  const reportPath = join(auditsDir(), `sub-agent-audit-${startedAt}.md`);
+  const existing = await readFileIfExists(reportPath);
+  const content = existing?.includes("# Sub-agent audit report")
+    ? existing +
+      "\n\n---\n\n" +
+      renderRunReport(report).split("\n").slice(2).join("\n")
+    : renderRunReport(report);
+  await mkdir(dirname(reportPath), { recursive: true });
+  await writeFile(reportPath, content, "utf-8");
+
+  const v = countVerdicts(cases);
+  const errored = attempted - cases.length;
+  harnessRun.record({
+    result:
+      `${v.pass} pass · ${v.warn} warn · ${v.fail} fail` +
+      (errored > 0 ? ` · ${errored} errored` : ""),
+    costUsd: cases.reduce((s, c) => s + c.subAgentUsdCost + c.judgeUsdCost, 0),
+    report: reportPath,
+  });
+
+  const totalJudge = cases.reduce((s, c) => s + c.judgeUsdCost, 0);
+  process.stdout.write(
+    `\nReport: ${reportPath}\nTotal judge cost: $${totalJudge.toFixed(3)}\n`,
+  );
+}
+
+async function readFileIfExists(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf-8");
+  } catch {
+    return null;
+  }
 }
