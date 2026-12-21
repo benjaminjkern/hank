@@ -1,8 +1,15 @@
 // Snipping: a long block from earlier in the conversation (a tool's result, or
 // a long message the user sent) replays as a short stub that names it, says how
-// big it was, and gives the id `read_snipped` takes to get it back. Only the
-// model's view changes. The persisted row keeps the full text, and the client,
-// the audits, memory consolidation and the run inspector all read that.
+// big it was, sums it up, and gives the id `read_snipped` takes to get it back.
+// Only the model's view changes. The persisted row keeps the full text, and the
+// client, the audits, memory consolidation and the run inspector all read that.
+//
+// The summary is written ahead of time, at the end of the message the block
+// arrived in (procedures/registry/writeSnipSummaries.ts), and stored on the row
+// in ChatMessage.snipSummaries, so a stub never changes once it's replayed. A
+// block whose summary hasn't been written yet (the call failed, or the run was
+// stopped before it ran) replays its opening instead, until the next message's
+// pass writes it.
 //
 // The delicate part is WHEN a block gets snipped, because the replay is a cached
 // prefix: the first stub to appear re-bills everything after it at the full
@@ -18,6 +25,8 @@
 // Neither line can fall inside the run under way: the gap line sits before the
 // row that opened it, and the stored line is only written once a run has ended.
 
+import { replayWindowFilter } from "@/server/agent/session/replayWindow";
+import { bulkUpdate } from "@/server/db/bulkUpdate";
 import { prisma } from "@/server/db/prisma";
 import { Role } from "@/server/generated/prisma/client";
 import { count } from "@/shared/utils/format";
@@ -39,9 +48,10 @@ const SNIP_MIN_CHARS = 3_000;
 // hour. An hour is where a snip stops costing anything worth keeping.
 const CACHE_COLD_AFTER_MS = 60 * 60_000;
 
+const TOOL_INPUT_SHOWN_CHARS = 120;
+// How much of a block replays when it has no summary yet.
 const TOOL_RESULT_OPENING_CHARS = 200;
 const USER_MESSAGE_KEPT_CHARS = 400;
-const TOOL_INPUT_SHOWN_CHARS = 120;
 
 type TimedRow = { id: string; createdAt: Date };
 
@@ -73,32 +83,61 @@ export type ToolCallRef = { name: string; input: unknown };
 // and the inputs he sent stay whole.
 export function snipForReplay(
   block: Anthropic.ContentBlockParam,
-  where: { messageId: string; blockIndex: number; toolCall?: ToolCallRef },
+  where: {
+    messageId: string;
+    blockIndex: number;
+    toolCall?: ToolCallRef;
+    // The block's stored summary, when it has one (snipSummaryAt).
+    summary?: string;
+  },
 ): Anthropic.ContentBlockParam {
-  const snip = `${where.messageId}:${where.blockIndex}`;
+  const fetch = `Call read_snipped with snip "${where.messageId}:${where.blockIndex}" for the full text.`;
   if (block.type === "text") {
     if (block.text.length < SNIP_MIN_CHARS) return block;
+    const size = count(block.text.length);
     return {
       type: "text",
-      text: `${block.text.slice(0, USER_MESSAGE_KEPT_CHARS)}…\n[Snipped to save space: the rest of this message, ${count(block.text.length)} characters in all. Call read_snipped with snip "${snip}" for the full text.]`,
+      text: where.summary
+        ? `[Snipped to save space: a message of ${size} characters. In short: ${where.summary} ${fetch}]`
+        : `${block.text.slice(0, USER_MESSAGE_KEPT_CHARS)}…\n[Snipped to save space: the rest of this message, ${size} characters in all. ${fetch}]`,
     };
   }
   if (block.type === "tool_result") {
     const text = toolResultText(block.content);
     if (text === null || text.length < SNIP_MIN_CHARS) return block;
-    const call = where.toolCall
-      ? `what ${where.toolCall.name} ${truncate(JSON.stringify(where.toolCall.input) ?? "", TOOL_INPUT_SHOWN_CHARS)} returned here`
-      : "what a tool returned here";
+    const what = `what ${describeToolCall(where.toolCall)} returned here, ${count(text.length)} characters`;
+    if (where.summary) {
+      return {
+        ...block,
+        content: `[Snipped to save space: ${what}. In short: ${where.summary} ${fetch}]`,
+      };
+    }
     const opening = truncate(
       text.replace(/\s+/g, " ").trim(),
       TOOL_RESULT_OPENING_CHARS,
     );
     return {
       ...block,
-      content: `[Snipped to save space: ${call}, ${count(text.length)} characters, opening with "${opening}". Call read_snipped with snip "${snip}" for the full text.]`,
+      content: `[Snipped to save space: ${what}, opening with "${opening}". ${fetch}]`,
     };
   }
   return block;
+}
+
+// The tool call as a stub names it: its name and the start of its input.
+export function describeToolCall(toolCall: ToolCallRef | undefined): string {
+  if (!toolCall) return "a tool";
+  return `${toolCall.name} ${truncate(JSON.stringify(toolCall.input) ?? "", TOOL_INPUT_SHOWN_CHARS)}`;
+}
+
+// The summary stored for one block of a row (its ChatMessage.snipSummaries).
+export function snipSummaryAt(
+  snipSummaries: unknown,
+  blockIndex: number,
+): string | undefined {
+  if (!isRecord(snipSummaries)) return undefined;
+  const summary = snipSummaries[String(blockIndex)];
+  return typeof summary === "string" && summary ? summary : undefined;
 }
 
 // The full text behind a stub, read off the persisted row, exactly as it first
@@ -118,15 +157,19 @@ export async function readSnippedText(
   if (!row || row.role === Role.ASSISTANT || !Array.isArray(row.content)) {
     return null;
   }
-  const block: unknown = row.content[blockIndex];
+  return storedBlockText(row.content[blockIndex]);
+}
+
+// The text a stored block of a USER or TOOL row replays as, before any snipping:
+// a tool result's text, the user's words, or a board-edit relay (which replays
+// as text too, so it's snippable like them). Null for anything else.
+function storedBlockText(block: unknown): string | null {
   if (!isRecord(block)) return null;
   if (block.type === "tool_result") {
     return toolResultText(
       block.content as Anthropic.ToolResultBlockParam["content"],
     );
   }
-  // A board-edit relay replays as text too (loadTranscript), so it's
-  // snippable like the user's own words.
   if (
     (block.type === "text" || block.type === "panel_edits") &&
     typeof block.text === "string"
@@ -134,6 +177,122 @@ export async function readSnippedText(
     return stripWidgetMarker(block.text);
   }
   return null;
+}
+
+// A long block in a session's replay, which will replay as a stub once it falls
+// behind the snip line.
+export type LongBlock = {
+  messageId: string;
+  blockIndex: number;
+  text: string;
+  source: LongBlockSource;
+};
+
+// Where a long block came from: a tool's result (and the call that produced it,
+// unless compaction has dropped the row it was in), or a message the user sent.
+export type LongBlockSource =
+  { kind: "tool"; toolCall?: ToolCallRef } | { kind: "user" };
+
+// Every long block in the session's replay that has no summary yet, oldest
+// first. The replay, not the whole session: rows compaction has dropped are
+// never sent again, so a summary of one would never be read.
+export async function loadLongBlocksWithoutSummary(
+  sessionId: string,
+): Promise<LongBlock[]> {
+  const session = await prisma.chatSession.findUnique({
+    where: { id: sessionId },
+    select: { summarizedUpToMessageId: true },
+  });
+  const createdAtFilter = await replayWindowFilter(
+    session?.summarizedUpToMessageId,
+  );
+  const rows = await prisma.chatMessage.findMany({
+    where: {
+      sessionId,
+      ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, role: true, content: true, snipSummaries: true },
+  });
+  const toolCalls = new Map<string, ToolCallRef>();
+  const blocks: LongBlock[] = [];
+  for (const row of rows) {
+    if (!Array.isArray(row.content)) continue;
+    if (row.role === Role.ASSISTANT) {
+      for (const b of row.content) {
+        if (
+          isRecord(b) &&
+          b.type === "tool_use" &&
+          typeof b.id === "string" &&
+          typeof b.name === "string"
+        ) {
+          toolCalls.set(b.id, { name: b.name, input: b.input });
+        }
+      }
+      continue;
+    }
+    row.content.forEach((b, blockIndex) => {
+      const text = storedBlockText(b);
+      if (text === null || text.length < SNIP_MIN_CHARS) return;
+      if (snipSummaryAt(row.snipSummaries, blockIndex)) return;
+      const toolCall =
+        isRecord(b) && typeof b.tool_use_id === "string"
+          ? toolCalls.get(b.tool_use_id)
+          : undefined;
+      blocks.push({
+        messageId: row.id,
+        blockIndex,
+        text,
+        source:
+          isRecord(b) && b.type === "tool_result"
+            ? { kind: "tool", ...(toolCall ? { toolCall } : {}) }
+            : { kind: "user" },
+      });
+    });
+  }
+  return blocks;
+}
+
+export type SnipSummary = {
+  messageId: string;
+  blockIndex: number;
+  summary: string;
+};
+
+// Stores summaries on their rows, in one statement however many rows they span.
+// Merged into what each row already has, so a row's other blocks keep theirs.
+export async function saveSnipSummaries(
+  summaries: SnipSummary[],
+): Promise<void> {
+  if (summaries.length === 0) return;
+  const messageIds = [...new Set(summaries.map((s) => s.messageId))];
+  const rows = await prisma.chatMessage.findMany({
+    where: { id: { in: messageIds } },
+    select: { id: true, snipSummaries: true },
+  });
+  const merged = new Map<string, Record<string, string>>(
+    rows.map((r) => [
+      r.id,
+      Object.fromEntries(
+        Object.entries(isRecord(r.snipSummaries) ? r.snipSummaries : {}).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
+        ),
+      ),
+    ]),
+  );
+  for (const s of summaries) {
+    // A row deleted since its blocks were loaded just doesn't get one.
+    const row = merged.get(s.messageId);
+    if (row) row[String(s.blockIndex)] = s.summary;
+  }
+  await bulkUpdate(
+    "ChatMessage",
+    "id",
+    [...merged].map(([key, snipSummaries]) => ({
+      key,
+      patch: { snipSummaries },
+    })),
+  );
 }
 
 // Moves the stored line to the session's newest row, so everything said so far

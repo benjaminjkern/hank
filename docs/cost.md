@@ -12,6 +12,8 @@ The only tools whose _results_ meaningfully add cost are the ones that dump a lo
 
 Most input tokens flow through `cache_read`, which tempts the conclusion "cache is working, we're fine." That misses the unit economics: on the main agent's model (V4 Pro) a token that isn't a cache hit costs **30× a cache hit**, and 50× on V4.1 Flash (see [Pricing](#pricing)). On Claude that's `cache_create`; DeepSeek has no cache writes and bills it as plain input. So even when most input is cache_read, most of the bill is the new content.
 
+**What changes every message goes after the conversation, not before it.** DeepSeek's cache is by prefix, so a section ahead of the conversation that changes re-bills all of it. With the clock (to the minute) and the on-screen block in the system prompt, a message's first call hit the cache for about 7k of its ~56k input tokens (measured Dec 2026). So those ride in a note after the conversation (`afterHistory` in [system.ts](../src/server/agent/hank/system.ts)), and what stays in the system prompt changes on fewer than one message in ten.
+
 **The lever is "how much new content arrives per turn," not "how much history persists."** New content per turn = the latest user message + any tool results that just came back, and tool results dominate. Every `scrape_jobs_for_company` call adds its payload to cache_create on the next turn, then to cache_read on every subsequent turn — which is why the big-result tools above drive spend.
 
 ## What's tracked
@@ -23,6 +25,7 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 | `chat`                     | deepseek-v4-pro   | 1 per agent turn in a chat message |
 | `profile_enrichment_check` | deepseek-flash    | 0–1 per gate run — what's-next rung 0, `commit_profile` and `find_jobs` (search bar), `work_on_job` (apply bar); the length rule skips most calls |
 | `compact_summary`          | deepseek-flash    | 1 per compaction (summary pass) |
+| `snip_summary`             | deepseek-flash    | 1 per long block (3k+ chars) in a chat's replay, once, after the reply — what it replays as once snipped |
 | `memory_consolidation`     | deepseek-v4-pro   | 1 per wrap — runs BEFORE compaction, from `runConsolidateSessionMemory` |
 | `read_pdf`                 | claude-sonnet-5-5 | 1 per PDF read: each PDF résumé upload, each `read_attachment` on a PDF (vision → Anthropic) |
 | `parse_resume`             | deepseek-v4-pro   | 1 per resume upload (text only; a PDF is read by `read_pdf` first) |

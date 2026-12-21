@@ -4,7 +4,17 @@
 
 export { getOrCreateActiveSession, endActiveSessions } from "./chatSession";
 export { loadSessionMessages, replayedTranscriptChars } from "./loadTranscript";
-export { readSnippedText, snipUpToLatestMessage } from "./snip";
+export {
+  describeToolCall,
+  loadLongBlocksWithoutSummary,
+  readSnippedText,
+  saveSnipSummaries,
+  snipUpToLatestMessage,
+  type LongBlock,
+  type LongBlockSource,
+  type SnipSummary,
+  type ToolCallRef,
+} from "./snip";
 export { serializeTranscript, type StoredMessage } from "./serializeTranscript";
 export {
   appendUserMessage,

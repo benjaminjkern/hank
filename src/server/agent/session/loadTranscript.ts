@@ -7,14 +7,15 @@ import {
   isRetiredWidgetKind,
   renderWidgetText,
 } from "@/client/components/Chat/widgets/registry";
+import { replayWindowFilter } from "@/server/agent/session/replayWindow";
 import {
   snipCutoff,
   snipForReplay,
+  snipSummaryAt,
   type ToolCallRef,
 } from "@/server/agent/session/snip";
 import { buildProvenanceMessage } from "@/server/agent/session/uiProvenance";
 import { prisma } from "@/server/db/prisma";
-import type { Prisma } from "@/server/generated/prisma/client";
 import { Role } from "@/server/generated/prisma/client";
 import { listAttachmentsForMessages } from "@/server/platform/storage/attachments";
 import { stripFocusRefTokens } from "@/shared/focusRefToken";
@@ -62,14 +63,9 @@ export async function loadSessionMessages(
     },
   });
 
-  let createdAtFilter: Prisma.DateTimeFilter | undefined;
-  if (session?.summarizedUpToMessageId) {
-    const cutoff = await prisma.chatMessage.findUnique({
-      where: { id: session.summarizedUpToMessageId },
-      select: { createdAt: true },
-    });
-    if (cutoff) createdAtFilter = { gt: cutoff.createdAt };
-  }
+  const createdAtFilter = await replayWindowFilter(
+    session?.summarizedUpToMessageId,
+  );
   // Whether compaction actually dropped pre-cutoff messages from this replay.
   // Only THEN do we re-inject the summary below (a summary with no truncation
   // would duplicate context that's still fully present).
@@ -242,6 +238,7 @@ export async function loadSessionMessages(
             block.type === "tool_result"
               ? toolCalls.get(block.tool_use_id)
               : undefined,
+          summary: snipSummaryAt(r.snipSummaries, blockIndex),
         });
       });
     if (blocks.length === 0) return;

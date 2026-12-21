@@ -23,6 +23,8 @@
 // emit (`<system-reminder>`, forbidden by hank/system.ts and never injected by
 // this path), plus FUZZY shapes that imitate a widget in prose.
 
+import { systemMessage } from "@/server/platform/agent/systemMessage";
+
 import type Anthropic from "@anthropic-ai/sdk";
 
 // Render a "this was shown to the user" note as a message the model reads for
@@ -32,12 +34,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 export function buildProvenanceMessage(
   noteText: string,
 ): Anthropic.MessageParam {
-  // DeepSeek's endpoint accepts a mid-array system role; the Anthropic SDK types
-  // only model user/assistant, so cast (mirrors withDeepseekRequestDefaults).
-  return {
-    role: "system",
-    content: [{ type: "text", text: noteText }],
-  } as unknown as Anthropic.MessageParam;
+  return systemMessage(noteText);
 }
 
 type FabricationReason = {

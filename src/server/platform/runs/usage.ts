@@ -35,6 +35,7 @@ export type UsageOperation =
   | "enrich_job" // scan step pass 1 — user-independent enrichment (body → terse summary + scalars), cached on Job
   | "scan_job" // scan step pass 2 — per-user match verdict (summary + thesis → SCANNED bucket / CLOSED)
   | "memory_consolidation" // compaction-time multi-path memory consolidation sub-agent
+  | "snip_summary" // the short summary a long chat block replays as once it's snipped
   | "whats_next" // "what should I do next?" rung-walking sub-agent
   | "application_drafting" // cover-letter / short-answer drafter sub-agent
   | "application_decider" // per-job decider: draft / skip / ask_user verdict per form question + cover letter

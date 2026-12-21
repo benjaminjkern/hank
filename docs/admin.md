@@ -81,7 +81,7 @@ SSE disconnects, the `ApiKeyBlockerModal`, chat-route errors, right-panel render
 
 ```
 browser hook → reportClientEvent() → POST /api/client-events → recordClientEvent() → ClientEvent row
-agent turn → loadRecentClientErrors(sessionId) → <recent-client-errors> block in buildHankSystem()
+agent turn → loadRecentClientErrors(sessionId) → <recent-client-errors> block in buildHankSystem() (sent after the conversation, not in the system prompt)
 ```
 
 - **Client helper** [`reportClientEvent`](../src/client/clientEvents.ts) — fire-and-forget POST (`keepalive`, never throws); payload `{ source, severity?, summary, context? }`.

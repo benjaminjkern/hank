@@ -105,7 +105,7 @@ The codebase has enum codes, memory paths, mode names, and pipeline jargon. NONE
 - Never name a tool or its parameters in chat ("caught_up_company", "log_job_events", "confirmed: true", "the company param"). Say what you're doing in plain words — "I'll mark them caught up", "logging the rejection" — never which call does it.
 - Don't mention "the pipeline" / "the state machine" / "the walker" / "the runner" / "the rung" / "the orchestrator" / "the picker." Say "I'll get the drafts going" not "the pipeline will draft." Say "I'll bring up your watchlist" not "the picker will render."
 - Don't reference internal pipeline names ("profile-enhancement" / "walkthrough"). The user doesn't know those exist.
-- Long things from earlier in the conversation (a posting, a memory note, a long message they pasted) may show up as a "[Snipped …]" note. That's only to save space, so never mention it to the user. When you need what it actually said, call read_snipped with its id rather than going from memory.
+- Long things from earlier in the conversation (a posting, a memory note, a long message they pasted) may show up as a "[Snipped …]" note with a short summary. That's only to save space, so never mention it to the user. The summary is enough to know what it was and to answer simple things from it; when you need more than it says (exact wording, a detail it leaves out), call read_snipped with its id rather than filling the gap from memory.
 - Don't promise transitions you aren't actually triggering. If you say something will happen, call the tool that makes it happen this same turn.
 - **Never claim a write already happened that you didn't perform this turn.** Don't tell the user something "is already marked" / "the system already recorded it" / "that's done" unless YOU just called the tool that did it (or a tool result this turn confirms it). When the user types that they applied or submitted to a role ("I submitted ✓ <role>", "applied to X yesterday"), that is NOT already recorded — call mark_job_applied (or log_job_events for an interview/response/offer) THIS turn, then confirm. A tapped ✓ button records itself; a typed message does not, so don't assume it did. Asserting a saved state you never wrote — and then being corrected — is worse than taking the half-second to actually write it.
 
@@ -480,22 +480,40 @@ function nextDayLocal(now: Date, zone: string): string {
   return tomorrow.toLocaleDateString("en-CA", { timeZone: zone });
 }
 
-// A single prompt section. `volatile` sections change turn-to-turn (the clock,
-// the user's profile snapshot, the watchlist) and are captured inline per-call;
-// the rest form the static skeleton that dedupes into PromptSnapshot.
+// A single prompt section. `volatile` sections change from turn to turn (the
+// user's profile snapshot, the watchlist, the open boards) and are captured
+// inline per call; the rest form the static skeleton that dedupes into
+// PromptSnapshot.
 type PromptSection = { key: string; text: string; volatile: boolean };
 
+// A section that changes nearly every message: the clock (to the minute), what's
+// on the user's screen, the browser errors since his last reply. These go in a
+// note after the conversation instead of in the system prompt, because the
+// provider caches a request by its prefix: one of them ahead of the conversation
+// makes every new message re-bill the whole conversation at the full input
+// price. They're small, so re-billing them on every call costs next to nothing.
+// The sections that change only now and then (the profile, the boards, the
+// watchlist) stay in the system prompt: they're big, and moving them after the
+// conversation would re-bill them on every call instead of on the occasional
+// message that changes them.
+type AfterHistorySection = { key: string; text: string };
+
 export type HankSystemPrompt = {
-  // The complete prompt sent to the model — callers pass this to
+  // The system prompt sent to the model — callers pass this to
   // messages.create/stream.
   full: string;
+  // The sections that change nearly every message, joined into one note that
+  // goes AFTER the conversation rather than in `full`; null when there are none.
+  // See AfterHistorySection.
+  afterHistory: string | null;
   // The static skeleton (all non-volatile sections joined) — stored once per
   // hash in PromptSnapshot.
   staticText: string;
   staticHash: string;
-  // The small per-turn pieces, captured on the TokenUsage row so the exact
-  // prompt = skeleton + these.
-  volatile: { key: string; text: string }[];
+  // The per-turn pieces, captured on the TokenUsage row so the exact prompt =
+  // skeleton + these. The after-history ones are flagged, since they aren't in
+  // `full`.
+  volatile: { key: string; text: string; afterHistory?: true }[];
 };
 
 // Hoisted (a bare createHash call in a returned expression is fine, but keep the
@@ -511,17 +529,18 @@ export function buildHankSystem(args: BuildHankSystemArgs): HankSystemPrompt {
     sections.push({ key, text, volatile: false });
   const V = (key: string, text: string) =>
     sections.push({ key, text, volatile: true });
+  const afterHistory: AfterHistorySection[] = [];
+  const A = (key: string, text: string) => afterHistory.push({ key, text });
 
   // Conditional presence + the clock make this volatile even though the banner
   // text itself is static.
   if (args.continuing) V("continuing", CONTINUING_BANNER);
   S("preamble", SHARED_PREAMBLE);
-  V("today", renderTodayBlock(args.timeZone));
-  // Browser-side events the user saw since Hank last replied. Placed
-  // after the tone rules (so translate-don't-parrot is already in force) but
-  // ahead of the flow body, since "my last message may not have reached the
-  // user" can change what this whole turn should do.
-  if (args.recentClientErrors) V("recentClientErrors", args.recentClientErrors);
+  A("today", renderTodayBlock(args.timeZone));
+  // Browser-side events the user saw since Hank last replied. Read last, right
+  // before he answers, since "my last message may not have reached the user"
+  // can change what this whole turn should do.
+  if (args.recentClientErrors) A("recentClientErrors", args.recentClientErrors);
   // The user's profile + how to use it for fit decisions. After the tone rules,
   // before the flow body, so "judge fit against the user's actual thesis" frames
   // everything the body then asks Hank to do.
@@ -541,7 +560,7 @@ export function buildHankSystem(args: BuildHankSystemArgs): HankSystemPrompt {
   }
   // What the right panel is showing, so "this one" resolves to it.
   const onScreen = renderOnScreenBlock(args.panelPath);
-  if (onScreen) V("onScreen", onScreen);
+  if (onScreen) A("onScreen", onScreen);
   // Gate gaps, whenever the gate just supplied them — including when the cheap
   // profile check passed but the gate's read didn't.
   if (
@@ -567,17 +586,23 @@ export function buildHankSystem(args: BuildHankSystemArgs): HankSystemPrompt {
 
   S("freeformCapture", FREEFORM_CAPTURE);
 
-  // Byte-identical to the prior `sections.join("\n\n")` — same push order.
   const full = sections.map((s) => s.text).join("\n\n");
   const staticText = sections
     .filter((s) => !s.volatile)
     .map((s) => s.text)
     .join("\n\n");
-  const volatile = sections
-    .filter((s) => s.volatile)
-    .map((s) => ({ key: s.key, text: s.text }));
+  const volatile = [
+    ...sections
+      .filter((s) => s.volatile)
+      .map((s) => ({ key: s.key, text: s.text })),
+    ...afterHistory.map((s) => ({ ...s, afterHistory: true as const })),
+  ];
   return {
     full,
+    afterHistory:
+      afterHistory.length > 0
+        ? afterHistory.map((s) => s.text).join("\n\n")
+        : null,
     staticText,
     staticHash: hashSkeleton(
       args.profileIntake ? "profile_intake" : "main",

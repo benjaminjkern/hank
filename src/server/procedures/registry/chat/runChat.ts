@@ -11,8 +11,10 @@
 //      user didn't: a message they sent while this ran names Hank, so a chain
 //      that would end with one still waiting runs him instead.
 //   4. After the last step, file away any stretch of work that ended. Otherwise,
-//      if the conversation has got long, snip its old long blocks down to stubs,
-//      and file it away only if it's still long after that.
+//      if the conversation has got long, snip its old long blocks down to short
+//      summaries, and file it away only if it's still long after that.
+//   5. Write the summaries any long block is still missing, for when it's
+//      snipped — in the background, since nothing waits on them.
 //
 // The run itself — the concurrency claim, the AbortController, the runId, and
 // what a thrown run MEANS — belongs to runtime/runUserMessage.ts, which wraps
@@ -29,6 +31,7 @@ import { flipDueInterviewsToDebrief } from "@/server/entities/jobs/flipDueInterv
 import { hasQueuedMessages } from "@/server/platform/agent/activeRuns";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runWrapSegment } from "@/server/procedures/registry/wrapSegment";
+import { runWriteSnipSummaries } from "@/server/procedures/registry/writeSnipSummaries";
 import { answerWidget } from "@/server/widgets/answerWidget";
 import { nowMs } from "@/shared/utils/now";
 
@@ -48,8 +51,8 @@ const MIN_STEP_BUDGET_MS = 60_000;
 // isn't sent.
 //
 // Past this, everything said so far replays with its long blocks snipped to
-// stubs. Lossless (read_snipped gets any of it back) and cheap (no model call),
-// so it goes first.
+// short summaries. Lossless (read_snipped gets any of it back) and cheap (the
+// summaries get written anyway), so it goes first.
 const SNIP_AT_CHARS = 150_000;
 // Past this, even after snipping, the message ends with a wrap-up although
 // nothing ended — a long free-chat stretch, or one huge walkthrough, would
@@ -136,26 +139,41 @@ export const runChat = procedure(
         ),
       );
       await runWrapSegment({ ...step, subject });
-    } else if (
-      (await settleLongTranscript(step.sessionId)) > LONG_STRETCH_CHARS
-    ) {
+    } else if ((await settleLongTranscript(step)) > LONG_STRETCH_CHARS) {
       await step.say(statusEvent("Tidying up my notes on all that…"));
       await runWrapSegment({ ...step, subject: "long_stretch" });
     }
+
+    // 5. Not awaited, and detached from the run (no signal, no trace): the run
+    // ends without it, and its end doesn't cut it off. After the wrap, so it
+    // doesn't summarize what compaction just dropped.
+    void runWriteSnipSummaries({
+      userId: step.userId,
+      sessionId: step.sessionId,
+      runId: step.runId,
+    });
   },
 );
 
 // Snips the conversation if it has got long, and returns how long it is after
 // that. The snip line is only stored when moving it shortens the replay, so a
 // message with nothing new to snip leaves the cached history alone.
-async function settleLongTranscript(sessionId: string): Promise<number> {
-  const size = await replayedTranscriptChars(sessionId);
+async function settleLongTranscript(step: StepArgs): Promise<number> {
+  const size = await replayedTranscriptChars(step.sessionId);
   if (size <= SNIP_AT_CHARS) return size;
-  const snipped = await replayedTranscriptChars(sessionId, {
+  // What's about to be snipped gets its summary first. A stub that gained one
+  // later would change the replay again, re-billing everything after it.
+  await runWriteSnipSummaries({
+    userId: step.userId,
+    sessionId: step.sessionId,
+    runId: step.runId,
+    trace: step.trace,
+  });
+  const snipped = await replayedTranscriptChars(step.sessionId, {
     snipThroughLatest: true,
   });
   if (snipped >= size) return size;
-  await snipUpToLatestMessage(sessionId);
+  await snipUpToLatestMessage(step.sessionId);
   return snipped;
 }
 

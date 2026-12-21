@@ -572,7 +572,7 @@ function SystemPromptNode({ llm }: { llm: LlmCallInfo }) {
   if (!sp) return null;
   const full = [
     sp.skeleton ?? "(skeleton unavailable)",
-    ...sp.volatile.map((v) => v.text),
+    ...sp.volatile.filter((v) => !v.afterHistory).map((v) => v.text),
   ].join("\n\n");
   return (
     <Node
@@ -584,7 +584,11 @@ function SystemPromptNode({ llm }: { llm: LlmCallInfo }) {
         <Field label="skeleton (deduped)" value={sp.skeleton} />
       )}
       {sp.volatile.map((v) => (
-        <Field key={v.key} label={`volatile · ${v.key}`} value={v.text} />
+        <Field
+          key={v.key}
+          label={`${v.afterHistory ? "after the conversation" : "volatile"} · ${v.key}`}
+          value={v.text}
+        />
       ))}
       {sp.skeleton == null && sp.volatile.length === 0 && (
         <NodeSub>No system-prompt capture for this turn.</NodeSub>
