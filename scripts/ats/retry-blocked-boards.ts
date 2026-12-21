@@ -51,7 +51,7 @@ import { testScrape } from "../../src/server/platform/scrape";
 import { detectAts } from "../../src/server/platform/scrape/ats";
 import { MIN_REAL_JOBS } from "../../src/server/platform/scrape/ats/shared";
 import { probeGenericBoard } from "../../src/server/platform/scrape/generic/genericProbe";
-import { boardIdentifiesCompany } from "../../src/server/platform/scrape/recipe/boardIdentity";
+import { verifyBoardIdentity } from "../../src/server/platform/scrape/recipe/verifyBoardIdentity";
 import { resolveBoardFromCareersPage } from "../../src/server/platform/scrape/resolveBoardFromCareersPage";
 import { runEnrichCompanies } from "../../src/server/procedures/registry/enrichCompanies";
 import { runReconBoard } from "../../src/server/procedures/registry/reconBoard";
@@ -340,7 +340,7 @@ async function tryCompany(args: {
     // The save refuses a board that isn't this company's and stores the
     // refusal; asking the same question here is what keeps the report honest
     // in a dry run too.
-    const identity = boardIdentifiesCompany({
+    const identity = await verifyBoardIdentity({
       companyName: args.companyName,
       boardUrl: args.url,
       sampleJobUrls,

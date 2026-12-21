@@ -77,6 +77,10 @@ export type ResolveBoardResult =
 
 export async function resolveBoardFromCareersPage(
   url: string,
+  // `inferFromPage: false` stops at the boards the page NAMES. For a caller
+  // that runs the full-budget probe on the page itself right after, so the
+  // quick one here would only be the same requests sent twice.
+  opts: { inferFromPage?: boolean } = {},
 ): Promise<ResolveBoardResult> {
   // iCIMS fast path: the URL the hunter landed on is usually the careers site
   // itself, so try its own origin before paying for a page fetch.
@@ -135,10 +139,11 @@ export async function resolveBoardFromCareersPage(
   // Short budget on purpose: this sits on `test_scrape`'s miss path, which the
   // URL hunter calls several times per company, so whatever it costs is paid
   // per TURN. The full-budget probe runs once per company on the scrape path.
-  const probed = await probeGenericBoard(url, {
-    budgetMs: QUICK_PROBE_BUDGET_MS,
-  });
-  if (probed.ok && probed.data.jobs.length >= MIN_REAL_JOBS) {
+  const probed =
+    opts.inferFromPage === false
+      ? null
+      : await probeGenericBoard(url, { budgetMs: QUICK_PROBE_BUDGET_MS });
+  if (probed?.ok && probed.data.jobs.length >= MIN_REAL_JOBS) {
     return {
       ok: true,
       board: {
@@ -155,9 +160,12 @@ export async function resolveBoardFromCareersPage(
     embedded.length > 0
       ? `the board${embedded.length === 1 ? "" : "s"} it links to (${embedded.map((b) => b.boardUrl).join(", ")}) didn't produce ${MIN_REAL_JOBS}+ postings`
       : "it links to no recognized board";
+  const inferred = probed
+    ? `, and the generic probe struck out (tried ${probed.ok ? "everything" : probed.tried.join(", ")})`
+    : "";
   return {
     ok: false,
-    reason: `nothing readable found via ${url}: ${linked}, no iCIMS jobs API answered, and the generic probe struck out (tried ${probed.ok ? "everything" : probed.tried.join(", ")}). The board may be injected by client-side JS that isn't in the static HTML — try a deeper /careers or /jobs page, or web_search "<Company> careers"`,
+    reason: `nothing readable found via ${url}: ${linked}, no iCIMS jobs API answered${inferred}. The board may be injected by client-side JS that isn't in the static HTML — try a deeper /careers or /jobs page, or web_search "<Company> careers"`,
     quietBoards,
     transient,
   };

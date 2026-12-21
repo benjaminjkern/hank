@@ -38,6 +38,12 @@ const SMARTRECRUITERS_POSTING_RE =
 // (GET /postings/{uuid}/configuration on the Application API) is auth-gated
 // (401 without an API key), so fetchSmartRecruitersQuestions returns
 // `unsupported`.
+//
+// The postings list answers 200 with `totalFound: 0` for ANY identifier,
+// whether or not a company holds it, so an empty list alone can't tell a quiet
+// board from a made-up one. The departments list is the endpoint that 404s for
+// an identifier nobody holds, and it is asked only when the list comes back
+// empty.
 const SMARTRECRUITERS_PAGE_LIMIT = 100;
 const SMARTRECRUITERS_MAX_DETAIL_JOBS = 300;
 const SMARTRECRUITERS_DETAIL_CONCURRENCY = 5;
@@ -255,6 +261,18 @@ async function fetchAllSmartRecruiters(
     }
     if (batch.length < SMARTRECRUITERS_PAGE_LIMIT) break;
     offset += SMARTRECRUITERS_PAGE_LIMIT;
+  }
+
+  if (postings.length === 0) {
+    const company = await fetchText(
+      `https://api.smartrecruiters.com/v1/companies/${slug}/departments`,
+      { headers: { Accept: "application/json" } },
+    );
+    if (!company.ok) {
+      return company.status === 404
+        ? { ok: false, error: `smartrecruiters: no job board named "${slug}"` }
+        : boardFetchFailed("smartrecruiters company", company);
+    }
   }
 
   const jobs: ScrapedJob[] = [];

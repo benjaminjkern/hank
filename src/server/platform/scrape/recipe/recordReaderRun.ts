@@ -11,8 +11,8 @@ import { boardMatchKey } from "@/server/platform/scrape/recipe/matchKey";
 import type { BoardRecipe } from "@/server/platform/scrape/recipe/types";
 import { nowDate } from "@/shared/utils/now";
 
-import { boardIdentifiesCompany } from "./boardIdentity";
 import { nextHealth, type ReaderRunOutcome } from "./readerHealth";
+import { verifyBoardIdentity } from "./verifyBoardIdentity";
 
 export type LoadedBoardReader = {
   id: string;
@@ -28,7 +28,7 @@ export type LoadedBoardReader = {
 // a board a one-time cost per BOARD rather than per company.
 export async function saveBoardReader(args: {
   // Whose board the caller believes this is — checked against the board before
-  // a recipe is stored (boardIdentity.ts). Pointing a company at the saved
+  // a recipe is stored (verifyBoardIdentity.ts). Pointing a company at the saved
   // reader is the caller's write: entities/companies/saveCompanyBoardReader.ts.
   companyName: string;
   sourceUrl: string;
@@ -51,7 +51,7 @@ export async function saveBoardReader(args: {
   // path, recon, and the operator backfill) and a reader that reads someone
   // else's board is not a thing any of them may store.
   if (args.recipe) {
-    const identity = boardIdentifiesCompany({
+    const identity = await verifyBoardIdentity({
       companyName: args.companyName,
       boardUrl: args.sourceUrl,
       ...(args.sampleJobUrls ? { sampleJobUrls: args.sampleJobUrls } : {}),

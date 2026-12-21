@@ -1,7 +1,8 @@
 // Offline regression for the scraper's pure decisions: does an array of
 // objects look like a list of job postings and which key holds what, whose
-// board is this, which postings belong to it, and which board does a URL or a
-// careers page point at?
+// board is this, which postings belong to it, which board does a URL or a
+// careers page point at, and does a company's reader still belong to the board
+// it is being pointed at?
 //
 // No network, no DB, no LLM, no `.env` — free to run, and the fastest signal we
 // have on the piece where a mistake is SILENT. A false positive here doesn't
@@ -11,6 +12,7 @@
 //
 //   pnpm ats:jobshape
 
+import { companyBoardFields } from "../../src/server/entities/companies/companyBoardFields";
 import {
   detectAts,
   findEmbeddedBoards,
@@ -29,10 +31,12 @@ import { outlineOf } from "../../src/server/platform/scrape/generic/outline";
 import { boardPathScope } from "../../src/server/platform/scrape/generic/sitemap";
 import {
   boardIdentifiesCompany,
+  boardNamesCompany,
   hostNamesCompany,
 } from "../../src/server/platform/scrape/recipe/boardIdentity";
 import { findElements } from "../../src/server/platform/scrape/recipe/fields";
 import { validateRecipeRun } from "../../src/server/platform/scrape/recipe/validate";
+import { pageTitleOf } from "../../src/server/platform/scrape/recipe/verifyBoardIdentity";
 
 import type { BoardRecipe } from "../../src/server/platform/scrape/recipe/types";
 import type { ScrapedJob } from "../../src/server/platform/scrape/types";
@@ -335,6 +339,8 @@ const IDENTITY_CASES: Array<{
   name: string;
   url: string;
   samples?: string[];
+  // What the board's own page is titled.
+  title?: string;
   accept: boolean;
 }> = [
   { name: "Betches Media", url: "https://careers.betches.com/", accept: true },
@@ -379,6 +385,35 @@ const IDENTITY_CASES: Array<{
     url: "https://jobs.example-aggregator.com/jobs",
     accept: false,
   },
+  // One company's page on a multi-tenant board: the address is an account id,
+  // and the page's own title is the only place the company is named.
+  {
+    name: "Downtown Seattle Association",
+    url: "https://recruiting.paylocity.com/Recruiting/Jobs/All/a2b85506-9b07-4508-bd3f-e7c371da4f68",
+    title: "Downtown Seattle Association - Job Opportunities",
+    accept: true,
+  },
+  // A title has to carry the WHOLE name. One word of it turns up by
+  // coincidence on a board that lists everyone in town, and a parent's board
+  // carries the parent's name, not the sub-brand's.
+  {
+    name: "Downtown Seattle Association",
+    url: "https://jobs.example-aggregator.com/jobs",
+    title: "Seattle Jobs - every employer hiring in Seattle",
+    accept: false,
+  },
+  {
+    name: "Meta Reality Labs",
+    url: "https://careers.example-parent.com/jobs",
+    title: "Meta Careers",
+    accept: false,
+  },
+  {
+    name: "Whym",
+    url: "https://worklatam.com/jobs",
+    title: "Work LatAm | Remote jobs in Latin America",
+    accept: false,
+  },
 ];
 
 function runIdentityChecks(): { pass: number; fail: number } {
@@ -389,14 +424,38 @@ function runIdentityChecks(): { pass: number; fail: number } {
       companyName: c.name,
       boardUrl: c.url,
       ...(c.samples ? { sampleJobUrls: c.samples } : {}),
+      ...(c.title ? { pageTitle: c.title } : {}),
     });
+    const where = c.title ? ` (titled "${c.title}")` : "";
     if (r.ok === c.accept) {
       pass++;
-      console.log(`  PASS  ${c.name} — ${r.ok ? "accepted" : "rejected"}`);
+      console.log(
+        `  PASS  ${c.name}${where} — ${r.ok ? "accepted" : "rejected"}`,
+      );
     } else {
       fail++;
       console.log(
-        `  FAIL  ${c.name} — ${r.ok ? "accepted" : "rejected"}, expected ${c.accept ? "accept" : "reject"}`,
+        `  FAIL  ${c.name}${where} — ${r.ok ? "accepted" : "rejected"}, expected ${c.accept ? "accept" : "reject"}`,
+      );
+    }
+  }
+  const TITLE_CASES: Array<{ html: string; title: string | null }> = [
+    {
+      html: "<html><head><title>\n  Acme &amp; Co - Careers\n</title></head></html>",
+      title: "Acme & Co - Careers",
+    },
+    { html: "<html><head><title></title></head><body/></html>", title: null },
+    { html: '{"jobs":[]}', title: null },
+  ];
+  for (const c of TITLE_CASES) {
+    const got = pageTitleOf(c.html);
+    if (got === c.title) {
+      pass++;
+      console.log(`  PASS  page title → ${JSON.stringify(got)}`);
+    } else {
+      fail++;
+      console.log(
+        `  FAIL  page title → ${JSON.stringify(got)}, expected ${JSON.stringify(c.title)}`,
       );
     }
   }
@@ -461,6 +520,141 @@ function runOwnHostChecks(): { pass: number; fail: number } {
       fail++;
       console.log(
         `  FAIL  ${c.name} on ${host} — ${got ? "own host" : "not theirs alone"}, expected ${c.own ? "own host" : "not theirs alone"}`,
+      );
+    }
+  }
+  return { pass, fail };
+}
+
+// Whether a board that READS mentions the company being hunted — in its address
+// or in the name it gives itself. The answer is only ever advice to the URL
+// hunter, so both directions cost something: a miss on a board that plainly is
+// theirs spends a turn re-checking it, and a hit on someone else's says nothing
+// when it should have said "look again".
+const BOARD_NAME_CASES: Array<{
+  name: string;
+  url: string;
+  boardSays?: string;
+  named: boolean;
+}> = [
+  {
+    name: "Hightouch",
+    url: "https://jobs.ashbyhq.com/hightouch-inc",
+    named: true,
+  },
+  // The slug is an abbreviation; the board's own name carries it.
+  {
+    name: "Runway",
+    url: "https://jobs.ashbyhq.com/rw-ml",
+    boardSays: "Runway ML",
+    named: true,
+  },
+  {
+    name: "Hugging Face",
+    url: "https://apply.workable.com/huggingface",
+    named: true,
+  },
+  // Nothing in the name is distinctive enough to look for, so nothing is said.
+  { name: "IBM", url: "https://boards.greenhouse.io/acme", named: true },
+  {
+    name: "Global Media Group",
+    url: "https://jobs.lever.co/acme",
+    named: true,
+  },
+  // A sibling brand's board, and a parent's: both read fine and neither
+  // mentions the company that was asked about.
+  {
+    name: "Instagram",
+    url: "https://www.metacareers.com/jobs",
+    boardSays: "Meta",
+    named: false,
+  },
+  {
+    name: "Arbor Financial",
+    url: "https://jobs.ashbyhq.com/timberline",
+    boardSays: "Timberline Forestry",
+    named: false,
+  },
+];
+
+function runBoardNameChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of BOARD_NAME_CASES) {
+    const got = boardNamesCompany({
+      companyName: c.name,
+      boardUrl: c.url,
+      ...(c.boardSays ? { boardCompanyName: c.boardSays } : {}),
+    });
+    const said = (named: boolean) => (named ? "named" : "not named");
+    if (got === c.named) {
+      pass++;
+      console.log(`  PASS  ${c.name} on ${c.url} — ${said(got)}`);
+    } else {
+      fail++;
+      console.log(
+        `  FAIL  ${c.name} on ${c.url} — ${said(got)}, expected ${said(c.named)}`,
+      );
+    }
+  }
+  return { pass, fail };
+}
+
+// What writing a company's board URL does to its reader link. A reader is what
+// was learned about ONE board, so it survives only a rewrite of that same
+// board; pointed anywhere else, the link has to go.
+const READER_LINK_CASES: Array<{
+  what: string;
+  sourceUrl: string;
+  currentReaderMatchKey: string | null;
+  keepsReader: boolean;
+}> = [
+  {
+    what: "the board the reader was learned for",
+    sourceUrl: "https://acme.com/careers/open-roles",
+    currentReaderMatchKey: "https://acme.com/careers",
+    keepsReader: true,
+  },
+  {
+    what: "the same board, spelled in another case",
+    sourceUrl: "https://Acme.com/Careers",
+    currentReaderMatchKey: "https://acme.com/careers",
+    keepsReader: true,
+  },
+  {
+    what: "a move from their own site to a wired board",
+    sourceUrl: "https://jobs.ashbyhq.com/acme",
+    currentReaderMatchKey: "https://acme.com/careers",
+    keepsReader: false,
+  },
+  {
+    what: "another page on the same host",
+    sourceUrl: "https://acme.com/jobs",
+    currentReaderMatchKey: "https://acme.com/careers",
+    keepsReader: false,
+  },
+  {
+    what: "a company with no reader yet",
+    sourceUrl: "https://acme.com/careers",
+    currentReaderMatchKey: null,
+    keepsReader: false,
+  },
+];
+
+function runReaderLinkChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of READER_LINK_CASES) {
+    const fields = companyBoardFields(c);
+    const keeps = !("boardReaderId" in fields);
+    const said = (k: boolean) => (k ? "link kept" : "link cleared");
+    if (keeps === c.keepsReader) {
+      pass++;
+      console.log(`  PASS  ${c.what} — ${said(keeps)}`);
+    } else {
+      fail++;
+      console.log(
+        `  FAIL  ${c.what} — ${said(keeps)}, expected ${said(c.keepsReader)}`,
       );
     }
   }
@@ -1063,6 +1257,16 @@ function main(): void {
   const ownHost = runOwnHostChecks();
   pass += ownHost.pass;
   fail += ownHost.fail;
+
+  console.log("\nboard names the company (advice to the hunter)\n");
+  const boardName = runBoardNameChecks();
+  pass += boardName.pass;
+  fail += boardName.fail;
+
+  console.log("\nreader link follows the board\n");
+  const readerLink = runReaderLinkChecks();
+  pass += readerLink.pass;
+  fail += readerLink.fail;
 
   console.log("\nposting ownership (recipe validation)\n");
   const validation = runValidationChecks();

@@ -6,19 +6,20 @@
 // user-independent Company columns, so a second user adding the same company
 // reuses the work.
 //
-// This chain does NOT scrape, upsert jobs, prescan, or land a company status —
-// pulling roles in is a separate step that runs AFTER a company is enriched
-// (`scrape_jobs_for_company`, or the walkthrough on entry). Folding them
-// together is what made five near-identical enrich paths drift apart.
+// This chain pulls NO roles in: it doesn't upsert jobs, prescan, or land a
+// working status — that is a separate step that runs AFTER a company is
+// enriched (`scrape_jobs_for_company`, or the walkthrough on entry). Folding
+// them together is what made five near-identical enrich paths drift apart.
+// What it does do is READ the board it is about to commit (readHuntedBoard),
+// because "where their board lives" is only a fact once something has read it.
 
 import { prisma } from "@/server/db/prisma";
-import { CompanyBlockReason } from "@/server/generated/prisma/client";
+import { saveCompanyBoardReader } from "@/server/entities/companies/saveCompanyBoardReader";
+import {
+  BoardReaderOrigin,
+  CompanyBlockReason,
+} from "@/server/generated/prisma/client";
 import type { RunContext } from "@/server/platform/runContext";
-import { testScrape } from "@/server/platform/scrape";
-import { detectAts } from "@/server/platform/scrape/ats";
-import { MIN_REAL_JOBS } from "@/server/platform/scrape/ats/shared";
-import { withScrapeSignal } from "@/server/platform/scrape/scrapeSignal";
-import { runReconBoard } from "@/server/procedures/registry/reconBoard";
 import { runVerifyCompanyLogo } from "@/server/procedures/registry/verifyCompanyLogo";
 import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
 import { companyBasicInfoSubAgent } from "@/server/subagents/registry/companyBasicInfo";
@@ -27,6 +28,7 @@ import { companyLogoUrl } from "@/shared/companyLogo";
 
 import { applyLogoVerdict } from "./applyLogoVerdict";
 import { commitHuntedUrl, type CommittedCompany } from "./commitHuntedUrl";
+import { readHuntedBoard, type LearnedReader } from "./readHuntedBoard";
 import { beginHunting, clearHunting, markBlocked } from "./statusWrites";
 
 import type { CompanyEnrichResult, CompanyToEnrich } from "./types";
@@ -110,11 +112,8 @@ async function runChain(
   // `force` short-circuits the flag rather than clearing it — the chain re-stamps
   // both flags on the way through, so nulling them first would only widen the
   // window where a concurrent reader sees an un-enriched company.
-  const picked = company.resolved ?? null;
-  if (picked || args.force || !row.basicInfoHuntedAt) {
-    const huntResult = picked
-      ? ({ ok: true, found: picked } as const)
-      : await hunt(company, row, args);
+  if (company.resolved || args.force || !row.basicInfoHuntedAt) {
+    const huntResult = await hunt(company, row, args);
     if (!huntResult.ok) return huntResult.result;
 
     const committed = await commitHuntedUrl({
@@ -130,6 +129,24 @@ async function runChain(
     logoVerifiedAt = committed.logoVerifiedAt;
     mergedIntoExisting = committed.mergedIntoExisting;
     hunted = true;
+
+    // The plan that proved the board reads is worth keeping: the first sync
+    // becomes one fetch instead of the whole discovery fan-out. Not after a
+    // merge — the row that already held the board has its own reader. Losing
+    // the save loses only that shortcut, so it never fails the chain.
+    if (huntResult.learnedReader && !mergedIntoExisting) {
+      try {
+        await saveCompanyBoardReader({
+          companyId,
+          sourceUrl: committed.sourceUrl,
+          recipe: huntResult.learnedReader.recipe,
+          origin: BoardReaderOrigin.PROBE,
+          sampleJobUrls: huntResult.learnedReader.sampleJobUrls,
+        });
+      } catch (err) {
+        console.warn(`[enrichCompanies] reader save failed for ${name}:`, err);
+      }
+    }
   }
 
   // ── Logo: is the mark we'd render actually theirs? ──
@@ -178,20 +195,61 @@ type HuntFound = {
   longNotes?: string | null;
 };
 
-// Run the URL hunter. Either yields the payload to commit, or ends the chain —
-// the outcomes with nothing to commit differ in who cleans up after them.
+type Hunted =
+  | { ok: true; found: HuntFound; learnedReader: LearnedReader | null }
+  | { ok: false; result: CompanyEnrichResult };
+
+// What the hunter — or the user's pick between two same-named companies — says
+// about ONE url. None of it is committed on say-so: reading that URL is what
+// turns it into a board, and the claim decides what the read has to show.
+type BoardClaim = {
+  // Null when the hunt gave up without a page worth trying.
+  boardUrl: string | null;
+  // Who the company is, which rides along whatever the read finds. A blank
+  // description is honest when the hunt never worked it out; a later enrich
+  // fills it.
+  identity: Omit<HuntFound, "sourceUrl">;
+  // The company's own site led to this board and it is quiet, so reading it at
+  // all is the proof. Any other claim has to show real postings — a board the
+  // hunt reported working, or gave up on, is held to the same bar.
+  quietIsEnough: boolean;
+  // What a board that couldn't be reached this minute means for the claim.
+  //   "commit": it is of a WORKING board, checked a moment ago by the hunt's
+  //     own tool, and a bad minute neither confirms nor refutes that.
+  //   "retry": the read is the only evidence there is — a quiet board, or one
+  //     the hunt gave up on — so without it the row is left exactly as a failed
+  //     lookup leaves it and the next try is clean.
+  ifUnreachable: "commit" | "retry";
+  // Shown to the user as why the company is set aside when nothing reads it.
+  unreadableNote: string;
+};
+
+const FOUND_BUT_UNREADABLE =
+  "I found their careers page but couldn't read any openings off it.";
+
+// Work out where the company's board is. Either yields the payload to commit,
+// or ends the chain — the outcomes with nothing to commit differ in who cleans
+// up after them.
 async function hunt(
   company: CompanyToEnrich,
   row: CompanyRow,
   args: EnrichOneArgs,
-): Promise<
-  { ok: true; found: HuntFound } | { ok: false; result: CompanyEnrichResult }
-> {
-  const stop = (outcome: CompanyEnrichResult["outcome"]) =>
-    ({
-      ok: false,
-      result: { companyId: company.companyId, name: row.name, outcome },
-    }) as const;
+): Promise<Hunted> {
+  const stop = (outcome: CompanyEnrichResult["outcome"]): Hunted => ({
+    ok: false,
+    result: { companyId: company.companyId, name: row.name, outcome },
+  });
+
+  if (company.resolved) {
+    const { sourceUrl, ...identity } = company.resolved;
+    return await settleClaim(company, row, args, {
+      boardUrl: sourceUrl,
+      identity,
+      quietIsEnough: false,
+      ifUnreachable: "commit",
+      unreadableNote: FOUND_BUT_UNREADABLE,
+    });
+  }
 
   const hunter = await runSubAgent(
     companyBasicInfoSubAgent,
@@ -207,8 +265,6 @@ async function hunt(
   // retry is a retry, not a revive.
   if (!hunter.ok) return stop({ kind: "hunter_failed", error: hunter.error });
   const output = hunter.output;
-
-  if (output.outcome === "found") return { ok: true, found: output };
 
   // Needs a human: guessing which of several real companies was meant is the
   // exact bug this outcome exists to prevent. No status write — the caller has
@@ -236,75 +292,83 @@ async function hunt(
     });
   }
 
-  // What's left is a claim about one URL — "this is their board and it's
-  // quiet", or "this is the closest I got and it wouldn't read" — and either is
-  // settled by reading that URL rather than by taking the hunter's word for it.
-  const boardUrl =
-    output.outcome === "no_openings"
-      ? output.sourceUrl
-      : output.bestCandidateUrl;
-  const reason =
-    output.outcome === "no_openings"
-      ? "I found their careers page but couldn't read any openings off it."
-      : output.reason;
-  const foundAt = (sourceUrl: string): { ok: true; found: HuntFound } => ({
-    ok: true,
-    // The hunter's own identity findings ride along; a blank description is
-    // honest when it never worked out who they are, and a later enrich fills it.
-    found: {
-      sourceUrl,
-      canonicalName: output.canonicalName ?? row.name,
-      shortDescription: output.shortDescription ?? "",
+  if (output.outcome === "cannot_scrape") {
+    // The page it got furthest with is the ONLY moment recon can reach a
+    // company whose board nothing recognizes: giving up here writes no
+    // sourceUrl, and every later escalation is keyed on having one.
+    return await settleClaim(company, row, args, {
+      boardUrl: output.bestCandidateUrl,
+      identity: {
+        canonicalName: output.canonicalName ?? row.name,
+        shortDescription: output.shortDescription ?? "",
+        longNotes: output.longNotes,
+      },
+      quietIsEnough: false,
+      ifUnreachable: "retry",
+      unreadableNote: output.reason,
+    });
+  }
+
+  return await settleClaim(company, row, args, {
+    boardUrl: output.sourceUrl,
+    identity: {
+      canonicalName: output.canonicalName,
+      shortDescription: output.shortDescription,
       longNotes: output.longNotes,
     },
+    quietIsEnough: output.outcome === "no_openings",
+    ifUnreachable: output.outcome === "found" ? "commit" : "retry",
+    unreadableNote: FOUND_BUT_UNREADABLE,
+  });
+}
+
+// Read the URL a claim is about, and turn what the read found into either the
+// payload to commit or the end of the chain.
+async function settleClaim(
+  company: CompanyToEnrich,
+  row: CompanyRow,
+  args: EnrichOneArgs,
+  claim: BoardClaim,
+): Promise<Hunted> {
+  const stop = (outcome: CompanyEnrichResult["outcome"]): Hunted => ({
+    ok: false,
+    result: { companyId: company.companyId, name: row.name, outcome },
+  });
+  const commitAt = (
+    sourceUrl: string,
+    learnedReader: LearnedReader | null,
+  ): Hunted => ({
+    ok: true,
+    found: { ...claim.identity, sourceUrl },
+    learnedReader,
   });
 
-  if (boardUrl && detectAts(boardUrl)) {
-    const read = await withScrapeSignal(args.signal, () =>
-      testScrape(boardUrl),
-    );
-    args.signal?.throwIfAborted();
-    // A quiet board is this company's on the hunter's say-so that their own
-    // site led to it. One it gave up on has to carry real postings, the same
-    // bar as a board it reported found.
-    if (
-      read.ok &&
-      (output.outcome === "no_openings" || read.jobCount >= MIN_REAL_JOBS)
-    ) {
-      return foundAt(read.boardUrl);
-    }
-    // Rate limited, or down for a minute. That is about the minute, so the row
-    // is left exactly as a failed lookup leaves it and the next try is clean.
-    if (!read.ok && read.transient) {
-      return stop({
-        kind: "hunter_failed",
-        error: `their board couldn't be reached: ${read.error}`,
-      });
-    }
-    // A board we already have a reader for, and the reader came back empty:
-    // there is no better read-plan to work out, so recon has nothing to add.
-  } else if (boardUrl) {
-    // Last chance before the company is set aside. This is the ONLY moment
-    // recon can reach a company whose board nothing recognizes: giving up here
-    // writes no sourceUrl, and every later escalation (the scrape paths, the
-    // backfill script) is keyed on having one — so without this branch such a
-    // company is BLOCKED permanently, unreachable by anything downstream.
-    const recon = await runReconBoard({
+  if (claim.boardUrl) {
+    const read = await readHuntedBoard({
       ...args,
       companyId: company.companyId,
-      companyName: output.canonicalName ?? row.name,
-      sourceUrl: boardUrl,
+      companyName: claim.identity.canonicalName,
+      boardUrl: claim.boardUrl,
+      quietIsEnough: claim.quietIsEnough,
     });
-    // Recon proved the board readable, so the page the hunter gave up on IS
-    // this company's board — commit it exactly as a found one.
-    if (recon.kind === "learned") return foundAt(boardUrl);
+    if (read.kind === "reads") {
+      return commitAt(read.sourceUrl, read.learnedReader);
+    }
+    if (read.kind === "unreachable") {
+      return claim.ifUnreachable === "commit"
+        ? commitAt(claim.boardUrl, null)
+        : stop({
+            kind: "hunter_failed",
+            error: `their board couldn't be reached: ${read.error}`,
+          });
+    }
   }
 
   await markBlocked({
     companyId: company.companyId,
     userId: args.userId,
     blockReason: CompanyBlockReason.CANNOT_SCRAPE,
-    blockNote: reason,
+    blockNote: claim.unreadableNote,
   });
-  return stop({ kind: "cannot_scrape", reason });
+  return stop({ kind: "cannot_scrape", reason: claim.unreadableNote });
 }

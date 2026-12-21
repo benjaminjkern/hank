@@ -37,7 +37,7 @@ import type {
 import type { AnyToolDef } from "@/server/tools/lib/types";
 import { fetchUrlTool } from "@/server/tools/registry/fetchUrl";
 import { probeAtsTool } from "@/server/tools/registry/probeAts";
-import { testScrapeTool } from "@/server/tools/registry/testScrape";
+import { testScrapeToolFor } from "@/server/tools/registry/testScrape";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
@@ -257,9 +257,9 @@ export const companyBasicInfoSubAgent: SubAgentDef<
   maxTurns: MAX_TURNS,
   system: buildSystemPrompt,
   userContent: buildInitialUserContent,
-  readTools: [
+  readTools: (input) => [
     probeAtsTool as AnyToolDef,
-    testScrapeTool as AnyToolDef,
+    testScrapeToolFor({ companyName: input.companyName }) as AnyToolDef,
     fetchUrlTool as AnyToolDef,
   ],
   serverTools: [
@@ -384,7 +384,7 @@ If the input includes a **candidate board URL**, the discovery step already foun
 # Strategy (in order — escalate when the previous step fails)
 
 1. **Probe the slug-guessable ATSes deterministically — call \`probe_ats\` FIRST.** Pass the company name and, if you know it (from extraContext, a candidate URL, or a web_search), the website \`domain\`. It tries the obvious name-derived slugs AND domain-style ones (Ashby's \`qdrant.tech\`) across greenhouse / lever / ashby / teamtailor / gem in parallel — free, deterministic, no LLM, no web_search. This replaces guessing slugs by hand for the easy cases. If you still want to hand-test a slug \`probe_ats\` didn't generate (an odd abbreviation, "Cognition Labs" → \`cognition-labs\`), use **test_scrape** — also free for ATS URLs.
-   **Validation gate (CRITICAL for short/generic names):** \`probe_ats\` and \`test_scrape\` only confirm a board produces jobs — NOT that it's the *right* company's board. When a hit returns jobs, check that the ATS board header / companyName / a sample job title matches the company you were sent to find. If the board header says "Arbor — sustainable forestry tooling" but your disambiguation showed the target Arbor is a fintech, that's a collision — move on. Reporting outcome=found on a collision is the failure mode this gate prevents. (Note: \`probe_ats\` can surface MULTIPLE boards for a generic name; if two of them are clearly different real companies and the context doesn't tell you which the user meant, that's the ambiguous case — see below.)
+   **Validation gate (CRITICAL for short/generic names):** \`probe_ats\` and \`test_scrape\` only confirm a board produces jobs — NOT that it's the *right* company's board. When a hit returns jobs, check that the ATS board header / companyName / a sample job title matches the company you were sent to find. If the board header says "Arbor — sustainable forestry tooling" but your disambiguation showed the target Arbor is a fintech, that's a collision — move on. Reporting outcome=found on a collision is the failure mode this gate prevents. A \`test_scrape\` result that ends with a **Whose board** note is telling you the board never mentions the company you were sent to find — do the check it describes before you report that board; the note is a reason to look, not a verdict either way. (Note: \`probe_ats\` can surface MULTIPLE boards for a generic name; if two of them are clearly different real companies and the context doesn't tell you which the user meant, that's the ambiguous case — see below.)
 
 2. **web_search** for the company's ATS. Queries like:
    - \`"<Company Name>" careers greenhouse OR lever OR ashby OR workable\`
