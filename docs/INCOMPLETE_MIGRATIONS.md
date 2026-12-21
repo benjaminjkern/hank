@@ -21,13 +21,6 @@ These are refactors where the code moved but the rows didn't. Each is a "lazy ba
 - Draft usage tracking is gone entirely — the `*UsedAt` columns that replaced this event were themselves dropped in `20260729120000_drop_draft_used_at`. The events remain and nothing reads them.
 - **Remaining:** decide delete-vs-keep-as-history. If keep, this moves to section C (accepted history) and stops being a migration. If delete: remove the 485 rows → drop the enum value → remove from [schema.prisma:471](../prisma/schema.prisma#L471).
 
-### A5. Companies set aside before the readers could read them — 10 companies not re-hunted (counted 2026-12-21)
-
-- The scrape layer reads more than it did when these rows were written — a board named on a careers page, Workday's second host, Netflix through Eightfold, an Ashby board with its API switched off, a server-rendered list of links — and a hunt now tells "no board at all" (`NO_PUBLIC_BOARD` / `NO_OWN_BOARD`) apart from "couldn't read it" (`CANNOT_SCRAPE`). None of that reaches a company that is already `BLOCKED`: nothing re-examines one on its own, so each keeps the reason it was given by the older code until a user revives it by hand.
-- **Done so far:** the `NO_PUBLIC_BOARD` migration is applied, and [`retry-blocked-boards.ts`](../scripts/ats/retry-blocked-boards.ts) has been run over all 148 companies that were `BLOCKED` with `CANNOT_SCRAPE` / `AUTH_WALLED` — the free pass, then `--recon --apply`. 41 were revived onto a board that reads and 33 were re-marked as having no board. The 74 still at `CANNOT_SCRAPE` (79 watchlist rows, 53 with no URL on file) were looked at again and still can't be read — their board needs a browser, or runs on software nothing reads yet — so for all but the 10 below that reason is now a current one.
-- **What still depends on it:** 10 companies that run did not re-hunt. Each has roles on file or a second watcher, and a hunt that landed on a board another company row already held could not carry those across when the run was made. It can now ([`mergeCompanies`](../src/server/entities/companies/mergeCompanies.ts)), and the script no longer skips them.
-- **Remaining:** run `pnpm tsx scripts/ats/retry-blocked-boards.ts --recon --apply` once more (paid, against prod). Delete this entry when that run has nothing left to re-hunt.
-
 ---
 
 ## B. Chat-history compat readers — mostly legitimate, but audit them
