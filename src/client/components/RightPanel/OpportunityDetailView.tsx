@@ -3,12 +3,12 @@
 import { useState } from "react";
 import styled from "styled-components";
 
-import { useChatStore } from "@/client/chatStore";
 import { Button } from "@/client/components/ui/Button";
 import { Card } from "@/client/components/ui/Card";
 import { eased, pressable } from "@/client/components/ui/interaction";
 import { Pill, StatusPill } from "@/client/components/ui/Pill";
 import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { panelLink } from "@/client/panelLink";
 import {
   statusLabel,
   closedActionLabel,
@@ -169,8 +169,6 @@ export function OpportunityDetailView({
 }: {
   opportunity: FocusedOpportunityView;
 }) {
-  const viewJob = useChatStore((s) => s.viewJob);
-
   const additionalContacts = opportunity.primaryContact
     ? opportunity.contacts.filter(
         (c) => c.id !== opportunity.primaryContact!.id,
@@ -207,9 +205,10 @@ export function OpportunityDetailView({
           <SubLine>
             Spawned from your application to{" "}
             <CompanyLink
-              onClick={() =>
-                void viewJob(opportunity.sourceJobInteraction!.jobId)
-              }
+              {...panelLink({
+                mode: "job-detail",
+                jobId: opportunity.sourceJobInteraction.jobId,
+              })}
             >
               {opportunity.sourceJobInteraction.title} @{" "}
               {opportunity.sourceJobInteraction.companyName ?? "(no company)"}
@@ -243,17 +242,10 @@ export function OpportunityDetailView({
           <Hint>No roles pitched yet.</Hint>
         ) : (
           pipelineJobs.map((ji) => (
-            <JobCardEntry
-              key={ji.jobInteractionId}
-              job={ji}
-              onPickJob={(jobId) => void viewJob(jobId)}
-            />
+            <JobCardEntry key={ji.jobInteractionId} job={ji} />
           ))
         )}
-        <ClosedJobsSection
-          jobs={skippedJobs}
-          onPickJob={(jobId) => void viewJob(jobId)}
-        />
+        <ClosedJobsSection jobs={skippedJobs} />
       </Section>
 
       {opportunity.notes && (
@@ -279,15 +271,9 @@ export function OpportunityDetailView({
 }
 
 // One role inside the lead — a regular JobInteraction with opportunityId set.
-// Clicking opens the standard JobDetailView via viewJob(jobId), unifying
-// pitched-role triage with the normal job pipeline.
-function JobCardEntry({
-  job,
-  onPickJob,
-}: {
-  job: OpportunityJobView;
-  onPickJob: (jobId: string) => void;
-}) {
+// Clicking opens the standard job page, unifying pitched-role triage with the
+// normal job pipeline.
+function JobCardEntry({ job }: { job: OpportunityJobView }) {
   const now = nowMs();
   const timingCaption =
     job.status === "APPLIED" && job.appliedAt
@@ -300,7 +286,7 @@ function JobCardEntry({
     timingCaption,
   ].filter(Boolean);
   return (
-    <RoleCard onClick={() => onPickJob(job.jobId)}>
+    <RoleCard {...panelLink({ mode: "job-detail", jobId: job.jobId })}>
       <div>
         <RoleTitleLine>{job.title}</RoleTitleLine>
         {subParts.length > 0 && <RoleSub>{subParts.join(" · ")}</RoleSub>}
@@ -318,13 +304,7 @@ function JobCardEntry({
 // Collapsible section listing declined/closed roles inside the lead. Mirrors
 // CompanyContextView's "Show skipped" pattern: hidden by default, surfaces
 // the closeReason chip on each row, and explains *why* via closeNote when set.
-function ClosedJobsSection({
-  jobs,
-  onPickJob,
-}: {
-  jobs: OpportunityJobView[];
-  onPickJob: (jobId: string) => void;
-}) {
+function ClosedJobsSection({ jobs }: { jobs: OpportunityJobView[] }) {
   const [showClosed, setShowClosed] = useState(false);
   if (jobs.length === 0) return null;
   return (
@@ -337,7 +317,7 @@ function ClosedJobsSection({
           {jobs.map((j) => (
             <RoleCard
               key={j.jobInteractionId}
-              onClick={() => onPickJob(j.jobId)}
+              {...panelLink({ mode: "job-detail", jobId: j.jobId })}
             >
               <div>
                 <RoleTitleLine>{j.title}</RoleTitleLine>

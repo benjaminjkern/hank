@@ -3,6 +3,7 @@ import styled from "styled-components";
 import type { DashboardOpportunity } from "@/client/chatStore";
 import { eased } from "@/client/components/ui/interaction";
 import { StatusPill } from "@/client/components/ui/Pill";
+import { panelLink } from "@/client/panelLink";
 import {
   appliedTierBadge,
   closedActionLabel,
@@ -100,12 +101,8 @@ const RolePills = styled.div`
 
 export function OpportunityRow({
   opportunity,
-  onPickLead,
-  onPickJob,
 }: {
   opportunity: DashboardOpportunity;
-  onPickLead: () => void;
-  onPickJob: (jobId: string) => void;
 }) {
   const metaParts: string[] = [];
   if (opportunity.primaryContact) {
@@ -126,7 +123,12 @@ export function OpportunityRow({
 
   return (
     <Group>
-      <OppGroupHeader onClick={onPickLead}>
+      <OppGroupHeader
+        {...panelLink({
+          mode: "opportunity-detail",
+          opportunityId: opportunity.opportunityId,
+        })}
+      >
         <OppGroupLabelRow>
           <OppGroupLabel>{opportunity.label}</OppGroupLabel>
           <StatusPill $status={opportunity.status}>
@@ -161,7 +163,7 @@ export function OpportunityRow({
                 <ListRow
                   key={j.jobInteractionId}
                   $muted={muted}
-                  onClick={() => onPickJob(j.jobId)}
+                  {...panelLink({ mode: "job-detail", jobId: j.jobId })}
                 >
                   <RowMain>
                     <RoleTitle>{j.title}</RoleTitle>

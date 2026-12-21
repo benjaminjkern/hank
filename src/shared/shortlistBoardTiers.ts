@@ -1,7 +1,7 @@
 // The shortlist board's tier vocabulary — what groups a board has, in what
 // order, and which of them a commit CLOSES.
 //
-// It lives in `lib/` because both sides need the same answer as a VALUE: the
+// It lives in `shared/` because both sides need the same answer as a VALUE: the
 // panel draws the groups, and the chat line that introduces a board tallies them
 // the same way (quoting the ranker's own count said "1 I'd pass on" beside a
 // pile of forty, since the ranker never saw the roles the earlier passes had
@@ -13,6 +13,8 @@
 // Nothing but `pnpm run build` catches that: tsc resolves the module happily and
 // ESLint's boundaries plugin governs `src/server/` internals, not the client
 // edge. Same reason panelMode.ts sits apart from chatStore.
+
+import type { BoardScope } from "./shortlistBoardScope";
 
 export type ShortlistBoardTier =
   // The negotiation (pool rows, by PLACEMENT — see placementVerdict: a row the
@@ -40,15 +42,17 @@ export const SHORTLIST_BOARD_TIERS: ShortlistBoardTier[] = [
   "pass",
 ];
 
-// The board renders TWO groups, and the line between them is what COMMITTING
-// does: `keep` survives it, `discard` is closed by it.
-export type BoardGroup = "keep" | "discard";
+// The board groups its rows by what COMMITTING does to them. `keep` survives it
+// onto the user's own list; `discard` is closed by it. A role search has a third
+// outcome: only its picks join the watchlist, and everything else still in play
+// `stay`s in the search for the next one to rank again.
+export type BoardGroup = "keep" | "stay" | "discard";
 
-export const BOARD_GROUP_OF_TIER: Record<ShortlistBoardTier, BoardGroup> = {
-  picks: "keep",
-  borderline: "keep",
-  undecided: "keep",
-  notReadYet: "keep",
-  onHold: "keep",
-  pass: "discard",
-};
+export function boardGroupOf(
+  tier: ShortlistBoardTier,
+  board: BoardScope["kind"],
+): BoardGroup {
+  if (tier === "pass") return "discard";
+  if (board === "search" && tier !== "picks") return "stay";
+  return "keep";
+}

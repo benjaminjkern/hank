@@ -1,7 +1,7 @@
 import styled from "styled-components";
 
-import { useChatStore } from "@/client/chatStore";
 import { eased } from "@/client/components/ui/interaction";
+import { panelLink } from "@/client/panelLink";
 
 import { CompanyLogoChip } from "./CompanyLogoChip";
 
@@ -40,10 +40,9 @@ export function CompanyLink({
   company: { id: string; name: string; logoUrl: string };
   chipSize?: number;
 }) {
-  const viewCompany = useChatStore((s) => s.viewCompany);
   return (
     <LinkButton
-      onClick={() => void viewCompany(company.id)}
+      {...panelLink({ mode: "company-context", companyId: company.id })}
       aria-label={`View ${company.name}`}
     >
       <CompanyLogoChip

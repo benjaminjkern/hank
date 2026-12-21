@@ -15,9 +15,9 @@ export { runEnrichCompanies } from "./enrichCompanies";
 export {
   runChecklistAdd,
   runDisambiguationResolution,
+  type AddedCompany,
   type ChecklistAddResult,
 } from "./runChecklistAdd";
-export { addMoreCompaniesWidget } from "./addMoreCompaniesWidget";
 export type {
   WatchlistAddArgs,
   CompanyToEnrich,

@@ -1,7 +1,7 @@
 "use client";
 
 // Shared "suggest the top item, confirm, or open the full list" machine used by
-// the next-company and next-job pickers. Both widgets default to a single
+// the next-company, next-job and just-added pickers. Both widgets default to a single
 // highlighted suggestion (the top *active* item) with an action-specific
 // confirm button. "See full list" opens the existing multi-section list;
 // picking a row there returns to the confirm card pointed at that row
@@ -174,6 +174,42 @@ export const PickerRowSubtitle = styled.div`
   text-overflow: ellipsis;
   white-space: nowrap;
 `;
+
+// One row of a picker's full list. Clicking it points the confirm card at the
+// row rather than acting (select-then-confirm); `highlighted` marks the row the
+// card currently points at, so the user can see which one "Back" returns to.
+export function PickerOption({
+  avatar,
+  name,
+  subtitle,
+  highlighted,
+  disabled,
+  onClick,
+}: {
+  avatar?: ReactNode;
+  name: ReactNode;
+  subtitle?: ReactNode;
+  highlighted: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <PickerRow
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      $highlighted={highlighted}
+    >
+      {avatar}
+      <PickerRowBody>
+        <PickerRowName>{name}</PickerRowName>
+        {subtitle != null && subtitle !== "" && (
+          <PickerRowSubtitle>{subtitle}</PickerRowSubtitle>
+        )}
+      </PickerRowBody>
+    </PickerRow>
+  );
+}
 
 export const PickerShowMore = styled(Button).attrs({
   $variant: "text",

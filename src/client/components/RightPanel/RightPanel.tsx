@@ -76,9 +76,14 @@ const Toggle = styled(IconButton)`
   }
 `;
 
-const Content = styled.div`
+// While a page the user asked for loads, the one they're leaving fades back
+// under the loading bar — it's about to go, and clicking another link in it
+// simply asks for that page instead.
+const Content = styled.div<{ $leaving: boolean }>`
   padding: ${({ theme }) => theme.space.xl};
   overflow-y: auto;
+  opacity: ${({ $leaving }) => ($leaving ? 0.5 : 1)};
+  transition: opacity ${({ theme }) => theme.motion.base};
 `;
 
 const Empty = styled.div`
@@ -120,6 +125,7 @@ export function RightPanel() {
   const documentsSubPage = useChatStore((s) => s.documentsNav.subPage);
   const dashboard = useChatStore((s) => s.dashboard);
   const collapsed = useChatStore((s) => s.rightCollapsed);
+  const leaving = useChatStore((s) => s.panelLoading === "navigating");
   const toggle = useChatStore((s) => s.toggleRightCollapsed);
   const isNarrow = useIsNarrow();
 
@@ -233,7 +239,7 @@ export function RightPanel() {
           ›
         </Toggle>
       </Bar>
-      <Content>
+      <Content $leaving={leaving} aria-busy={leaving}>
         <ClientErrorBoundary
           component="RightPanel"
           fallback={

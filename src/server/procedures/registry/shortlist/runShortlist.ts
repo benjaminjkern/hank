@@ -107,12 +107,13 @@ function describeNothingPicked(
   // What settling DOES is the one thing this message must not leave vague:
   // with nothing kept, it marks the company caught up; with holds, those stay
   // and the caught-up call is the user's next. A search has no company to
-  // mark: settling it decides which companies join the watchlist.
+  // mark, and with nothing picked it adds none to the watchlist either: the
+  // holds stay in the search.
   const settle =
     scope.kind === "search"
       ? kept === 0
         ? "Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and adds nothing to your watchlist. Tell me what to search for differently and I'll look again."
-        : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and adds the companies behind the held ${kept === 1 ? "one" : "ones"} to your watchlist.`
+        : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and keeps the held ${kept === 1 ? "one" : "ones"} in your role search, where the next search will weigh ${kept === 1 ? "it" : "them"} again. Nothing joins your watchlist until you pick a role.`
       : kept === 0
         ? `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and marks ${scope.companyName} caught up, and I'll flag anything new they post.`
         : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and keeps the held ${kept === 1 ? "one" : "ones"} — then it's your call to work one of those or mark ${scope.companyName} caught up.`;

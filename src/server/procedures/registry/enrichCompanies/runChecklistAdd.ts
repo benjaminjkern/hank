@@ -7,8 +7,8 @@
 // role count, and every company lands at NEW, which is where whats_next's
 // backlog picks them up.
 //
-// The ✓ lines are the narration; the caller asks whether to keep hunting. A
-// disambiguation picker is the one exception: it's a genuine wait-for-user
+// The ✓ lines are the narration; the caller then offers what landed to start
+// on. A disambiguation picker is the one exception: it's a genuine wait-for-user
 // question, so it's reported back and the caller stops rather than stacking
 // another widget under an unanswered one.
 
@@ -62,14 +62,32 @@ function lineFor(result: CompanyEnrichResult): string | null {
   }
 }
 
+// A company that landed on the watchlist: the row the lookup ended on (which
+// differs from the stub when the stub attached to an existing company) and the
+// name to show for it.
+export type AddedCompany = { companyId: string; name: string };
+
 // `awaitingDisambiguation` = a picker is on screen and owes an answer, so the
-// caller must not follow it with anything. `added` names the companies that
-// actually landed — what the caller reports back to the user, so a name that
-// failed its lookup or was already on the list isn't in it.
+// caller must not follow it with anything. `added` is the companies that
+// actually landed, in the order they were asked for — what the caller reports
+// back to the user, so a name that failed its lookup or was already on the list
+// isn't in it.
 export type ChecklistAddResult = {
   awaitingDisambiguation: boolean;
-  added: string[];
+  added: AddedCompany[];
 };
+
+// The lookups finish in whatever order the pool gets to them; put the landed
+// ones back in the order they were asked for. One that attached to an existing
+// company has an id the request never named, so it goes last.
+function inAskedOrder(
+  added: AddedCompany[],
+  asked: Array<{ companyId: string }>,
+): AddedCompany[] {
+  const rank = new Map(asked.map((a, i) => [a.companyId, i]));
+  const at = (c: AddedCompany) => rank.get(c.companyId) ?? asked.length;
+  return [...added].sort((a, b) => at(a) - at(b));
+}
 
 // Did this company end up on the watchlist? "already_enriched" counts: the
 // company is there and ready, which is what the user asked for.
@@ -131,7 +149,7 @@ export const runChecklistAdd = procedure(
     // ONE picker at the end of the batch rather than pausing mid-loop (the pool
     // can't put up a widget and wait per company).
     const ambiguous: AmbiguousCompanyForPicker[] = [];
-    const added: string[] = [];
+    const landedCompanies: AddedCompany[] = [];
     await runEnrichCompanies({
       ...args,
       companies: toEnrich,
@@ -141,7 +159,12 @@ export const runChecklistAdd = procedure(
           return;
         }
         const { result } = ev;
-        if (landed(result)) added.push(result.name);
+        if (landed(result)) {
+          landedCompanies.push({
+            companyId: result.companyId,
+            name: result.name,
+          });
+        }
         if (result.outcome.kind === "ambiguous") {
           ambiguous.push({
             companyId: result.companyId,
@@ -162,6 +185,7 @@ export const runChecklistAdd = procedure(
       },
     });
 
+    const added = inAskedOrder(landedCompanies, toEnrich);
     // Name collisions: surface the disambiguation picker (a genuine wait-for-user
     // question). Resolving it chains into runDisambiguationResolution.
     if (ambiguous.length > 0) {
@@ -193,7 +217,7 @@ export const runDisambiguationResolution = procedure(
       say: Say;
       resolved: DisambiguationResolution[];
     },
-  ): Promise<string[]> => {
+  ): Promise<AddedCompany[]> => {
     const { resolved, ...args } = input;
     const companies = await prisma.company.findMany({
       where: { id: { in: resolved.map((r) => r.companyId) } },
@@ -216,7 +240,7 @@ export const runDisambiguationResolution = procedure(
       }));
     if (toEnrich.length === 0) return [];
 
-    const added: string[] = [];
+    const added: AddedCompany[] = [];
     await runEnrichCompanies({
       ...args,
       companies: toEnrich,
@@ -225,12 +249,14 @@ export const runDisambiguationResolution = procedure(
           await args.say(statusEvent(`Setting up ${ev.name}…`));
           return;
         }
-        if (landed(ev.result)) added.push(ev.result.name);
+        if (landed(ev.result)) {
+          added.push({ companyId: ev.result.companyId, name: ev.result.name });
+        }
         const line = lineFor(ev.result);
         if (line) await args.say({ type: "text", text: line });
         await args.say({ type: "refresh_viewed_state" });
       },
     });
-    return added;
+    return inAskedOrder(added, toEnrich);
   },
 );

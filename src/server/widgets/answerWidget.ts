@@ -12,10 +12,10 @@ import type { StepArgs, StepOutcome } from "@/server/contracts";
 
 import { commitNegotiationAnswer } from "../panels/commitNegotiation";
 
-import { addMoreCompaniesAnswer } from "./registry/addMoreCompanies";
 import { companyDisambiguationAnswer } from "./registry/companyDisambiguation";
 import { confirmApplicationSubmitAnswer } from "./registry/confirmApplicationSubmit";
 import { confirmReviveCompanyAnswer } from "./registry/confirmReviveCompany";
+import { justAddedPickerAnswer } from "./registry/justAddedPicker";
 import { nextCompanyPickerAnswer } from "./registry/nextCompanyPicker";
 import { nextJobPickerAnswer } from "./registry/nextJobPicker";
 
@@ -39,7 +39,7 @@ const ANSWERS = [
   answering(nextJobPickerAnswer),
   answering(confirmReviveCompanyAnswer),
   answering(confirmApplicationSubmitAnswer),
-  answering(addMoreCompaniesAnswer),
+  answering(justAddedPickerAnswer),
   answering(companyDisambiguationAnswer),
   answering(commitNegotiationAnswer),
 ];

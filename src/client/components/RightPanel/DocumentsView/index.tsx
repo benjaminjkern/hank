@@ -27,7 +27,6 @@ export function DocumentsView() {
   );
   const setSubPage = useChatStore((s) => s.setDocumentsSubPage);
   const toggleArtifact = useChatStore((s) => s.toggleDocumentsArtifact);
-  const viewApplication = useChatStore((s) => s.viewApplication);
   const documentsEpoch = useChatStore((s) => s.documentsEpoch);
 
   const [data, setData] = useState<DocumentsPayload | null>(null);
@@ -182,7 +181,6 @@ export function DocumentsView() {
           readOnly={readOnly}
           expandedArtifacts={expandedArtifacts}
           onToggleArtifact={toggleArtifact}
-          onOpenApplication={(jobId) => void viewApplication(jobId)}
           onCanonical={onArtifactCanonical}
           onOptimistic={onArtifactOptimistic}
         />

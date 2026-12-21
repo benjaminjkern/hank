@@ -612,9 +612,11 @@ model JobInteraction {
   // spun off more roles). Set by create_opportunity({sourceJobInteractionId}).
   sourcedOpportunities Opportunity[] @relation("OpportunitySource")
   opportunity          Opportunity?  @relation("OpportunityJobs", fields: [opportunityId], references: [id])
-  // Set while the role sits on a job search's board and not yet committed;
-  // the commit clears it. A row carrying one is off its company's board, which
-  // is what keeps a role in one open round at most.
+  // Set while the role is with a role search: on its board, or held there by a
+  // commit for the next search to rank again. The commit clears it on what it
+  // decides — picks and passes — which moves them onto their company's board. A
+  // row carrying one is off its company's board, which is what keeps a role in
+  // one open round at most.
   jobSearchId          String?
   jobSearch            JobSearch?    @relation(fields: [jobSearchId], references: [id], onDelete: SetNull)
 

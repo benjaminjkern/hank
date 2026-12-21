@@ -13,10 +13,6 @@
 // retired — the client shows a short "older question" note, Hank's replay a
 // line saying so — rather than failing on it.
 export type WidgetKind =
-  // Emitted once a discovery commit has finished: names what landed and asks
-  // whether to keep hunting. "yes" hands Hank the turn to ask what to look for,
-  // "no" brings up what's next.
-  | "add_more_companies"
   // Emitted during a discovery add when the URL hunter couldn't tell which of
   // several real companies a name meant. The user picks which company
   // each ambiguous name refers to; the pick commits the chosen board.
@@ -28,6 +24,11 @@ export type WidgetKind =
   // next-company picker. The "I want this one" override for an auto-skip.
   | "confirm_revive_company"
   | "confirm_application_submit"
+  // Emitted once a commit has added work — the roles a role search picked, or
+  // the companies a discovery round landed. Suggests the first to start on and
+  // lists the rest, in place of the general what's-next chooser; a discovery
+  // card also offers another round.
+  | "just_added_picker"
   // The between-things chooser, emitted by the show_whats_next entry.
   | "next_company_picker"
   // Emitted by the company walkthrough after
