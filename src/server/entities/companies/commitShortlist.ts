@@ -12,12 +12,14 @@
 // Anything picked bumps the company to APPLYING; the whole decision collapses
 // to ONE SHORTLIST_RAN company event (batch-seam rule).
 //
-// A search's board spans companies, most of them not on the watchlist. Settling
-// it is what puts the ones behind a pick or a hold there (a held role needs a
-// company page to be found again), and what moves its roles onto those
-// companies' own boards by clearing the search marker. Companies behind passes
-// alone get no watchlist entry. Each company the commit touched gets its own
-// SHORTLIST_RAN event.
+// A search's board spans companies, most of them not on the watchlist, and
+// only a pick earns one: a pick is a role to work, so its company joins the
+// watchlist and the role moves onto that company's board (the search marker
+// cleared). A hold STAYS with the search — still DEFERRED, still carrying its
+// search marker — so the next role search ranks it again beside whatever it
+// finds; holding a role costs the watchlist nothing. Passes close and leave the
+// search like picks do. Each company behind a pick gets its own SHORTLIST_RAN
+// event.
 //
 // A coherent set of writes in one transaction — a mutation, not a chain of
 // steps — which is why it lives in entities (same shape as closeCompany).
@@ -50,7 +52,10 @@ export type CommitShortlistResult =
   | {
       ok: true;
       picked: number;
-      // Includes keptStarted.
+      // The roles this commit picked, which is what the role search's "start
+      // with" card lists.
+      pickedJobIds: string[];
+      // Includes keptStarted. On a search, these are the roles that stay in it.
       setAside: number;
       closed: number;
       // Titles of roles under a pass that were set aside instead of closed,
@@ -114,6 +119,11 @@ export async function commitShortlist(args: {
   let setAside = 0;
   let closed = 0;
   const keptStarted: string[] = [];
+  const pickedJobIds: string[] = [];
+  // On a search, the rows this commit decides for good — picks, passes, and
+  // roles that moved past the board meanwhile. Holds and undecided rows keep
+  // their search marker, so the next search ranks them again.
+  const leavingSearch: string[] = [];
   // Per company, what this commit decided there — the company feed's one row
   // each, and (on a search) which companies earn a watchlist entry.
   const tally = new Map<
@@ -140,6 +150,7 @@ export async function commitShortlist(args: {
     // un-close, and `isStanceable` says so.)
     if (!isStanceable(row.status)) {
       noOpUpdates.push({ id: row.id, data: { ...clearStance } });
+      leavingSearch.push(row.id);
       continue;
     }
     // The user's override when they made one, otherwise Hank's proposal.
@@ -156,6 +167,8 @@ export async function commitShortlist(args: {
       case ProposedVerdict.PICK: {
         picked++;
         count(row, "picked");
+        pickedJobIds.push(row.jobId);
+        leavingSearch.push(row.id);
         // APPLYING as well as SHORTLISTED: picking a role whose application is
         // already being written is agreement, not a fresh selection, and writing
         // SHORTLISTED over it would say "queued" about the one in progress.
@@ -218,6 +231,7 @@ export async function commitShortlist(args: {
       case ProposedVerdict.PASS: {
         closed++;
         count(row, "closed");
+        leavingSearch.push(row.id);
         if (row.status === JobInteractionStatus.CLOSED) {
           noOpUpdates.push({ id: row.id, data: { ...clearStance } });
         } else {
@@ -240,35 +254,28 @@ export async function commitShortlist(args: {
     }
   }
 
-  // The companies a search's commit keeps: behind a pick or a hold, and not on
-  // the watchlist yet. Read before the transaction so it stays a fixed number
-  // of statements.
-  const companyIds = [...tally.keys()];
-  const kept = companyIds.filter((id) => {
-    const t = tally.get(id);
-    return t && t.picked + t.setAside > 0;
-  });
+  // The companies behind a pick — on a search, the ones that earn a watchlist
+  // entry. Read before the transaction so it stays a fixed number of
+  // statements.
+  const pickedAt =
+    scope.kind === "company"
+      ? picked > 0
+        ? [scope.companyId]
+        : []
+      : [...tally.keys()].filter((id) => (tally.get(id)?.picked ?? 0) > 0);
   const watched =
-    scope.kind === "search" && kept.length > 0
+    scope.kind === "search" && pickedAt.length > 0
       ? new Set(
           (
             await prisma.companyInteraction.findMany({
-              where: { userId, companyId: { in: kept } },
+              where: { userId, companyId: { in: pickedAt } },
               select: { companyId: true },
             })
           ).map((c) => c.companyId),
         )
       : new Set<string>();
   const toAdd =
-    scope.kind === "search" ? kept.filter((id) => !watched.has(id)) : [];
-  // The companies this commit decided something at, per scope: the one company,
-  // or every kept one on a search. Picks there bump the company to APPLYING.
-  const pickedAt =
-    scope.kind === "company"
-      ? picked > 0
-        ? [scope.companyId]
-        : []
-      : kept.filter((id) => (tally.get(id)?.picked ?? 0) > 0);
+    scope.kind === "search" ? pickedAt.filter((id) => !watched.has(id)) : [];
   const searchIds = [
     ...new Set(rows.flatMap((r) => (r.jobSearchId ? [r.jobSearchId] : []))),
   ];
@@ -290,27 +297,24 @@ export async function commitShortlist(args: {
       tx,
     );
     if (scope.kind === "search") {
-      // Off the search and onto each company's own board. Rows the commit
-      // didn't reach (never read, so never on the board) stay with the search,
-      // and the next one reads them first.
+      // What the commit decided leaves the search for its company's board. The
+      // rest — holds, undecided rows, and anything never read — stays, and the
+      // next search ranks it again.
       await tx.jobInteraction.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
+        where: { id: { in: leavingSearch } },
         data: { jobSearchId: null },
       });
       await tx.jobSearch.updateMany({
         where: { id: { in: searchIds }, userId },
         data: { settledAt: now },
       });
-      // A pick means there is a role to work there; a hold alone means the
-      // company is worth a look, which is where a new watchlist entry starts.
+      // A pick means there is a role to work there.
       if (toAdd.length > 0) {
         await tx.companyInteraction.createMany({
           data: toAdd.map((companyId) => ({
             userId,
             companyId,
-            status: pickedAt.includes(companyId)
-              ? CompanyStatus.APPLYING
-              : CompanyStatus.NEW,
+            status: CompanyStatus.APPLYING,
           })),
           skipDuplicates: true,
         });
@@ -360,17 +364,18 @@ export async function commitShortlist(args: {
       notes: `Shortlisted ${picked}, set aside ${setAside}, closed ${closed}`,
     });
   } else {
-    // Only where the company is on the watchlist now: a company behind passes
-    // alone has no feed to write to.
+    // Only behind a pick: no other company joined the watchlist, so no other
+    // company has a feed this commit belongs in. Its holds stayed with the
+    // search, so the row counts what reached the company's own board.
     await logCompanyEvents(
-      kept.map((companyId) => {
+      pickedAt.map((companyId) => {
         const t = tally.get(companyId) ?? { picked: 0, setAside: 0, closed: 0 };
         return {
           userId,
           companyId,
           type: CompanyEventType.SHORTLIST_RAN,
           occurredAt: now,
-          notes: `From your role search: shortlisted ${t.picked}, set aside ${t.setAside}, closed ${t.closed}`,
+          notes: `From your role search: shortlisted ${t.picked}${t.closed > 0 ? `, closed ${t.closed}` : ""}`,
         };
       }),
     );
@@ -386,6 +391,7 @@ export async function commitShortlist(args: {
   return {
     ok: true,
     picked,
+    pickedJobIds,
     setAside,
     closed,
     keptStarted,

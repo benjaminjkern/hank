@@ -5,15 +5,13 @@
 
 // ---- payload shapes (server → client) ---------------------------------
 
-// add_more_companies — emitted once a discovery add has finished. Names what
-// landed and asks the only question left: keep hunting, or move on.
-export type AddMoreCompaniesPayload = {
-  addedThisBatch: string[];
-  // How many the user passed on this round. With `addedThisBatch` it answers
-  // "did this round decide anything", which is what tells the server whether
-  // "Done" is a real topic boundary worth wrapping the session on.
-  passedCount: number;
-};
+// just_added_picker — emitted once a commit has added work. The payload is a
+// view, so its type lives with the loader's (shared/views/justAddedPicker.ts).
+export type {
+  JustAddedCompany,
+  JustAddedPickerPayload,
+  JustAddedRole,
+} from "@/shared/views/justAddedPicker";
 
 // company_disambiguation — emitted by the watchlist-add runner when the URL
 // hunter flagged a name collision: one queried name maps to ≥2 real
@@ -160,11 +158,15 @@ export type DisambiguationResolution = {
 
 export type WidgetSubmission =
   | { kind: "company_disambiguation"; resolved: DisambiguationResolution[] }
-  // Keep hunting after an add landed ("yes" re-runs the search) or move on
-  // ("no" hands off to what's next). `settled` is how many companies this round
-  // decided, so the server can skip the session wrap on a round that changed
-  // nothing.
-  | { kind: "add_more_companies"; answer: "yes" | "no"; settled: number }
+  // What the user started on from the card that follows an add: a role the
+  // search picked, a company discovery landed, another discovery round, or —
+  // when the round added nothing — leaving it. `settled` is how many companies
+  // that round decided, so the server can skip the session wrap on a round
+  // that changed nothing.
+  | { kind: "just_added_picker"; choice: "role"; jobId: string }
+  | { kind: "just_added_picker"; choice: "company"; companyId: string }
+  | { kind: "just_added_picker"; choice: "find_more" }
+  | { kind: "just_added_picker"; choice: "done"; settled: number }
   | { kind: "confirm_revive_company"; companyId: string; answer: "yes" | "no" }
   | { kind: "confirm_application_submit"; jobId: string }
   // "Looks good to me" on a negotiation panel that has nothing outstanding —
@@ -220,8 +222,7 @@ export type WidgetSubmission =
 // widget payload with titles/names is gone after dismissal).
 //
 // Only fields NOT already present in the submission go here; the card render
-// model merges submission fields + `_view`. add_more_companies carries
-// everything in the submission and passes no `_view`.
+// model merges submission fields + `_view`.
 type WidgetResponseView =
   | { kind: "confirm_revive_company"; companyName: string }
   | {
@@ -246,7 +247,14 @@ type WidgetResponseView =
       jobTitle: string;
       bucket: "shortlisted" | "deferred";
     }
-  | { kind: "next_job_picker_caught_up"; companyName: string };
+  | { kind: "next_job_picker_caught_up"; companyName: string }
+  | {
+      kind: "just_added_picker_role";
+      title: string;
+      companyName: string;
+      logoUrl: string | null;
+    }
+  | { kind: "just_added_picker_company"; name: string; logoUrl: string | null };
 
 const MARKER_PREFIX = "<!--widget-response:";
 const MARKER_SUFFIX = "-->";

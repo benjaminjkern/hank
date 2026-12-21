@@ -10,7 +10,8 @@ import type { ToolDef } from "../lib/types";
 //
 // The board's `commit_shortlist` in every respect that matters: a handoff that
 // also WRITES, because settling the list IS entering the continuation — the
-// deterministic arm narrates the ✓ lines and surfaces the add-more card, and
+// deterministic arm narrates the ✓ lines and brings up the card of what was
+// just added, and
 // ending Hank's turn is what denies him a free turn to narrate a panel that
 // isn't his to draw.
 export const commitDiscoveryTool: ToolDef<Record<string, never>> = {

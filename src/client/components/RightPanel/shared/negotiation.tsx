@@ -23,7 +23,7 @@ import { buildWidgetSubmissionMessage } from "@/client/components/Chat/widgets/t
 import { Button } from "@/client/components/ui/Button";
 // Type only — the loader beside it opens a database connection, so a VALUE
 // from that module would follow Prisma into the browser bundle.
-import { BOARD_GROUP_OF_TIER } from "@/shared/shortlistBoardTiers";
+import { boardGroupOf } from "@/shared/shortlistBoardTiers";
 import type { NegotiationState } from "@/shared/views/negotiationPanel";
 import type { ShortlistBoardView } from "@/shared/views/shortlistBoard";
 
@@ -188,7 +188,7 @@ function ShortlistSettleFooter({ board }: { board: ShortlistBoardView }) {
   let kept = 0;
   const keptStarted: string[] = [];
   for (const { tier, rows } of board.tiers) {
-    if (BOARD_GROUP_OF_TIER[tier] === "keep") {
+    if (boardGroupOf(tier, board.scope.kind) !== "discard") {
       kept += rows.length;
       if (tier === "picks") picks += rows.length;
       continue;

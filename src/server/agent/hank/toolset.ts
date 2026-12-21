@@ -122,7 +122,7 @@ const HANK_TOOLS: AnyToolDef[] = [
   // Search for ROLES without picking companies first: hands off to the role
   // search, which reads the hits in full and puts what fits on the search's own
   // shortlist board. show_job_search re-shows that board; commit_job_search
-  // settles it, which is when the kept roles' companies join the watchlist.
+  // settles it, which is when the picked roles' companies join the watchlist.
   findJobsTool as AnyToolDef,
   showJobSearchTool as AnyToolDef,
   commitJobSearchTool as AnyToolDef,

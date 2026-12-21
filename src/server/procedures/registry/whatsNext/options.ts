@@ -45,12 +45,13 @@ export type NextOptionRow =
       subtitle: string;
       status: OpportunityStatus;
     }
-  // A specific JOB that's immediate on its own — an interview debrief / offer
-  // the user owes a move on (OWED_JOB_STATUSES), or a job-level deferral that
-  // has come due. These surface independently of their parent company's status
-  // (the whole point: a debrief at a CAUGHT_UP company would otherwise be
-  // invisible). Picking one opens the job and drops into the default flow so
-  // Hank can run the debrief / offer / un-pause conversation directly.
+  // A specific JOB the user owes a move on — an interview debrief / offer
+  // (OWED_JOB_STATUSES), or an application gone quiet since the interview.
+  // These surface independently of their parent company's status (the whole
+  // point: a debrief at a CAUGHT_UP company would otherwise be invisible).
+  // Picking one opens the job with an opener naming what's owed, and Hank runs
+  // that conversation. Every other row here is a company or a lead: the picker
+  // is company-first, and the widget leads even these with the company.
   | {
       kind: "job";
       id: string; // jobId
@@ -200,10 +201,9 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
 
   const companyIds = active.map((c) => c.companyId);
   // A company a role search added comes onto the watchlist with its picks and
-  // its board never read. Entering it would read the whole board and run a
-  // round before the user got near the role they picked, so until something
-  // reads that board its picked roles stand in for it, and picking one works
-  // that role.
+  // its board never read. Its row names the role they picked, since that's what
+  // they'd be picking it for — and picking it goes to that role rather than a
+  // board read (widgets/startWork.ts).
   const unreadIds = active
     .filter(
       (c) =>
@@ -249,29 +249,10 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
       sortKey: o.nextStepAt?.getTime() ?? 0,
     });
   }
-  // tier 1 — APPLYING companies, or the roles standing in for one whose board
-  // nobody has read
+  // tier 1 — APPLYING companies
   for (const c of active) {
     const roles = unreadRoles.get(c.companyId);
-    if (roles) {
-      for (const j of roles) {
-        entries.push({
-          row: {
-            kind: "job",
-            id: j.jobId,
-            title: j.job.title,
-            companyName: c.company.name,
-            logoUrl: c.company.logoUrl,
-            sourceUrl: c.company.sourceUrl,
-            subtitle: workableJobSubtitle(j.status),
-            status: j.status,
-          },
-          tier: 1,
-          sortKey: c.lastDiscussedAt?.getTime() ?? 0,
-        });
-      }
-      continue;
-    }
+    const onlyRole = roles?.length === 1 ? roles[0] : null;
     entries.push({
       row: {
         kind: "company",
@@ -279,7 +260,9 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
         name: c.company.name,
         logoUrl: c.company.logoUrl,
         sourceUrl: c.company.sourceUrl,
-        subtitle: subtitles.get(c.companyId) ?? "Walking through",
+        subtitle: onlyRole
+          ? `${onlyRole.job.title} — ${workableJobSubtitle(onlyRole.status)}`
+          : (subtitles.get(c.companyId) ?? "Walking through"),
         status: c.status,
       },
       tier: 1,
@@ -330,8 +313,7 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
     .map((entry) => entry.row);
 }
 
-// The open roles at companies whose board was never read, by company. A company
-// with none keeps its own row.
+// The open roles at companies whose board was never read, by company.
 async function loadUnreadBoardRoles(userId: string, companyIds: string[]) {
   const byCompany = new Map<
     string,
@@ -366,8 +348,8 @@ async function loadUnreadBoardRoles(userId: string, companyIds: string[]) {
 
 function workableJobSubtitle(status: JobInteractionStatus): string {
   return status === JobInteractionStatus.APPLYING
-    ? "Application started"
-    : "Shortlisted — ready to apply";
+    ? "application started"
+    : "ready to apply";
 }
 
 // Plain-English subtitle for an owed job row (no enum leak). Mirrors the

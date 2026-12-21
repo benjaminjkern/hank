@@ -14,7 +14,8 @@
 //
 // No company joins the watchlist here. The search's roles sit on its own board,
 // and settling it (commit_job_search) is what adds the companies behind the
-// roles the user keeps.
+// roles the user picks. The ones they hold stay on the search's board, and the
+// next search ranks them again beside what it finds.
 //
 // A run that hits the time limit stops with what it has. Everything it did is
 // in the database, so the next search reads the leftover roles before it
@@ -42,6 +43,7 @@ import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
 import { nowMs } from "@/shared/utils/now";
 
 import { loadJobSearchTermsInput } from "./loadJobSearchTermsInput";
+import { recheckHeldRoles } from "./recheckHeldRoles";
 import { buildSearchQueries, runSearchRound } from "./searchRound";
 
 // Stop once this many roles survive the full read: enough for a ranker to pick
@@ -194,6 +196,16 @@ export const runFindJobs = procedure(
       }),
     ]);
     if (scanned > 0 || onBoard > 0) {
+      // A new ranking takes in what earlier searches held, so drop the ones
+      // that came down first.
+      const cameDown = scanned > 0 ? await recheckHeldRoles(args) : 0;
+      if (cameDown > 0) {
+        await args.say(
+          statusEvent(
+            `${cameDown} role${cameDown === 1 ? "" : "s"} waiting in your role search ${cameDown === 1 ? "has" : "have"} come down since you last looked.`,
+          ),
+        );
+      }
       await runShortlist({
         ...args,
         scope: SEARCH_SCOPE,

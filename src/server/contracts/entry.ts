@@ -47,7 +47,7 @@ export type Entry =
   // words or Hank's summary of them.
   | { kind: "find_jobs"; direction: string }
   // Settle the role search's board: decide its roles, and add the companies
-  // behind the ones the user kept to their watchlist.
+  // behind the ones the user picked to their watchlist.
   | { kind: "commit_job_search" }
   // The between-things chooser — or, when the profile is still too thin to
   // match against, Hank asking for what's missing. Named for Hank's tool.

@@ -4,7 +4,10 @@
 // many companies, each row naming its own), split by what COMMITTING it does:
 // the live rows on top, and a collapsed "Closing these" pile holding every role
 // the commit would close (marked pass, or ruled out by the automatic filtering
-// before the shortlist ever saw it).
+// before the shortlist ever saw it). A role search has a third outcome: only its
+// picks join the watchlist, so they alone sit on top, and everything else still
+// in play waits in a collapsed "Staying in your role search" group — what the
+// user has to look at before settling is the picks.
 //
 // Every row carries the SAME three marks (Shortlist / Defer / Close) and exactly
 // one is set, so agreeing with Hank costs no clicks and a filtered row shows
@@ -28,7 +31,8 @@ import { useChatStore } from "@/client/chatStore";
 import { Button } from "@/client/components/ui/Button";
 import type { BoardScope } from "@/shared/shortlistBoardScope";
 import {
-  BOARD_GROUP_OF_TIER,
+  boardGroupOf,
+  type BoardGroup,
   type ShortlistBoardTier,
 } from "@/shared/shortlistBoardTiers";
 import type {
@@ -171,9 +175,21 @@ const ScanTag = styled.span`
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
-const DISCARD_LABEL = "Closing these";
-const DISCARD_HINT =
-  "Everything Hank passed on, whichever pass ruled it out — strongest first. Nothing here is closed yet; committing is what closes them, so mark one Shortlist or Defer to pull it back.";
+// The two collapsed groups: what each is, and the one sentence that says what
+// committing does to it.
+const COLLAPSED_GROUPS: Record<
+  Exclude<BoardGroup, "keep">,
+  { label: string; hint: string }
+> = {
+  stay: {
+    label: "Staying in your role search",
+    hint: "Worth a look, but not joining your watchlist. They come back up next time you search; mark one Shortlist to take it now.",
+  },
+  discard: {
+    label: "Closing these",
+    hint: "Everything Hank passed on, whichever pass ruled it out — strongest first. Nothing here is closed yet; committing is what closes them, so mark one Shortlist or Defer to pull it back.",
+  },
+};
 
 function rowMeta(row: ShortlistBoardRow): string {
   return [row.location, row.compensation, row.employmentType]
@@ -262,21 +278,24 @@ function BoardRow({
   );
 }
 
-function DiscardGroup({
+function CollapsedGroup({
+  group,
   scope,
   placed,
 }: {
+  group: Exclude<BoardGroup, "keep">;
   scope: BoardScope;
   placed: PlacedRow[];
 }) {
   const [open, setOpen] = useState(false);
+  const { label, hint } = COLLAPSED_GROUPS[group];
   return (
     <TierSection>
       <TierHeader onClick={() => setOpen((o) => !o)}>
         <Caret open={open} />
-        <TierTitle>{DISCARD_LABEL}</TierTitle>
+        <TierTitle>{label}</TierTitle>
         <TierCount>{placed.length}</TierCount>
-        {open && <ScanTag>— {DISCARD_HINT}</ScanTag>}
+        {open && <ScanTag>— {hint}</ScanTag>}
       </TierHeader>
       {open &&
         placed.map(({ tier, row }) => (
@@ -289,20 +308,24 @@ function DiscardGroup({
 export function ShortlistBoardView({ board }: { board: ShortlistBoardData }) {
   // The server's tier order IS the render order within each group, so
   // flattening keeps picks ahead of borderline ahead of pass.
-  const keep: PlacedRow[] = [];
-  const discard: PlacedRow[] = [];
+  const groups: Record<BoardGroup, PlacedRow[]> = {
+    keep: [],
+    stay: [],
+    discard: [],
+  };
   for (const { tier, rows } of board.tiers) {
-    const bucket = BOARD_GROUP_OF_TIER[tier] === "keep" ? keep : discard;
-    for (const row of rows) bucket.push({ tier, row });
+    const group = groups[boardGroupOf(tier, board.scope.kind)];
+    for (const row of rows) group.push({ tier, row });
   }
+  const { keep, stay, discard } = groups;
 
-  // Only when NOTHING sits above the fold — every row on the board is in the
-  // closing pile. A board that still shows holds or undecided rows explains
+  // Only when NOTHING sits above the fold — every row on the board is in a
+  // collapsed group. A board that still shows holds or undecided rows explains
   // itself; the graphic exists for the round where the live area would
   // otherwise just be blank. Short on purpose: Hank explains what happened in
   // the chat beside this, and a second copy of that reasoning on the panel is
   // the same paragraph twice, in the surface with less room for it.
-  const emptyRound = keep.length === 0 && discard.length > 0;
+  const emptyRound = keep.length === 0 && stay.length + discard.length > 0;
 
   return (
     <Root>
@@ -348,8 +371,11 @@ export function ShortlistBoardView({ board }: { board: ShortlistBoardData }) {
           <BoardRow key={row.jobId} scope={board.scope} tier={tier} row={row} />
         ))}
       </TierSection>
+      {stay.length > 0 && (
+        <CollapsedGroup group="stay" scope={board.scope} placed={stay} />
+      )}
       {discard.length > 0 && (
-        <DiscardGroup scope={board.scope} placed={discard} />
+        <CollapsedGroup group="discard" scope={board.scope} placed={discard} />
       )}
     </Root>
   );
