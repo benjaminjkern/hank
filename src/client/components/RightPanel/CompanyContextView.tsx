@@ -3,15 +3,12 @@
 import { useState } from "react";
 import styled from "styled-components";
 
-import {
-  useChatStore,
-  type FocusedCompanyView,
-  type CompanyJobView,
-} from "@/client/chatStore";
+import type { FocusedCompanyView, CompanyJobView } from "@/client/chatStore";
 import { Card as BaseCard } from "@/client/components/ui/Card";
 import { eased } from "@/client/components/ui/interaction";
 import { Pill, StatusPill } from "@/client/components/ui/Pill";
 import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { panelLink } from "@/client/panelLink";
 import { companyScope } from "@/shared/shortlistBoardScope";
 import {
   statusTone,
@@ -369,8 +366,6 @@ export function CompanyContextView({
 }: {
   company: NonNullable<FocusedCompanyView>;
 }) {
-  const viewJob = useChatStore((s) => s.viewJob);
-  const viewShortlistBoard = useChatStore((s) => s.viewShortlistBoard);
   const buckets = groupJobs(company.jobs);
   const contactList = useExpandable(company.contacts, PREVIEW_COUNT);
 
@@ -415,9 +410,10 @@ export function CompanyContextView({
                 <>
                   <Dot>·</Dot>
                   <BoardLink
-                    onClick={() =>
-                      void viewShortlistBoard(companyScope(company.id))
-                    }
+                    {...panelLink({
+                      mode: "shortlist-board",
+                      scope: companyScope(company.id),
+                    })}
                   >
                     Shortlist to review
                   </BoardLink>
@@ -487,7 +483,6 @@ export function CompanyContextView({
         jobs={buckets.pipeline}
         emptyText="No open roles right now."
         previewCount={PIPELINE_PREVIEW_COUNT}
-        onPick={(j) => void viewJob(j.jobId)}
       />
       {buckets.deferred.length > 0 && (
         <JobGroup
@@ -495,7 +490,6 @@ export function CompanyContextView({
           jobs={buckets.deferred}
           emptyText=""
           previewCount={PREVIEW_COUNT}
-          onPick={(j) => void viewJob(j.jobId)}
         />
       )}
       {buckets.pursuedClosed.length > 0 && (
@@ -504,14 +498,10 @@ export function CompanyContextView({
           jobs={buckets.pursuedClosed}
           emptyText=""
           previewCount={PREVIEW_COUNT}
-          onPick={(j) => void viewJob(j.jobId)}
         />
       )}
 
-      <ClosedJobsSection
-        jobs={buckets.neverPursued}
-        onPick={(j) => void viewJob(j.jobId)}
-      />
+      <ClosedJobsSection jobs={buckets.neverPursued} />
 
       {company.contacts.length > 0 && (
         <Card>
@@ -567,13 +557,11 @@ function JobGroup({
   jobs,
   emptyText,
   previewCount,
-  onPick,
 }: {
   title: string;
   jobs: CompanyJobView[];
   emptyText: string;
   previewCount?: number;
-  onPick: (job: CompanyJobView) => void;
 }) {
   const jobList = useExpandable(jobs, previewCount ?? jobs.length);
   const now = nowMs();
@@ -603,7 +591,10 @@ function JobGroup({
                       ? `${closedActionLabel(j.status, j.closeReason)} ${relativeTime(j.closedAt)}`
                       : null;
               return (
-                <ListRow key={j.jobInteractionId} onClick={() => onPick(j)}>
+                <ListRow
+                  key={j.jobInteractionId}
+                  {...panelLink({ mode: "job-detail", jobId: j.jobId })}
+                >
                   <div>
                     <JobTitle>{j.title}</JobTitle>
                     {caption && <RowCaption>{caption}</RowCaption>}
@@ -627,13 +618,7 @@ function JobGroup({
   );
 }
 
-function ClosedJobsSection({
-  jobs,
-  onPick,
-}: {
-  jobs: CompanyJobView[];
-  onPick: (job: CompanyJobView) => void;
-}) {
+function ClosedJobsSection({ jobs }: { jobs: CompanyJobView[] }) {
   const [showClosed, setShowClosed] = useState(false);
   if (jobs.length === 0) return null;
   return (
@@ -644,7 +629,10 @@ function ClosedJobsSection({
       {showClosed && (
         <ClosedSection>
           {jobs.map((j) => (
-            <ClosedJobRow key={j.jobInteractionId} onClick={() => onPick(j)}>
+            <ClosedJobRow
+              key={j.jobInteractionId}
+              {...panelLink({ mode: "job-detail", jobId: j.jobId })}
+            >
               <div>
                 <JobTitle>{j.title}</JobTitle>
                 {j.closedAt && (

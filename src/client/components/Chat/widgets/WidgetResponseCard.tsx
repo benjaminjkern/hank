@@ -20,7 +20,8 @@
 
 import styled from "styled-components";
 
-import { useChatStore } from "@/client/chatStore";
+import type { PanelTarget } from "@/client/panelCache";
+import { panelLink } from "@/client/panelLink";
 import { tint } from "@/shared/theme";
 import { asNonEmptyString, isRecord } from "@/shared/utils/guards";
 
@@ -100,7 +101,9 @@ export function WidgetResponseCard({
             icon={<CompanyLogoChip logoUrl={logoUrl} name={name} size={16} />}
             tone="accent"
             title={`Continuing with ${name}`}
-            onClick={companyId ? () => void viewCompany(companyId) : undefined}
+            opens={
+              companyId ? { mode: "company-context", companyId } : undefined
+            }
           />
         );
       }
@@ -113,9 +116,9 @@ export function WidgetResponseCard({
             icon="→"
             tone="accent"
             title={`Continuing with ${lbl}`}
-            onClick={
+            opens={
               opportunityId
-                ? () => void viewOpportunity(opportunityId)
+                ? { mode: "opportunity-detail", opportunityId }
                 : undefined
             }
           />
@@ -138,7 +141,7 @@ export function WidgetResponseCard({
             }
             tone="accent"
             title={`Continuing with ${title}`}
-            onClick={jobId ? () => void viewJob(jobId) : undefined}
+            opens={jobId ? { mode: "job-detail", jobId } : undefined}
           />
         );
       }
@@ -161,12 +164,13 @@ function Chip({
   icon,
   title,
   tone = "neutral",
-  onClick,
+  opens,
 }: {
   icon?: ReactNode;
   title: string;
   tone?: Tone;
-  onClick?: () => void;
+  // The page a click on the chip opens in the panel.
+  opens?: PanelTarget;
 }) {
   const content = (
     <>
@@ -174,9 +178,9 @@ function Chip({
       <Title>{title}</Title>
     </>
   );
-  if (onClick) {
+  if (opens) {
     return (
-      <Card as="button" type="button" onClick={onClick} $clickable>
+      <Card as="button" type="button" {...panelLink(opens)} $clickable>
         <Header as="div">{content}</Header>
       </Card>
     );
@@ -197,31 +201,21 @@ function JobLink({
   label: string;
   block?: boolean;
 }) {
+  const link = panelLink({ mode: "job-detail", jobId });
   return (
     <LinkText
       type="button"
       $block={block}
+      {...link}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        void viewJob(jobId);
+        link.onClick();
       }}
     >
       {label}
     </LinkText>
   );
-}
-
-// chatStore actions read lazily so this module's helpers can call them
-// without each card subscribing to the store.
-function viewJob(id: string) {
-  return useChatStore.getState().viewJob(id);
-}
-function viewCompany(id: string) {
-  return useChatStore.getState().viewCompany(id);
-}
-function viewOpportunity(id: string) {
-  return useChatStore.getState().viewOpportunity(id);
 }
 
 // ---- styled ------------------------------------------------------------

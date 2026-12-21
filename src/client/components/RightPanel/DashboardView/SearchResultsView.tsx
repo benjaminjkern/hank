@@ -1,6 +1,7 @@
 import styled from "styled-components";
 
 import { StatusPill } from "@/client/components/ui/Pill";
+import { panelLink } from "@/client/panelLink";
 import { appliedTierBadge, statusLabel } from "@/shared/statusColors";
 import { tint } from "@/shared/theme";
 import { nowMs } from "@/shared/utils/now";
@@ -95,17 +96,11 @@ export function SearchResultsView({
   query,
   canTrackNew,
   onTrackNew,
-  onPickCompany,
-  onPickJob,
-  onPickLead,
 }: {
   results: SearchResults;
   query: string;
   canTrackNew: boolean;
   onTrackNew: () => void;
-  onPickCompany: (companyId: string) => void;
-  onPickJob: (jobId: string) => void;
-  onPickLead: (opportunityId: string) => void;
 }) {
   const { companies, jobs, leads, total } = results;
   const now = nowMs();
@@ -124,7 +119,10 @@ export function SearchResultsView({
           {companies.map((c) => (
             <ClosedRow
               key={c.companyId}
-              onClick={() => onPickCompany(c.companyId)}
+              {...panelLink({
+                mode: "company-context",
+                companyId: c.companyId,
+              })}
             >
               <ClosedRowLeft>
                 <CompanyLogoChip
@@ -149,7 +147,10 @@ export function SearchResultsView({
           {jobs.map((j) => {
             const sub = [j.companyName, j.meta].filter(Boolean).join(" · ");
             return (
-              <ClosedRow key={j.jobId} onClick={() => onPickJob(j.jobId)}>
+              <ClosedRow
+                key={j.jobId}
+                {...panelLink({ mode: "job-detail", jobId: j.jobId })}
+              >
                 <ClosedRowLeft>
                   <div>
                     <Title>{j.title}</Title>
@@ -179,7 +180,10 @@ export function SearchResultsView({
           {leads.map((l) => (
             <ClosedRow
               key={l.opportunityId}
-              onClick={() => onPickLead(l.opportunityId)}
+              {...panelLink({
+                mode: "opportunity-detail",
+                opportunityId: l.opportunityId,
+              })}
             >
               <ClosedRowLeft>
                 <Title>{l.label}</Title>

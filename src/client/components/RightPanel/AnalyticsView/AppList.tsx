@@ -4,6 +4,7 @@ import styled from "styled-components";
 
 import { eased } from "@/client/components/ui/interaction";
 import { StatusPill } from "@/client/components/ui/Pill";
+import { panelLink } from "@/client/panelLink";
 import { statusLabel } from "@/shared/statusColors";
 import type { Application } from "@/shared/views/analytics";
 
@@ -13,13 +14,9 @@ import { useExpandable } from "../shared/useExpandable";
 export function AppList({
   apps,
   minHeight,
-  onPickJob,
-  onPickCompany,
 }: {
   apps: Application[];
   minHeight: number;
-  onPickJob: (jobId: string) => void;
-  onPickCompany: (companyId: string) => void;
 }) {
   const appList = useExpandable(apps, 10);
   return (
@@ -29,20 +26,17 @@ export function AppList({
       ) : (
         <>
           {appList.visible.map((a) => (
-            <AppRow key={a.jobInteractionId} onClick={() => onPickJob(a.jobId)}>
+            <AppRow
+              key={a.jobInteractionId}
+              {...panelLink({ mode: "job-detail", jobId: a.jobId })}
+            >
               <AppMain>
                 <AppTitle>{a.title}</AppTitle>
                 {a.company &&
                   (a.companyId ? (
-                    <AppCompany
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onPickCompany(a.companyId!);
-                      }}
-                    >
+                    <CompanyInRow companyId={a.companyId}>
                       {a.company}
-                    </AppCompany>
+                    </CompanyInRow>
                   ) : (
                     <AppCompanyText>{a.company}</AppCompanyText>
                   ))}
@@ -56,6 +50,30 @@ export function AppList({
         </>
       )}
     </AppRows>
+  );
+}
+
+// The company named on a role's row: its own link, so its click stops at the
+// company rather than also opening the role.
+function CompanyInRow({
+  companyId,
+  children,
+}: {
+  companyId: string;
+  children: string;
+}) {
+  const link = panelLink({ mode: "company-context", companyId });
+  return (
+    <AppCompany
+      type="button"
+      {...link}
+      onClick={(e) => {
+        e.stopPropagation();
+        link.onClick();
+      }}
+    >
+      {children}
+    </AppCompany>
   );
 }
 

@@ -3,6 +3,7 @@
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
+import { panelLink } from "@/client/panelLink";
 import {
   documentsSubPageLabel,
   type DocumentsSubPage,
@@ -102,8 +103,6 @@ export function Breadcrumbs({
 }) {
   const viewDashboard = useChatStore((s) => s.viewDashboard);
   const setDocumentsSubPage = useChatStore((s) => s.setDocumentsSubPage);
-  const viewCompany = useChatStore((s) => s.viewCompany);
-  const viewJob = useChatStore((s) => s.viewJob);
 
   if (application) {
     return (
@@ -111,7 +110,9 @@ export function Breadcrumbs({
         <Crumb onClick={() => viewDashboard()}>Dashboard</Crumb>
         <Sep>/</Sep>
         {company ? (
-          <Crumb onClick={() => void viewCompany(company.id)}>
+          <Crumb
+            {...panelLink({ mode: "company-context", companyId: company.id })}
+          >
             {company.name}
           </Crumb>
         ) : (
@@ -119,7 +120,9 @@ export function Breadcrumbs({
         )}
         <Sep>/</Sep>
         {jobId ? (
-          <Crumb onClick={() => void viewJob(jobId)}>{jobTitle}</Crumb>
+          <Crumb {...panelLink({ mode: "job-detail", jobId })}>
+            {jobTitle}
+          </Crumb>
         ) : (
           <Current>{jobTitle}</Current>
         )}
@@ -134,7 +137,12 @@ export function Breadcrumbs({
       <Nav aria-label="Breadcrumb">
         <Crumb onClick={() => viewDashboard()}>Dashboard</Crumb>
         <Sep>/</Sep>
-        <Crumb onClick={() => void viewCompany(shortlistBoard.id)}>
+        <Crumb
+          {...panelLink({
+            mode: "company-context",
+            companyId: shortlistBoard.id,
+          })}
+        >
           {shortlistBoard.name}
         </Crumb>
         <Sep>/</Sep>
@@ -222,7 +230,9 @@ export function Breadcrumbs({
         <>
           <Sep>/</Sep>
           {jobTitle ? (
-            <Crumb onClick={() => void viewCompany(company.id)}>
+            <Crumb
+              {...panelLink({ mode: "company-context", companyId: company.id })}
+            >
               {company.name}
             </Crumb>
           ) : (

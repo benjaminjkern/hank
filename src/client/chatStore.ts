@@ -3,6 +3,18 @@
 import { create } from "zustand";
 
 import { reportClientEvent } from "@/client/clientEvents";
+import {
+  fetchPanelPayload,
+  invalidatePanelCache,
+  panelTargetApi,
+  panelTargetAt,
+  readPanelPayload,
+  rememberPanelPath,
+  rememberPanelPayload,
+  samePanelPayload,
+  type PanelPayloads,
+  type PanelTarget,
+} from "@/client/panelCache";
 import type { ShortAnswer } from "@/shared/applicationDrafts";
 import type { LoopEvent } from "@/shared/chatStream";
 import { withImpersonate } from "@/shared/impersonation";
@@ -11,8 +23,13 @@ import type {
   NegotiationPanel,
   PanelMode,
 } from "@/shared/panelMode";
-import { boardScopeKey, shortlistBoardApi } from "@/shared/shortlistBoardScope";
-import type { BoardScope } from "@/shared/shortlistBoardScope";
+import { panelUrl, parsePanelUrl } from "@/shared/panelUrl";
+import {
+  boardScopeKey,
+  SEARCH_SCOPE,
+  shortlistBoardApi,
+  type BoardScope,
+} from "@/shared/shortlistBoardScope";
 import type { ApplicationView } from "@/shared/views/application";
 import type {
   AttachmentView,
@@ -40,7 +57,7 @@ import type {
 } from "@/shared/views/getFocusedCompany";
 import type { FocusedJobView as ServerFocusedJobView } from "@/shared/views/getFocusedJob";
 import type { FocusedOpportunityView as ServerFocusedOpportunityView } from "@/shared/views/getFocusedOpportunity";
-import type { PanelView } from "@/shared/views/panelView";
+import { payloadFreePanelView, type PanelView } from "@/shared/views/panelView";
 import type { ShortlistBoardView } from "@/shared/views/shortlistBoard";
 
 export type { CompanyJobView };
@@ -213,6 +230,11 @@ type State = {
   // navigation worth backing out of, while a panel move the agent made (or one
   // the URL itself asked for) is not. Read only by PanelUrlSync.
   panelMovedBy: "user" | "agent" | "url";
+  // A page the user opened is on its way. "navigating": nothing of it was on
+  // file, so the panel still shows the page they left. "refreshing": an older
+  // copy is on screen, and the current one may change it. Drives the loading
+  // bar, and the fade of the page being left.
+  panelLoading: "navigating" | "refreshing" | null;
   // Sub-page + expanded blocks for the Documents view. See DocumentsNav.
   documentsNav: DocumentsNav;
   // Bumped by refreshViewedEntities. Documents has no viewed-entity slot to
@@ -308,17 +330,15 @@ type Actions = {
   // Put a whole panel state on screen at once, as loaded from a URL — the seed
   // the shell hands ChatHydrator, and what a Back/Forward press applies.
   showPanelView: (view: PanelView) => void;
-  // Load the panel a path names and show it. The pull half of showPanelView.
+  // Load the panel a path names and show it — Back, Forward, and an address
+  // that disagrees with the store on mount. The pull half of showPanelView.
   viewPanelPath: (path: string) => Promise<void>;
-  viewCompany: (companyId: string) => Promise<void>;
-  viewJob: (jobId: string) => Promise<void>;
-  viewOpportunity: (opportunityId: string) => Promise<void>;
-  viewShortlistBoard: (scope: BoardScope) => Promise<void>;
-  // Re-open the companies-to-add list. Reachable from the chat chip the search
-  // drops and from Hank's show_discovery — it hangs off no entity, so there is
-  // no page to navigate through to reach it.
-  viewDiscovery: () => Promise<void>;
-  viewApplication: (jobId: string) => Promise<void>;
+  // Open one page in the panel — every link to a company, role, lead,
+  // application, board or the discovery list comes here (see panelLink). A
+  // copy on file paints at once and the server is asked again either way.
+  // `movedBy` is "url" when an address asked for it, so the URL is rewritten
+  // rather than pushed.
+  openPanel: (target: PanelTarget, movedBy?: "user" | "url") => Promise<void>;
   replaceViewedApplication: (next: ApplicationView) => void;
   // One board-row edit from the panel: POSTs the stance (persisted
   // immediately — the board is DB truth), refreshes the board payload, and
@@ -394,6 +414,7 @@ const initial: State = {
   },
   panelMode: "dashboard",
   panelMovedBy: "user",
+  panelLoading: null,
   documentsNav: { subPage: "index", expandedArtifacts: [] },
   documentsEpoch: 0,
   dashboard: null,
@@ -432,6 +453,19 @@ const VERDICT_OF_STANCE: Record<"pick" | "borderline" | "pass", string> = {
 // so nothing renders (with the thinking shimmer stuck on) until the new turn's
 // own done-refetch repairs it.
 let turnEpoch = 0;
+
+// Bumped by every panel navigation the user makes — a link, Back, the
+// dashboard crumb — and by anything that resets the panel. A page load checks
+// it on arrival and stands down if it moved, so the last thing asked for is
+// what lands, not whichever response is slowest.
+let panelNavSeq = 0;
+
+// Supersede any page load still on its way: returned into a `set` by the
+// navigations that need nothing loaded.
+function endPanelLoad(): Pick<State, "panelLoading"> {
+  panelNavSeq++;
+  return { panelLoading: null };
+}
 
 // ── Draining-run tracking ────────────────────────────────────────────────
 // The server finishes a run even after the client's SSE stream is gone (see
@@ -677,117 +711,25 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     // how it learns something changed underneath it (a resume Hank attached,
     // an answer he drafted); DocumentsView re-fetches on the change.
     set((s) => ({ documentsEpoch: s.documentsEpoch + 1 }));
-    const { viewedCompany, viewedJob, viewedOpportunity } = get();
-    const tasks: Promise<void>[] = [];
+    // Whatever changed these pages may have changed any page on file.
+    invalidatePanelCache();
     const impersonate = get().impersonateSessionId;
-    if (viewedCompany) {
-      const id = viewedCompany.id;
-      tasks.push(
-        fetch(withImpersonate(`/api/companies/${id}`, impersonate))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: ServerFocusedCompanyView | null) => {
-            if (!data) return;
-            set((s) =>
-              s.viewedCompany?.id === id ? { viewedCompany: data } : {},
-            );
-          })
-          .catch(() => {}),
-      );
-    }
-    if (viewedJob) {
-      const id = viewedJob.id;
-      tasks.push(
-        fetch(withImpersonate(`/api/jobs/${id}`, impersonate))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: ServerFocusedJobView | null) => {
-            if (!data) return;
-            set((s) => (s.viewedJob?.id === id ? { viewedJob: data } : {}));
-          })
-          .catch(() => {}),
-      );
-    }
-    if (viewedOpportunity) {
-      const id = viewedOpportunity.id;
-      tasks.push(
-        fetch(withImpersonate(`/api/opportunities/${id}`, impersonate))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: ServerFocusedOpportunityView | null) => {
-            if (!data) return;
-            set((s) =>
-              s.viewedOpportunity?.id === id ? { viewedOpportunity: data } : {},
-            );
-          })
-          .catch(() => {}),
-      );
-    }
-    const viewedApplication = get().viewedApplication;
-    if (viewedApplication) {
-      const id = viewedApplication.jobId;
-      tasks.push(
-        fetch(withImpersonate(`/api/jobs/${id}/application`, impersonate))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: ApplicationView | null) => {
-            if (!data) return;
-            set((s) =>
-              s.viewedApplication?.jobId === id
-                ? {
-                    viewedApplication: data,
-                    pendingPanelEdits: {
-                      ...s.pendingPanelEdits,
-                      application: data.pendingCount,
-                    },
-                  }
-                : {},
-            );
-          })
-          .catch(() => {}),
-      );
-    }
-    const viewedBoard = get().viewedBoard;
-    if (viewedBoard) {
-      const key = boardScopeKey(viewedBoard.scope);
-      tasks.push(
-        fetch(
-          withImpersonate(shortlistBoardApi(viewedBoard.scope), impersonate),
-        )
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: ShortlistBoardView | null) => {
-            if (!data) return;
-            set((s) =>
-              s.viewedBoard && boardScopeKey(s.viewedBoard.scope) === key
-                ? {
-                    viewedBoard: data,
-                    pendingPanelEdits: {
-                      ...s.pendingPanelEdits,
-                      "shortlist-board": data.pendingCount,
-                    },
-                  }
-                : {},
-            );
-          })
-          .catch(() => {}),
-      );
-    }
-    // Discovery has no id to guard on — there is one open batch per user, so
-    // whatever comes back IS the panel's payload.
-    if (get().viewedDiscovery) {
-      tasks.push(
-        fetch(withImpersonate("/api/discovery", impersonate))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: DiscoveryListView | null) => {
-            if (!data) return;
-            set((s) => ({
-              viewedDiscovery: data,
-              pendingPanelEdits: {
-                ...s.pendingPanelEdits,
-                discovery: data.pendingCount,
-              },
-            }));
-          })
-          .catch(() => {}),
-      );
-    }
-    await Promise.all(tasks);
+    // Every slot holding a payload, shown or not, by its own id — a slot the
+    // user has since moved off of keeps what it held, and is guarded below so
+    // a slow response can't overwrite a page opened meanwhile.
+    await Promise.all(
+      heldPanelPages(get()).map(async ({ target }) => {
+        const result = await fetchPanelPayload(
+          withImpersonate(panelTargetApi(target), impersonate),
+        );
+        if (result.status !== "ok") return;
+        set((s) =>
+          holdsPanelPage(s, target)
+            ? panelPayloadPatch(target, result.data, s)
+            : {},
+        );
+      }),
+    );
   },
 
   reconcileFromServer() {
@@ -898,6 +840,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     // `hydrated`) rather than clearing fields piecemeal: a field added later
     // would otherwise silently leak across the identity boundary.
     turnEpoch++; // discard any /api/session response still in flight for the old identity
+    panelNavSeq++; // and any panel page still loading for it
     set({ ...initial, impersonateSessionId: sessionId });
   },
 
@@ -914,6 +857,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     // Asking for the dashboard is asking to see it — this is what makes the
     // Dashboard breadcrumb land on /dashboard rather than the stowed root.
     set({
+      ...endPanelLoad(),
       panelMode: "dashboard",
       rightCollapsed: false,
       panelMovedBy: "user",
@@ -925,6 +869,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     // preload here. A top-level navigation opens the index; a sub-page is
     // reached by its own URL, which goes through setDocumentsSubPage.
     set({
+      ...endPanelLoad(),
       panelMode: "documents",
       panelMovedBy: "user",
       documentsNav: { subPage: "index", expandedArtifacts: [] },
@@ -933,11 +878,12 @@ export const useChatStore = create<State & Actions>((set, get) => ({
 
   viewAnalytics() {
     // AnalyticsView fetches its own payload on mount — nothing to preload.
-    set({ panelMode: "analytics", panelMovedBy: "user" });
+    set({ ...endPanelLoad(), panelMode: "analytics", panelMovedBy: "user" });
   },
 
   setDocumentsSubPage(subPage) {
     set((s) => ({
+      ...endPanelLoad(),
       documentsNav: { ...s.documentsNav, subPage },
       panelMovedBy: "user",
     }));
@@ -956,6 +902,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
 
   showPanelView(view) {
     set((s) => ({
+      ...endPanelLoad(),
       panelMode: view.panelMode,
       viewedCompany: view.company,
       viewedJob: view.job,
@@ -979,6 +926,28 @@ export const useChatStore = create<State & Actions>((set, get) => ({
   },
 
   async viewPanelPath(path) {
+    const address = parsePanelUrl(path);
+    switch (address.kind) {
+      // Nothing to load, so nothing to wait for.
+      case "dashboard":
+      case "documents":
+      case "analytics":
+        get().showPanelView(payloadFreePanelView(address));
+        return;
+      case "discovery":
+        return await get().openPanel({ mode: "discovery" }, "url");
+      case "search":
+        return await get().openPanel(
+          { mode: "shortlist-board", scope: SEARCH_SCOPE },
+          "url",
+        );
+    }
+    // A page already seen this session is opened like a link, from its copy.
+    const seen = panelTargetAt(path);
+    if (seen) return await get().openPanel(seen, "url");
+    // One never seen: only the server can turn its slugs into a page.
+    const nav = ++panelNavSeq;
+    set({ panelLoading: "navigating" });
     try {
       const res = await fetch(
         withImpersonate(
@@ -986,84 +955,63 @@ export const useChatStore = create<State & Actions>((set, get) => ({
           get().impersonateSessionId,
         ),
       );
-      if (!res.ok) return;
-      get().showPanelView((await res.json()) as PanelView);
+      if (nav !== panelNavSeq) return;
+      if (res.ok) {
+        get().showPanelView((await res.json()) as PanelView);
+        return;
+      }
     } catch {
-      // ignore — the panel stays where it was
+      // the panel stays where it was
     }
+    if (nav === panelNavSeq) set({ panelLoading: null });
   },
 
-  async viewCompany(companyId: string) {
-    try {
-      const res = await fetch(
-        withImpersonate(
-          `/api/companies/${companyId}`,
-          get().impersonateSessionId,
-        ),
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as ServerFocusedCompanyView;
+  async openPanel(target, movedBy = "user") {
+    const nav = ++panelNavSeq;
+    const url = withImpersonate(
+      panelTargetApi(target),
+      get().impersonateSessionId,
+    );
+    const onFile = readPanelPayload(url);
+    const before = panelStateOf(get());
+    if (onFile) {
+      set((s) => ({
+        ...showPanelPage(target, onFile.data, s, movedBy),
+        panelLoading: onFile.fresh ? null : "refreshing",
+      }));
+    } else {
+      // Nothing to show yet, but the click still lands somewhere visible: on
+      // a narrow screen the panel's tab comes forward now, with the loading
+      // bar running over the page being left.
       set({
-        viewedCompany: data,
-        panelMode: "company-context",
-        panelMovedBy: "user",
+        activePanel: "right",
+        panelBadge: false,
+        panelLoading: "navigating",
       });
-    } catch {
-      // ignore
     }
-  },
 
-  async viewJob(jobId: string) {
-    try {
-      const res = await fetch(
-        withImpersonate(`/api/jobs/${jobId}`, get().impersonateSessionId),
+    const result = await fetchPanelPayload(url, "high");
+    if (nav !== panelNavSeq) return;
+    if (result.status === "ok") {
+      set((s) =>
+        onFile && samePanelPayload(onFile.data, result.data)
+          ? { panelLoading: null }
+          : {
+              ...showPanelPage(target, result.data, s, movedBy),
+              panelLoading: null,
+            },
       );
-      if (!res.ok) return;
-      const data = (await res.json()) as ServerFocusedJobView;
-      set({ viewedJob: data, panelMode: "job-detail", panelMovedBy: "user" });
-    } catch {
-      // ignore
+      return;
     }
-  },
-
-  async viewOpportunity(opportunityId: string) {
-    try {
-      const res = await fetch(
-        withImpersonate(
-          `/api/opportunities/${opportunityId}`,
-          get().impersonateSessionId,
-        ),
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as ServerFocusedOpportunityView;
-      set({
-        viewedOpportunity: data,
-        panelMode: "opportunity-detail",
-        panelMovedBy: "user",
-      });
-    } catch {
-      // ignore
+    if (result.status === "gone" && onFile) {
+      // Shown from its copy, but it no longer exists: put back the page that
+      // was there, as if the click had never landed.
+      set({ ...before, panelMovedBy: "url", panelLoading: null });
+      return;
     }
-  },
-
-  async viewApplication(jobId: string) {
-    try {
-      const res = await fetch(
-        withImpersonate(
-          `/api/jobs/${jobId}/application`,
-          get().impersonateSessionId,
-        ),
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as ApplicationView;
-      set({
-        viewedApplication: data,
-        panelMode: "application",
-        panelMovedBy: "user",
-      });
-    } catch {
-      // ignore
-    }
+    // Couldn't be loaded. With a copy on screen that copy stays; without one
+    // the panel stays where it was.
+    set({ panelLoading: null });
   },
 
   replaceViewedApplication(next) {
@@ -1072,48 +1020,6 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         ? { viewedApplication: next }
         : {},
     );
-  },
-
-  async viewShortlistBoard(scope: BoardScope) {
-    try {
-      const res = await fetch(
-        withImpersonate(shortlistBoardApi(scope), get().impersonateSessionId),
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as ShortlistBoardView;
-      set((s) => ({
-        viewedBoard: data,
-        panelMode: "shortlist-board",
-        panelMovedBy: "user",
-        pendingPanelEdits: {
-          ...s.pendingPanelEdits,
-          "shortlist-board": data.pendingCount,
-        },
-      }));
-    } catch {
-      // ignore
-    }
-  },
-
-  async viewDiscovery() {
-    try {
-      const res = await fetch(
-        withImpersonate("/api/discovery", get().impersonateSessionId),
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as DiscoveryListView;
-      set((s) => ({
-        viewedDiscovery: data,
-        panelMode: "discovery",
-        panelMovedBy: "user",
-        pendingPanelEdits: {
-          ...s.pendingPanelEdits,
-          discovery: data.pendingCount,
-        },
-      }));
-    } catch {
-      // ignore
-    }
   },
 
   // One discovery checkbox. Persists immediately and repaints from the server's
@@ -1246,6 +1152,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       for (const ctrl of uploadAborts.values()) ctrl.abort();
       uploadAborts.clear();
       set({
+        ...endPanelLoad(),
         messages: [],
         // Any run being tracked belonged to the old session; the poll tick
         // sees the flag false and stops on its own.
@@ -1726,6 +1633,199 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     setTimeout(recoverLocally, STOP_TERMINAL_GRACE_MS);
   },
 }));
+
+// Every page the panel holds goes on file as it changes — an edit the user
+// made, a repaint after one of Hank's tools, a page Hank put up — and the
+// address of the page on screen is filed against it, for Back and Forward.
+useChatStore.subscribe((s, prev) => {
+  if (samePanelPages(s, prev)) return;
+  for (const { target, payload } of heldPanelPages(s)) {
+    if (payload === panelPayloadIn(prev, target)) continue;
+    rememberPanelPayload(
+      withImpersonate(panelTargetApi(target), s.impersonateSessionId),
+      payload,
+    );
+  }
+  const shown = heldPanelPages(s).find(
+    ({ target }) => target.mode === s.panelMode,
+  );
+  const path = panelUrl(s);
+  if (shown && path !== null) rememberPanelPath(path, shown.target);
+});
+
+// ── The panel's pages ────────────────────────────────────────────────────
+// One page per payload slot, addressed the way panelLink and the cache
+// address it (panelCache.ts).
+
+function samePanelPages(a: State, b: State): boolean {
+  return (
+    a.panelMode === b.panelMode &&
+    a.viewedCompany === b.viewedCompany &&
+    a.viewedJob === b.viewedJob &&
+    a.viewedOpportunity === b.viewedOpportunity &&
+    a.viewedApplication === b.viewedApplication &&
+    a.viewedBoard === b.viewedBoard &&
+    a.viewedDiscovery === b.viewedDiscovery
+  );
+}
+
+// Every slot holding a page, whether or not it's the one on screen.
+function heldPanelPages(s: State): { target: PanelTarget; payload: unknown }[] {
+  const pages: { target: PanelTarget; payload: unknown }[] = [];
+  if (s.viewedCompany)
+    pages.push({
+      target: { mode: "company-context", companyId: s.viewedCompany.id },
+      payload: s.viewedCompany,
+    });
+  if (s.viewedJob)
+    pages.push({
+      target: { mode: "job-detail", jobId: s.viewedJob.id },
+      payload: s.viewedJob,
+    });
+  if (s.viewedOpportunity)
+    pages.push({
+      target: {
+        mode: "opportunity-detail",
+        opportunityId: s.viewedOpportunity.id,
+      },
+      payload: s.viewedOpportunity,
+    });
+  if (s.viewedApplication)
+    pages.push({
+      target: { mode: "application", jobId: s.viewedApplication.jobId },
+      payload: s.viewedApplication,
+    });
+  if (s.viewedBoard)
+    pages.push({
+      target: { mode: "shortlist-board", scope: s.viewedBoard.scope },
+      payload: s.viewedBoard,
+    });
+  if (s.viewedDiscovery)
+    pages.push({ target: { mode: "discovery" }, payload: s.viewedDiscovery });
+  return pages;
+}
+
+// Whatever the target's slot holds, whichever page that is.
+function panelPayloadIn(s: State, target: PanelTarget): unknown {
+  switch (target.mode) {
+    case "company-context":
+      return s.viewedCompany;
+    case "job-detail":
+      return s.viewedJob;
+    case "opportunity-detail":
+      return s.viewedOpportunity;
+    case "application":
+      return s.viewedApplication;
+    case "shortlist-board":
+      return s.viewedBoard;
+    case "discovery":
+      return s.viewedDiscovery;
+  }
+}
+
+// Whether the target's slot still holds that page.
+function holdsPanelPage(s: State, target: PanelTarget): boolean {
+  switch (target.mode) {
+    case "company-context":
+      return s.viewedCompany?.id === target.companyId;
+    case "job-detail":
+      return s.viewedJob?.id === target.jobId;
+    case "opportunity-detail":
+      return s.viewedOpportunity?.id === target.opportunityId;
+    case "application":
+      return s.viewedApplication?.jobId === target.jobId;
+    case "shortlist-board":
+      return (
+        s.viewedBoard !== null &&
+        boardScopeKey(s.viewedBoard.scope) === boardScopeKey(target.scope)
+      );
+    // One open list per user, so whatever is held is this one.
+    case "discovery":
+      return s.viewedDiscovery !== null;
+  }
+}
+
+// The fields a page's payload lands in. The payload is JSON off the endpoint
+// the target names, so the target says its type.
+function panelPayloadPatch(
+  target: PanelTarget,
+  data: unknown,
+  s: State,
+): Partial<State> {
+  switch (target.mode) {
+    case "company-context":
+      return { viewedCompany: data as PanelPayloads["company-context"] };
+    case "job-detail":
+      return { viewedJob: data as PanelPayloads["job-detail"] };
+    case "opportunity-detail":
+      return { viewedOpportunity: data as PanelPayloads["opportunity-detail"] };
+    case "application": {
+      const application = data as PanelPayloads["application"];
+      return {
+        viewedApplication: application,
+        pendingPanelEdits: {
+          ...s.pendingPanelEdits,
+          application: application.pendingCount,
+        },
+      };
+    }
+    case "shortlist-board": {
+      const board = data as PanelPayloads["shortlist-board"];
+      return {
+        viewedBoard: board,
+        pendingPanelEdits: {
+          ...s.pendingPanelEdits,
+          "shortlist-board": board.pendingCount,
+        },
+      };
+    }
+    case "discovery": {
+      const discovery = data as PanelPayloads["discovery"];
+      return {
+        viewedDiscovery: discovery,
+        pendingPanelEdits: {
+          ...s.pendingPanelEdits,
+          discovery: discovery.pendingCount,
+        },
+      };
+    }
+  }
+}
+
+// A page put on screen because someone asked for it: its payload, its mode,
+// and the panel showing — naming a page is asking to see it, so a stowed panel
+// opens and a narrow screen brings the panel's tab forward.
+function showPanelPage(
+  target: PanelTarget,
+  data: unknown,
+  s: State,
+  movedBy: "user" | "url",
+): Partial<State> {
+  return {
+    ...panelPayloadPatch(target, data, s),
+    panelMode: target.mode,
+    panelMovedBy: movedBy,
+    rightCollapsed: false,
+    activePanel: "right",
+    panelBadge: false,
+  };
+}
+
+// What a page that turned out to be gone puts back.
+function panelStateOf(s: State) {
+  return {
+    panelMode: s.panelMode,
+    viewedCompany: s.viewedCompany,
+    viewedJob: s.viewedJob,
+    viewedOpportunity: s.viewedOpportunity,
+    viewedApplication: s.viewedApplication,
+    viewedBoard: s.viewedBoard,
+    viewedDiscovery: s.viewedDiscovery,
+    pendingPanelEdits: s.pendingPanelEdits,
+    rightCollapsed: s.rightCollapsed,
+    activePanel: s.activePanel,
+  };
+}
 
 function updateAssistantSegments(
   set: (fn: (s: State) => Partial<State>) => void,

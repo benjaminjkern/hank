@@ -3,6 +3,7 @@ import styled from "styled-components";
 import type { DashboardCompany } from "@/client/chatStore";
 import { eased } from "@/client/components/ui/interaction";
 import { StatusPill } from "@/client/components/ui/Pill";
+import { panelLink } from "@/client/panelLink";
 import { appliedTierBadge, statusLabel } from "@/shared/statusColors";
 import { relativeTime } from "@/shared/utils/date";
 import { nowMs } from "@/shared/utils/now";
@@ -104,22 +105,16 @@ function emptyHintFor(c: DashboardCompany): string {
 // pipeline" count) over its job rows, capped at DASHBOARD_PREVIEW_COUNT with
 // a show-more toggle. Extracted from the bucket render so it can own the
 // expand state (hooks can't live in a .map callback).
-export function CompanyGroup({
-  company: c,
-  onPickCompany,
-  onPickJob,
-}: {
-  company: DashboardCompany;
-  onPickCompany: () => void;
-  onPickJob: (jobId: string) => void;
-}) {
+export function CompanyGroup({ company: c }: { company: DashboardCompany }) {
   const jobs = c.jobInteractions;
   const now = nowMs();
   const jobList = useExpandable(jobs, DASHBOARD_PREVIEW_COUNT);
 
   return (
     <Group>
-      <GroupHeader onClick={onPickCompany}>
+      <GroupHeader
+        {...panelLink({ mode: "company-context", companyId: c.companyId })}
+      >
         <GroupHeaderLeft>
           <CompanyLogoChip logoUrl={c.logoUrl} name={c.companyName} size={20} />
           <GroupName>{c.companyName}</GroupName>
@@ -157,7 +152,7 @@ export function CompanyGroup({
               return (
                 <ListRow
                   key={i.jobInteractionId}
-                  onClick={() => onPickJob(i.jobId)}
+                  {...panelLink({ mode: "job-detail", jobId: i.jobId })}
                 >
                   <RowMain>
                     <Title>{i.title}</Title>

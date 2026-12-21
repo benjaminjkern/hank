@@ -8,6 +8,7 @@ import { eased } from "@/client/components/ui/interaction";
 import { MarkdownProse } from "@/client/components/ui/MarkdownProse";
 import { StatusPill } from "@/client/components/ui/Pill";
 import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { panelLink } from "@/client/panelLink";
 import { statusLabel } from "@/shared/statusColors";
 import type { DocumentArtifact } from "@/shared/views/documents";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
@@ -33,7 +34,6 @@ export function JobArtifactBlock({
   readOnly,
   expanded,
   onToggle,
-  onOpenApplication,
   onCanonical,
   onOptimistic,
 }: {
@@ -41,7 +41,6 @@ export function JobArtifactBlock({
   readOnly: boolean;
   expanded: boolean;
   onToggle: () => void;
-  onOpenApplication: () => void;
   onCanonical: (jobId: string, fresh: FocusedJobView) => void;
   onOptimistic: (jobId: string, patch: Partial<DocumentArtifact>) => void;
 }) {
@@ -103,7 +102,11 @@ export function JobArtifactBlock({
       {expanded && (
         <JobBody>
           <OpenJobRow>
-            <Button $variant="text" $size="xs" onClick={onOpenApplication}>
+            <Button
+              $variant="text"
+              $size="xs"
+              {...panelLink({ mode: "application", jobId: artifact.jobId })}
+            >
               Open application to edit →
             </Button>
           </OpenJobRow>

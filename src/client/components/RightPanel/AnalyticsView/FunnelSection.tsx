@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import styled, { type DefaultTheme } from "styled-components";
 
-import { useChatStore } from "@/client/chatStore";
 import { Button } from "@/client/components/ui/Button";
 import { Card } from "@/client/components/ui/Card";
 import { Select } from "@/client/components/ui/Field";
@@ -42,8 +41,6 @@ export function FunnelSection({
 }: {
   applications: Application[];
 }) {
-  const viewJob = useChatStore((s) => s.viewJob);
-  const viewCompany = useChatStore((s) => s.viewCompany);
   const now = nowMs();
   const [filter, setFilter] = useState<Set<CatKey>>(() => new Set());
   const [cutoffMonths, setCutoffMonths] = useState<number | null>(
@@ -184,12 +181,7 @@ export function FunnelSection({
                 )}
               </ListHeader>
 
-              <AppList
-                apps={filtered}
-                minHeight={reservedMinHeight}
-                onPickJob={(id) => void viewJob(id)}
-                onPickCompany={(id) => void viewCompany(id)}
-              />
+              <AppList apps={filtered} minHeight={reservedMinHeight} />
             </FunnelBody>
           )}
         </>
