@@ -5,6 +5,7 @@ import { resolveCompanyBySlug } from "@/server/entities/resolveBySlug";
 import { buildShortlistBoardEvents } from "@/server/panels/showEvents";
 import { toolError } from "@/server/platform/agent/toolError";
 import { renderShortlistBoardText } from "@/server/views/shortlistBoard";
+import { companyScope } from "@/shared/shortlistBoardScope";
 
 import { slugLookupError } from "../lib/slugLookupError";
 
@@ -24,7 +25,7 @@ export const showShortlistBoardTool: ToolDef<{ company: string }> = {
     if (!r.ok) return slugLookupError(r);
     const { events, board } = await buildShortlistBoardEvents(
       ctx.userId,
-      r.value.id,
+      companyScope(r.value.id),
     );
     if (!board) {
       return toolError(
@@ -35,10 +36,10 @@ export const showShortlistBoardTool: ToolDef<{ company: string }> = {
     }
     await sayUiEvents(ctx.say, events);
     await ctx.say(
-      statusEvent(`Pulled up the shortlist board for ${board.companyName}.`),
+      statusEvent(`Pulled up the shortlist board for ${r.value.name}.`),
     );
     return {
-      content: `Put the ${board.companyName} shortlist board on the user's screen.\n\n${renderShortlistBoardText(board, { full: true })}`,
+      content: `Put the ${r.value.name} shortlist board on the user's screen.\n\n${renderShortlistBoardText(board, { full: true })}`,
     };
   },
 };

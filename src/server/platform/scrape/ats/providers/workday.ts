@@ -9,9 +9,11 @@ import {
   boardFetchFailed,
   fetchText,
   jobCap,
+  postingFetchFailed,
   rawAttrs,
   type AtsProviderModule,
   type FetchAllOpts,
+  type PostingRead,
 } from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
@@ -273,21 +275,36 @@ async function fetchWorkdayDetail(
   posting: WorkdayListPosting,
 ): Promise<ScrapedJob | null> {
   if (!posting.externalPath || !posting.title) return null;
-  const url = workdayDetailUrl(board, posting.externalPath);
+  const read = await readWorkdayPosting(
+    board,
+    posting.externalPath,
+    posting.title,
+  );
+  return read.status === "live" ? read.job : null;
+}
+
+// One posting's detail endpoint, which is also the cheapest way to ask whether
+// it is still up: a taken-down posting answers 403 or 404 here.
+async function readWorkdayPosting(
+  board: WorkdayBoard,
+  jobPath: string,
+  listTitle?: string,
+): Promise<PostingRead> {
+  const url = workdayDetailUrl(board, jobPath);
   const res = await fetchText(url, {
     headers: { Accept: "application/json" },
   });
-  if (!res.ok) return null;
+  if (!res.ok) return postingFetchFailed(res);
   let data: WorkdayDetailResponse;
   try {
     data = JSON.parse(res.text) as WorkdayDetailResponse;
   } catch {
-    return null;
+    return { status: "unreachable", error: `${url}: invalid JSON` };
   }
   const info = data.jobPostingInfo;
-  if (!info) return null;
-  const sourceUrl =
-    info.externalUrl || `${board.boardUrl}${posting.externalPath}`;
+  const title = info?.title ?? listTitle;
+  if (!info || !title) return { status: "gone" };
+  const sourceUrl = info.externalUrl || `${board.boardUrl}${jobPath}`;
   const locations = [info.location, ...(info.additionalLocations ?? [])].filter(
     Boolean,
   ) as string[];
@@ -299,7 +316,7 @@ async function fetchWorkdayDetail(
       : (remoteHint ?? undefined);
   const compensation = workdayCompFromPayRanges(info.payRanges);
   const parts: string[] = [];
-  parts.push(info.title ?? posting.title);
+  parts.push(title);
   const meta = [
     location,
     info.timeType,
@@ -312,15 +329,20 @@ async function fetchWorkdayDetail(
   parts.push("");
   parts.push(htmlToText(info.jobDescription ?? ""));
   return {
-    title: info.title ?? posting.title,
-    sourceUrl,
-    rawContent: parts.join("\n").trim(),
-    location,
-    employmentType: info.timeType || undefined,
-    compensation,
-    // jobPostingInfo carries country, startDate (real posting date — postedOn is
-    // a relative "Posted Today" string), remoteType, jobReqId, etc.
-    attributes: rawAttrs(info),
+    status: "live",
+    companyName:
+      data.hiringOrganization?.name?.trim() || titleCaseSlug(board.tenant),
+    job: {
+      title,
+      sourceUrl,
+      rawContent: parts.join("\n").trim(),
+      location,
+      employmentType: info.timeType || undefined,
+      compensation,
+      // jobPostingInfo carries country, startDate (real posting date — postedOn
+      // is a relative "Posted Today" string), remoteType, jobReqId, etc.
+      attributes: rawAttrs(info),
+    },
   };
 }
 
@@ -424,5 +446,19 @@ export const workday: AtsProviderModule = {
   },
   fetchQuestions(url) {
     return fetchWorkdayQuestions(url);
+  },
+  // The posting's last path segment: its title slug and requisition id. Links
+  // to one posting vary in locale and letter case, never in that.
+  postingId(url) {
+    const jobPath = parseWorkdayUrl(url)?.jobPath;
+    const last = jobPath?.split("/").filter(Boolean).at(-1);
+    return last && last !== "job" ? last.toLowerCase() : null;
+  },
+  async fetchPosting(url) {
+    const parsed = parseWorkdayUrl(url);
+    if (!parsed?.jobPath) {
+      return { status: "unreachable", error: `${url}: not a workday posting` };
+    }
+    return await readWorkdayPosting(parsed.board, parsed.jobPath);
   },
 };

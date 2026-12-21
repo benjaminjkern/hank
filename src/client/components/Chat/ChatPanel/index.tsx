@@ -7,8 +7,8 @@ import { NEGOTIATION_PANELS, type NegotiationPanel } from "@/shared/panelMode";
 
 import { DropOverlay } from "../DropOverlay";
 
-import { ChatHero } from "./ChatHero";
 import { BudgetSpentNotice } from "./BudgetSpentNotice";
+import { ChatHero } from "./ChatHero";
 import { ComposerInputBar } from "./ComposerInputBar";
 import { Composer, Root, Spacer } from "./layoutStyles";
 import { MessageList } from "./MessageList";
@@ -44,7 +44,11 @@ export function ChatPanel() {
   // Both halves of the chip come from the same payload fetch, so a stale name
   // beside a live count isn't reachable: `newChat` is the only thing that drops
   // a viewed payload, and it zeroes the counts in the same set().
-  const boardScope = useChatStore((s) => s.viewedBoard?.companyName ?? null);
+  const boardScope = useChatStore((s) => {
+    const scope = s.viewedBoard?.scope;
+    if (!scope) return null;
+    return scope.kind === "company" ? scope.companyName : "Role search";
+  });
   // The role AND the company: a job title alone ("Senior Software Engineer") is
   // the one thing on this screen that doesn't identify anything.
   const applicationScope = useChatStore((s) =>

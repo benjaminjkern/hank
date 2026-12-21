@@ -33,7 +33,7 @@ import type {
   StepArgs,
   StepOutcome,
 } from "@/server/contracts";
-import { isProfileObviouslyEnriched } from "@/server/entities/profile/profileInventory";
+import { isProfileObviouslyReadyToSearch } from "@/server/entities/profile/profileInventory";
 import { hasQueuedMessages } from "@/server/platform/agent/activeRuns";
 import { loadRecentClientErrors } from "@/server/platform/clientEvents/recent";
 import { procedure } from "@/server/procedures/lib/procedure";
@@ -55,9 +55,9 @@ type HankTurnsArgs = StepArgs & {
 export const runHankTurns = procedure(
   "hank_turns",
   async (args: HankTurnsArgs): Promise<StepOutcome> => {
-    // Derived once per step (a Postgres read of three memory slots, no LLM): is
-    // the profile still too thin to match roles against? Picks the prompt body.
-    const profileIntake = !(await isProfileObviouslyEnriched(args.userId));
+    // Derived once per step (a Postgres read of the profile slots, no LLM): does
+    // the profile still not say what they're looking for? Picks the prompt body.
+    const profileIntake = !(await isProfileObviouslyReadyToSearch(args.userId));
 
     let next: Entry | undefined;
     // The first company a tool ended wins; N closes in one step is still one

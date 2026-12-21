@@ -1,0 +1,257 @@
+// Search for open roles without picking companies first, and put what fits on
+// the role search's shortlist board. Entered by `find_jobs` — Hank's tool;
+// `direction` is what the user asked for.
+//
+//   terms → search the job boards → confirm each posting is still listed →
+//   save the new ones on the search's board → read them in full (the scan) →
+//   repeat with further titles until enough survive → rank → the board
+//
+// It reuses the company path's stages rather than copying them: the same full
+// read (runScan) and the same ranker and board (runShortlist), each given the
+// search's BoardScope instead of a company's. The metadata pre-scan is skipped:
+// a search's hits already matched a title, which is the coarse cut that pass
+// makes on a whole company board.
+//
+// No company joins the watchlist here. The search's roles sit on its own board,
+// and settling it (commit_job_search) is what adds the companies behind the
+// roles the user keeps.
+//
+// A run that hits the time limit stops with what it has. Everything it did is
+// in the database, so the next search reads the leftover roles before it
+// searches again.
+
+import { statusEvent } from "@/server/contracts";
+import type { StepArgs, StepOutcome } from "@/server/contracts";
+import { prisma } from "@/server/db/prisma";
+import {
+  createJobSearch,
+  recordJobSearchRound,
+} from "@/server/entities/jobs/jobSearch";
+import {
+  boardScopeWhere,
+  onBoardWhere,
+} from "@/server/entities/jobs/shortlistPool";
+import { JobInteractionStatus } from "@/server/generated/prisma/client";
+import { procedure } from "@/server/procedures/lib/procedure";
+import { runProfileEnrichmentGate } from "@/server/procedures/registry/profileEnrichmentGate";
+import { runScan } from "@/server/procedures/registry/scan";
+import { runShortlist } from "@/server/procedures/registry/shortlist";
+import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
+import { jobSearchTermsSubAgent } from "@/server/subagents/registry/jobSearchTerms";
+import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
+import { nowMs } from "@/shared/utils/now";
+
+import { loadJobSearchTermsInput } from "./loadJobSearchTermsInput";
+import { buildSearchQueries, runSearchRound } from "./searchRound";
+
+// Stop once this many roles survive the full read: enough for a ranker to pick
+// from without paying to read a hundred.
+const TARGET_MATCHES = 20;
+// The most full reads one search pays for, about $0.40 at today's prices.
+const MAX_FULL_READS = 150;
+// Titles searched per round: six boards each, so about twenty queries.
+const TITLES_PER_ROUND = 3;
+const MAX_ROUNDS = 4;
+// A round needs this much of the run left to be worth starting: searching and
+// confirming take half a minute, and the full read wants the rest.
+const ROUND_BUDGET_MS = 120_000;
+
+// Said when the profile can't yet judge a role against: Hank asks for what's
+// missing, then searches.
+const PROFILE_GAP_NUDGE =
+  "(The user asked to search for roles, but their profile doesn't say enough yet to judge a role against — what they're after, where, and their floor. Ask for what's missing in one message and write it down. Then, if you're still setting up their profile, call commit_profile with what they asked for as the direction — the search starts when it passes; otherwise call find_jobs again.)";
+
+export const runFindJobs = procedure(
+  "find_jobs",
+  async (args: StepArgs & { direction: string }): Promise<StepOutcome> => {
+    // The search bar: roles get judged against what they're looking for.
+    const verdict = await runProfileEnrichmentGate({ ...args, bar: "search" });
+    if (!verdict.ready) {
+      return {
+        next: {
+          kind: "hank",
+          nudge: PROFILE_GAP_NUDGE,
+          profileGaps: {
+            missing: verdict.missing,
+            suggestedProbes: verdict.suggestedProbes,
+          },
+        },
+      };
+    }
+
+    const jobSearchId = await createJobSearch({
+      userId: args.userId,
+      sessionId: args.sessionId,
+      direction: args.direction,
+    });
+    await args.say(
+      statusEvent(
+        "Searching company job boards for you. This takes a couple of minutes: I check every posting is still open, then read the promising ones in full.",
+      ),
+    );
+
+    const searchedTitles: string[] = [];
+    let pendingTitles: string[] = [];
+    let locations: string[] = [];
+    const seenPostings = new Set<string>();
+    let reads = 0;
+    let matched = 0;
+    let found = 0;
+    let searchFailed = false;
+
+    /* eslint-disable no-await-in-loop -- each round searches past the titles the
+       last one ran and reads within what the last one left of the budget */
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      if (matched >= TARGET_MATCHES || reads >= MAX_FULL_READS) break;
+      if (args.deadlineAt && args.deadlineAt - nowMs() < ROUND_BUDGET_MS) {
+        break;
+      }
+
+      if (pendingTitles.length === 0) {
+        const terms = await runSubAgent(
+          jobSearchTermsSubAgent,
+          await loadJobSearchTermsInput({
+            userId: args.userId,
+            jobSearchId,
+            direction: args.direction,
+            searchedTitles,
+          }),
+          args,
+        );
+        // No titles left to try — or none to start with, which the user
+        // hears about below.
+        if (!terms.ok) break;
+        pendingTitles = terms.output.titles;
+        if (terms.output.locations.length) locations = terms.output.locations;
+      }
+      const titles = pendingTitles.slice(0, TITLES_PER_ROUND);
+      pendingTitles = pendingTitles.slice(TITLES_PER_ROUND);
+      searchedTitles.push(...titles);
+
+      await args.say(
+        statusEvent(
+          `Looking for ${quoteList(titles)}${locations.length ? ` in ${orList(locations)}` : ""}…`,
+        ),
+      );
+      const result = await runSearchRound({
+        ...args,
+        jobSearchId,
+        queries: buildSearchQueries(titles, locations),
+        seenPostings,
+        saveLimit: MAX_FULL_READS - reads,
+      });
+      found += result.liveCount;
+      if (result.searchFailed) {
+        searchFailed = true;
+        await recordJobSearchRound(jobSearchId, { titles });
+        break;
+      }
+      await args.say(statusEvent(describeRound(result)));
+
+      // Reads whatever is waiting on the search's board — this round's saves,
+      // plus any an earlier search saved and never got to.
+      const scan = await runScan({
+        ...args,
+        scope: SEARCH_SCOPE,
+        limit: MAX_FULL_READS - reads,
+      });
+      reads += scan.matched + scan.skipped + scan.errors;
+      matched += scan.matched;
+      await recordJobSearchRound(jobSearchId, {
+        titles,
+        resultCount: result.resultCount,
+        postingCount: result.postingCount,
+        liveCount: result.liveCount,
+        matchedCount: scan.matched,
+      });
+      if (scan.rateLimited || scan.timedOut) break;
+      if (matched > 0 && matched < TARGET_MATCHES && round + 1 < MAX_ROUNDS) {
+        await args.say(
+          statusEvent(
+            `${matched} worth a closer look so far — searching a little wider…`,
+          ),
+        );
+      }
+    }
+    /* eslint-enable no-await-in-loop */
+
+    // Something to rank, or a board already open (an earlier search's, or the
+    // passes this one's read made): the ranker and the board take it from here.
+    const [scanned, onBoard] = await Promise.all([
+      prisma.jobInteraction.count({
+        where: {
+          userId: args.userId,
+          ...boardScopeWhere(SEARCH_SCOPE),
+          status: JobInteractionStatus.SCANNED,
+        },
+      }),
+      prisma.jobInteraction.count({
+        where: {
+          userId: args.userId,
+          ...boardScopeWhere(SEARCH_SCOPE),
+          ...onBoardWhere(),
+        },
+      }),
+    ]);
+    if (scanned > 0 || onBoard > 0) {
+      await runShortlist({
+        ...args,
+        scope: SEARCH_SCOPE,
+        direction: args.direction,
+      });
+      return {};
+    }
+
+    await args.say({
+      type: "text",
+      text: describeNothingFound({ searchedTitles, found, searchFailed }),
+    });
+    return {};
+  },
+);
+
+function describeRound(r: {
+  postingCount: number;
+  liveCount: number;
+  alreadySeen: number;
+  ruledOut: number;
+  saved: number;
+}): string {
+  if (r.postingCount === 0) return "No postings came back for those.";
+  const open = `${r.liveCount} of the ${r.postingCount} postings I found ${r.liveCount === 1 ? "is" : "are"} still open`;
+  const skipped = [
+    r.alreadySeen > 0 ? `${r.alreadySeen} you've seen` : null,
+    r.ruledOut > 0 ? `${r.ruledOut} at companies you've set aside` : null,
+  ].filter(Boolean);
+  const reading =
+    r.saved > 0 ? `Reading ${r.saved} in full…` : "Nothing new among them.";
+  return `${open}${skipped.length ? ` (${skipped.join(", ")})` : ""}. ${reading}`;
+}
+
+function describeNothingFound(args: {
+  searchedTitles: string[];
+  found: number;
+  searchFailed: boolean;
+}): string {
+  if (args.searchedTitles.length === 0) {
+    return "I couldn't turn that into a search — tell me the role you're after in a few words (a title or two, and where), and I'll look again.";
+  }
+  if (args.searchFailed && args.found === 0) {
+    return "The search itself didn't go through just now. Give it a minute and ask me again.";
+  }
+  const what = quoteList(args.searchedTitles);
+  return args.found === 0
+    ? `I searched company job boards for ${what} and nothing that's still open came back. A broader title, or another place, would give me more to work with.`
+    : `I searched company job boards for ${what}. Everything still open was either something you've already seen or at a company you've set aside, so there's nothing new to show you. A broader title, or another place, would give me more to work with.`;
+}
+
+function quoteList(items: string[]): string {
+  const quoted = items.map((t) => `“${t}”`);
+  if (quoted.length <= 2) return quoted.join(" and ");
+  return `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+}
+
+function orList(items: string[]): string {
+  if (items.length <= 2) return items.join(" or ");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}

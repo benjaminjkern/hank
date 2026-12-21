@@ -1,13 +1,14 @@
 // The deterministic "what's next?" rung walk, and the `show_whats_next` entry
 // that renders it. The walk has two outcomes:
 //
-//   1. Rung 0 fails → profile enrichment is still required. Reported to the
-//      caller (no widget, NO state mutation) along with the gaps, which it
-//      threads into the runner so Hank opens on the specifics.
+//   1. Rung 0 fails → the profile isn't ready to search on yet (what they're
+//      looking for is still missing a piece). Reported to the caller (no
+//      widget, NO state mutation) along with the gaps, which it threads into the
+//      runner so Hank opens on the specifics.
 //   2. Rung 0 passes → the options payload for the next-company picker widget.
 //
 // A procedure rather than a read model because rung 0 costs an LLM call — the
-// gate is `runProfileEnrichmentGate`. The section loads underneath it are pure
+// gate is `runProfileEnrichmentGate` at the search bar. The section loads underneath it are pure
 // and live in procedures/registry/whatsNext/options.ts, which is why `show_whats_next` can
 // render the picker mid-flow by calling `computeWhatsNextOptions` directly: it's
 // only offered where the profile is already past the gate, and the gate stays a
@@ -26,10 +27,10 @@ import {
 } from "@/server/procedures/registry/whatsNext/options";
 
 type WhatsNextResult =
-  // Rung 0 failed — profile setup is a precondition. Caller forces the profile
-  // intake and skips the widget entirely. `missing` / `suggestedProbes` are
-  // the gatekeeper's read of what's thin — relayed to the enrich-profile agent
-  // so it opens on the specific gaps (empty arrays if the sub-agent failed).
+  // Rung 0 failed — what they're looking for is a precondition. Caller hands
+  // to Hank and skips the widget entirely. `missing` / `suggestedProbes` are
+  // the gatekeeper's read of what's thin — relayed to Hank so he opens on the
+  // specific gaps (empty arrays if the sub-agent failed).
   | { kind: "profile"; missing: string[]; suggestedProbes: string[] }
   // Rung 0 passed — render the next-company picker. `empty` is true when
   // there's literally nothing to pick (no immediate, deferred, or backlog) —
@@ -45,10 +46,11 @@ export const runWhatsNext = procedure(
   "whats_next",
   async (args: WhatsNextArgs): Promise<WhatsNextResult> => {
     // The full verdict, not just a boolean: the gatekeeper's `missing` /
-    // `suggestedProbes` are what the enrich-profile agent opens with instead of
-    // starting cold.
-    const verdict = await runProfileEnrichmentGate(args);
-    if (!verdict.enriched) {
+    // `suggestedProbes` are what Hank opens with instead of starting cold.
+    // The search bar: the chooser leads to finding and judging roles, which
+    // needs what they're looking for — not their background.
+    const verdict = await runProfileEnrichmentGate({ ...args, bar: "search" });
+    if (!verdict.ready) {
       breadcrumb(args, "rung=0 result=profile reason=enrichment_gate_open");
       return {
         kind: "profile",
@@ -71,8 +73,8 @@ function breadcrumb(args: WhatsNextArgs, note: string): void {
   traceText(args.trace, `whatsNext: ${note}`);
 }
 
-// Hank's opening when the chooser can't render because the profile is still too
-// thin to match against: there's no user row for him to answer.
+// Hank's opening when the chooser can't render because the profile doesn't yet
+// say what they're looking for: there's no user row for him to answer.
 const PROFILE_INTAKE_NUDGE = "(Starting profile setup — greet me and begin.)";
 
 // The `show_whats_next` entry. Puts the chooser up and waits — or, when the

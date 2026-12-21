@@ -23,7 +23,10 @@ import { reviveCompany } from "@/server/entities/companies/resumeCompany";
 import { caughtUpCompany } from "@/server/entities/companies/setCompanyAside";
 import { roundStartedAt } from "@/server/entities/jobs/boardStance";
 import { WORKABLE_STATUSES } from "@/server/entities/jobs/jobInteractionInputs";
-import { onBoardWhere } from "@/server/entities/jobs/shortlistPool";
+import {
+  boardScopeWhere,
+  onBoardWhere,
+} from "@/server/entities/jobs/shortlistPool";
 import {
   CompanyStatus,
   JobEventType,
@@ -36,6 +39,7 @@ import { preScanPoolWhere } from "@/server/procedures/registry/preScan/pool";
 import { runScan } from "@/server/procedures/registry/scan";
 import { scanPoolWhere } from "@/server/procedures/registry/scan/pool";
 import { runShortlist } from "@/server/procedures/registry/shortlist";
+import { companyScope } from "@/shared/shortlistBoardScope";
 
 import { ensureEnriched } from "./ensureEnriched";
 import {
@@ -156,7 +160,10 @@ export const runCompanyWalkthrough = procedure(
     let scrapeDelta = 0;
     if (!opts.continuation) {
       const userJobCount = await prisma.jobInteraction.count({
-        where: { userId: args.userId, job: { companyId } },
+        where: {
+          userId: args.userId,
+          ...boardScopeWhere(companyScope(companyId)),
+        },
       });
       const ci0 = await prisma.companyInteraction.findUnique({
         where: { userId_companyId: { userId: args.userId, companyId } },
@@ -196,10 +203,18 @@ export const runCompanyWalkthrough = procedure(
     // what made a half-finished scan re-run the metadata pass over roles it had
     // already kept.
     const unjudgedCount = await prisma.jobInteraction.count({
-      where: { userId: args.userId, job: { companyId }, ...preScanPoolWhere() },
+      where: {
+        userId: args.userId,
+        ...boardScopeWhere(companyScope(companyId)),
+        ...preScanPoolWhere(),
+      },
     });
     const newCount = await prisma.jobInteraction.count({
-      where: { userId: args.userId, job: { companyId }, ...scanPoolWhere() },
+      where: {
+        userId: args.userId,
+        ...boardScopeWhere(companyScope(companyId)),
+        ...scanPoolWhere(),
+      },
     });
     if (newCount > 0) {
       // Phase A — PRE_SCAN, the cheap metadata pass. Narrated distinctly from the
@@ -229,7 +244,11 @@ export const runCompanyWalkthrough = procedure(
       // reading 17 in full". Skip the scan + its narration when nothing survived
       // the metadata filter (the company wraps to caught-up in step 3).
       const survivorCount = await prisma.jobInteraction.count({
-        where: { userId: args.userId, job: { companyId }, ...scanPoolWhere() },
+        where: {
+          userId: args.userId,
+          ...boardScopeWhere(companyScope(companyId)),
+          ...scanPoolWhere(),
+        },
       });
       if (survivorCount === 0) {
         await args.say(
@@ -251,7 +270,10 @@ export const runCompanyWalkthrough = procedure(
             `Reading ${survivorCount} that look promising in full and matching them to your thesis…`,
           ),
         );
-        const scan = await runScan({ ...args, companyId });
+        const scan = await runScan({
+          ...args,
+          scope: companyScope(companyId),
+        });
         if (scan.rateLimited || scan.timedOut) {
           // Partial scan — rate-limit wall or out of run budget; some jobs are
           // still unjudged. Don't run the shortlist on a partial pool. Stop and
@@ -299,14 +321,14 @@ export const runCompanyWalkthrough = procedure(
       where: {
         userId: args.userId,
         status: JobInteractionStatus.SCANNED,
-        job: { companyId },
+        ...boardScopeWhere(companyScope(companyId)),
       },
     });
     const openStanceCount = await prisma.jobInteraction.count({
       where: {
         userId: args.userId,
         ...onBoardWhere(),
-        job: { companyId },
+        ...boardScopeWhere(companyScope(companyId)),
       },
     });
     const rerankable =
@@ -317,7 +339,7 @@ export const runCompanyWalkthrough = procedure(
               status: {
                 in: [...WORKABLE_STATUSES, JobInteractionStatus.DEFERRED],
               },
-              job: { companyId },
+              ...boardScopeWhere(companyScope(companyId)),
             },
           })
         : 0;
@@ -328,7 +350,11 @@ export const runCompanyWalkthrough = procedure(
     // clears every stance, which is also what stops this re-entering the board it
     // just settled.
     if (scannedCount > 0 || openStanceCount > 0 || rerankable > 0) {
-      await runShortlist({ ...args, companyId, direction });
+      await runShortlist({
+        ...args,
+        scope: companyScope(companyId),
+        direction,
+      });
       return {};
     }
 
@@ -393,7 +419,7 @@ export const runCompanyWalkthrough = procedure(
     const liveCount = await prisma.jobInteraction.count({
       where: {
         userId: args.userId,
-        job: { companyId },
+        ...boardScopeWhere(companyScope(companyId)),
         status: {
           notIn: [
             JobInteractionStatus.NEW,
@@ -406,7 +432,7 @@ export const runCompanyWalkthrough = procedure(
     const skippedCount = await prisma.jobInteraction.count({
       where: {
         userId: args.userId,
-        job: { companyId },
+        ...boardScopeWhere(companyScope(companyId)),
         status: JobInteractionStatus.CLOSED,
       },
     });
@@ -448,7 +474,7 @@ export const runCompanyWalkthrough = procedure(
         ? await prisma.jobInteraction.findMany({
             where: {
               userId: args.userId,
-              job: { companyId },
+              ...boardScopeWhere(companyScope(companyId)),
               status: JobInteractionStatus.CLOSED,
               events: {
                 some: {
@@ -551,7 +577,7 @@ async function loadPickableJobs(
       where: {
         userId,
         status: { in: WORKABLE_STATUSES },
-        job: { companyId },
+        ...boardScopeWhere(companyScope(companyId)),
       },
       orderBy: { updatedAt: "asc" },
       select: {
@@ -569,7 +595,7 @@ async function loadPickableJobs(
       where: {
         userId,
         status: JobInteractionStatus.DEFERRED,
-        job: { companyId },
+        ...boardScopeWhere(companyScope(companyId)),
       },
       orderBy: { updatedAt: "asc" },
       select: {

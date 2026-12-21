@@ -35,6 +35,7 @@ import type {
   SubAgentOutputSchema,
   SubAgentResult,
   SubAgentRunOptions,
+  WebSearchResult,
 } from "./types";
 
 // A def resolved against one input: every "or a function of the input" field
@@ -140,6 +141,7 @@ export async function runSubAgent<TInput, TOutput, TResult>(
       output: parse(result.output, input, {
         outputSchemaName: result.outputSchemaName ?? null,
         turns: result.turns,
+        webSearchResults: result.webSearchResults,
       }),
     };
   } catch (err) {
@@ -157,9 +159,14 @@ function resolveCall<TInput, TOutput, TResult>(
   input: TInput,
   toolDoubles: AnyToolDef[] | undefined,
 ): ResolvedCall {
-  const declared = def.outputSchema ?? null;
+  const declared =
+    (typeof def.outputSchema === "function"
+      ? def.outputSchema(input)
+      : def.outputSchema) ?? null;
+  const reasoning =
+    typeof def.reasoning === "function" ? def.reasoning(input) : def.reasoning;
   const scratchpad =
-    def.reasoning.mode === "scratchpad" ? def.reasoning.guidance : null;
+    reasoning.mode === "scratchpad" ? reasoning.guidance : null;
   if (scratchpad !== null && declared === null) {
     throw new Error(
       `${def.name}: reasoning mode "scratchpad" needs an output schema to put the ${SCRATCHPAD_FIELD} field in — a prose sub-agent has nowhere to inject it (use "thinking", which prose mode can actually have).`,
@@ -174,8 +181,7 @@ function resolveCall<TInput, TOutput, TResult>(
   return {
     operation: def.name,
     maxTokens: def.maxTokens,
-    thinkingBudget:
-      def.reasoning.mode === "thinking" ? def.reasoning.budget : null,
+    thinkingBudget: reasoning.mode === "thinking" ? reasoning.budget : null,
     maxTurns,
     forceOutputFromTurn: def.forceOutputFromTurn ?? maxTurns,
     forceOutputAttempts: Math.max(1, def.forceOutputAttempts ?? 3),
@@ -224,9 +230,11 @@ function applyToolDoubles(
 // what actually makes the model fill it first — a JSON-schema object has no
 // "required order", so the only lever is that the field appears before the real
 // ones in the emitted properties — hence the spread rather than an assignment,
-// and `required` so it can't be quietly omitted. `guidance` is a plain string
-// per def (never a function of the input), so the injected schema is identical
-// on every call and the tools-block cache prefix still holds.
+// and `required` so it can't be quietly omitted. Keep `guidance` free of
+// per-call detail: the injected schema is part of the tools block, so it is
+// identical on every call — and the cache prefix holds — only while the
+// guidance is. A def whose guidance follows its input has one prefix per
+// variant, not one per call.
 function withScratchpad(
   schema: SubAgentOutputSchema,
   guidance: string,
@@ -315,6 +323,7 @@ async function runSubAgentLoop<TOutput>(
     { role: "user", content: withInitialUserCacheMarker(call.userContent) },
   ];
   const usage: Anthropic.Usage[] = [];
+  const webSearchResults: WebSearchResult[] = [];
 
   for (let turn = 1; turn <= hardStop; turn++) {
     const shouldForceOutput = !proseMode && turn >= call.forceOutputFromTurn;
@@ -412,6 +421,7 @@ async function runSubAgentLoop<TOutput>(
         traceText(ctx.trace, block.text);
       }
     }
+    webSearchResults.push(...readWebSearchResults(resp.content));
 
     // Truncation: if the model hit max_tokens mid-emission, the tool_use block
     // (if any) has partial input — JSON-parsable but missing entries (e.g. a
@@ -441,6 +451,13 @@ async function runSubAgentLoop<TOutput>(
       };
     }
 
+    // A long run of hosted searches can pause mid-turn. Echoing the paused
+    // content back is how it resumes; it asks nothing new of the model.
+    if (resp.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: resp.content });
+      continue;
+    }
+
     const toolUses = resp.content.filter(
       (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
     );
@@ -452,8 +469,9 @@ async function runSubAgentLoop<TOutput>(
         // An empty completion is a failure, not an empty answer — the one prose
         // sub-agent's product becomes the session's running summary, and
         // "successfully summarized to nothing" would truncate the transcript
-        // with nothing standing in for it.
-        if (!text) {
+        // with nothing standing in for it. A run whose product is its hosted
+        // searches has its answer in the results, whatever it wrote after.
+        if (!text && webSearchResults.length === 0) {
           return {
             ok: false,
             error: "sub-agent returned no text",
@@ -465,6 +483,7 @@ async function runSubAgentLoop<TOutput>(
           ok: true,
           output: text as TOutput,
           outputSchemaName: null,
+          webSearchResults,
           usage,
           turns: turn,
         };
@@ -478,6 +497,7 @@ async function runSubAgentLoop<TOutput>(
           ok: true,
           outputSchemaName: outputUse.name,
           output: outputUse.input as TOutput,
+          webSearchResults,
           usage,
           turns: turn,
         };
@@ -668,4 +688,20 @@ function withInitialUserCacheMarker(
     ];
   }
   return content;
+}
+
+// The results inside a hosted web search's own result blocks. A search that
+// failed carries an error object instead of a list, and contributes nothing.
+function readWebSearchResults(
+  content: Anthropic.ContentBlock[],
+): WebSearchResult[] {
+  return content.flatMap((block) =>
+    block.type === "web_search_tool_result" && Array.isArray(block.content)
+      ? block.content.map((r) => ({
+          url: r.url,
+          title: r.title,
+          pageAge: r.page_age ?? null,
+        }))
+      : [],
+  );
 }

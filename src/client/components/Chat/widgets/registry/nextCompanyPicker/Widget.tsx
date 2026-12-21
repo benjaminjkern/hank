@@ -2,7 +2,8 @@
 
 // Between-pipeline picker. Replaces the silent auto-advance from
 // runWhatsNext with user agency: pick a company, pick an open opportunity,
-// or jump into add-more-companies. Rendered in the sticky bar above the
+// or jump into add-more-companies (or, from the empty state, a role search).
+// Rendered in the sticky bar above the
 // composer; composer stays active so free-text falls through to the
 // walkthrough-agent (the default pipeline for cold-start free text).
 //
@@ -162,6 +163,21 @@ export function NextCompanyPickerWidget({ payload }: Props) {
     }
   }
 
+  async function findRoles() {
+    if (disabled) return;
+    setSubmitting(true);
+    try {
+      await send(
+        buildWidgetSubmissionMessage(
+          { kind: "next_company_picker", choice: "find_roles" },
+          "[Find roles]",
+        ),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   if (payload.empty) {
     return (
       <WidgetShell
@@ -175,10 +191,16 @@ export function NextCompanyPickerWidget({ payload }: Props) {
             >
               Add companies to watchlist
             </Button>
+            <Button onClick={findRoles} disabled={disabled}>
+              Find roles
+            </Button>
           </ButtonRow>
         }
       >
-        <Meta>Your watchlist is empty. Add some companies to get started.</Meta>
+        <Meta>
+          Your watchlist is empty. Pick companies to follow, or go straight to
+          roles that fit.
+        </Meta>
       </WidgetShell>
     );
   }

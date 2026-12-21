@@ -5,6 +5,7 @@
 // job.
 
 import { prisma } from "@/server/db/prisma";
+import { canonicalBoardUrl } from "@/server/platform/scrape";
 import { extractGreenhouseSlugFromBoardUrl } from "@/server/platform/scrape/ats";
 
 import { companySlug } from "./companySlug";
@@ -48,11 +49,11 @@ export async function updateCompanyFields(args: {
     description?: string | null;
   } = {};
   if (patch.url !== undefined) {
-    data.sourceUrl = patch.url;
+    data.sourceUrl = canonicalBoardUrl(patch.url);
     // Re-derive greenhouseSlug whenever sourceUrl changes — null for non-
     // Greenhouse URLs so a switch off Greenhouse clears the stale slug rather
     // than leaving it stranded.
-    data.greenhouseSlug = extractGreenhouseSlugFromBoardUrl(patch.url);
+    data.greenhouseSlug = extractGreenhouseSlugFromBoardUrl(data.sourceUrl);
   }
   if (patch.name !== undefined) {
     data.name = finalName;

@@ -201,12 +201,16 @@ export function RightPanel() {
           ) : panelMode === "discovery" ? (
             <Breadcrumbs discovery />
           ) : panelMode === "shortlist-board" && viewedBoard ? (
-            <Breadcrumbs
-              shortlistBoard={{
-                id: viewedBoard.companyId,
-                name: viewedBoard.companyName,
-              }}
-            />
+            viewedBoard.scope.kind === "company" ? (
+              <Breadcrumbs
+                shortlistBoard={{
+                  id: viewedBoard.scope.companyId,
+                  name: viewedBoard.scope.companyName,
+                }}
+              />
+            ) : (
+              <Breadcrumbs roleSearch />
+            )
           ) : panelMode === "application" && viewedApplication ? (
             <Breadcrumbs
               company={viewedApplication.company ?? undefined}

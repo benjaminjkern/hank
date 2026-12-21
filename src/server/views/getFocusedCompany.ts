@@ -3,9 +3,13 @@
 
 import { prisma } from "@/server/db/prisma";
 import { flipDueInterviewsToDebrief } from "@/server/entities/jobs/flipDueInterviews";
-import { onBoardWhere } from "@/server/entities/jobs/shortlistPool";
+import {
+  boardScopeWhere,
+  onBoardWhere,
+} from "@/server/entities/jobs/shortlistPool";
 import { CONTACT_SELECT } from "@/server/views/contactView";
 import { companyLogoUrl } from "@/shared/companyLogo";
+import { companyScope } from "@/shared/shortlistBoardScope";
 import type { FocusedCompanyView } from "@/shared/views/getFocusedCompany";
 
 // Cap on events returned for the company timeline. The UI shows a preview
@@ -186,7 +190,11 @@ export async function getFocusedCompanyView(
   // only while there's something to decide there.
   const shortlistBoardOpen =
     (await prisma.jobInteraction.count({
-      where: { userId, job: { companyId }, ...onBoardWhere() },
+      where: {
+        userId,
+        ...boardScopeWhere(companyScope(companyId)),
+        ...onBoardWhere(),
+      },
     })) > 0;
 
   const note = await prisma.memoryNote.findUnique({

@@ -8,6 +8,20 @@ import {
   JobInteractionStatus,
 } from "@/server/generated/prisma/client";
 import type { Prisma } from "@/server/generated/prisma/client";
+import { boardScopeKey, boardScopeOf } from "@/shared/shortlistBoardScope";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
+
+// The JobInteraction rows on a scope's board, before any stance or status
+// filter. Every board predicate below composes with this rather than naming a
+// company itself. A search's board is every row carrying ANY search id: a
+// second search adds to the open one rather than replacing it.
+export function boardScopeWhere(
+  scope: BoardScope,
+): Prisma.JobInteractionWhereInput {
+  return scope.kind === "company"
+    ? { job: { companyId: scope.companyId }, jobSearchId: null }
+    : { jobSearchId: { not: null } };
+}
 
 // The status subset of "what's in the shortlist pool" — the rows a seed ranks
 // and a commit decides: read-and-ready (SCANNED), committed picks
@@ -80,25 +94,34 @@ export function isStanceable(status: JobInteractionStatus): boolean {
   return CONSIDERED_STATUSES.includes(status);
 }
 
-// Companies with an open negotiation for this user, most recently touched
-// first. Drives Hank's board context block and the dashboard's "shortlist in
-// progress" chips.
+// Boards with an open negotiation for this user, most recently touched first:
+// each company's, and the job search's as ONE board however many companies its
+// roles come from. Drives Hank's board context block and the dashboard's
+// "shortlist in progress" chips.
 export async function listOpenShortlistBoards(
   userId: string,
-): Promise<Array<{ companyId: string; lastProposedAt: Date }>> {
+): Promise<Array<{ scope: BoardScope; lastProposedAt: Date }>> {
   const rows = await prisma.jobInteraction.findMany({
     where: { userId, ...onBoardWhere() },
-    select: { stanceAt: true, job: { select: { companyId: true } } },
+    select: {
+      stanceAt: true,
+      jobSearchId: true,
+      job: { select: { companyId: true } },
+    },
   });
-  const latestByCompany = new Map<string, Date>();
+  const latest = new Map<string, { scope: BoardScope; at: Date }>();
   for (const r of rows) {
-    const companyId = r.job.companyId;
-    if (!companyId) continue;
+    const scope = boardScopeOf({
+      jobSearchId: r.jobSearchId,
+      companyId: r.job.companyId,
+    });
+    if (!scope) continue;
+    const key = boardScopeKey(scope);
     const at = r.stanceAt ?? new Date(0);
-    const prior = latestByCompany.get(companyId);
-    if (!prior || at > prior) latestByCompany.set(companyId, at);
+    const prior = latest.get(key);
+    if (!prior || at > prior.at) latest.set(key, { scope, at });
   }
-  return [...latestByCompany.entries()]
-    .map(([companyId, lastProposedAt]) => ({ companyId, lastProposedAt }))
+  return [...latest.values()]
+    .map(({ scope, at }) => ({ scope, lastProposedAt: at }))
     .sort((a, b) => b.lastProposedAt.getTime() - a.lastProposedAt.getTime());
 }

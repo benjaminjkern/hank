@@ -53,6 +53,7 @@ export async function scanOneJob(
       enrichedSummary: true,
       enrichedAttributes: true,
       rawContent: true,
+      companyId: true,
       company: { select: { name: true } },
     },
   });
@@ -120,6 +121,9 @@ export async function scanOneJob(
     ? await readMemory(args.userId, jobNotePath)
     : null;
 
+  const company = job.companyId
+    ? args.context.companies.get(job.companyId)
+    : undefined;
   const match = await runSubAgent(
     scanJobSubAgent,
     {
@@ -133,9 +137,9 @@ export async function scanOneJob(
       },
       profile: args.context.profile,
       resume: args.context.resume,
-      companyDescription: args.context.companyDescription,
-      companyNote: args.context.companyNote,
-      companyNotePath: args.context.companyNotePath,
+      companyDescription: company?.description ?? null,
+      companyNote: company?.note ?? null,
+      companyNotePath: company?.notePath ?? null,
       jobNote,
       jobNotePath,
     },

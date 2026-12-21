@@ -5,9 +5,11 @@ import {
   boardFetchFailed,
   fetchText,
   jobCap,
+  postingFetchFailed,
   rawAttrs,
   type AtsProviderModule,
   type FetchAllOpts,
+  type PostingRead,
 } from "../shared";
 
 import type { ScrapeResult, ScrapedJob } from "../../types";
@@ -16,6 +18,9 @@ const SMARTRECRUITERS_RE =
   /^https?:\/\/(?:jobs|careers)\.smartrecruiters\.com\/([^/?#]+)/i;
 const SMARTRECRUITERS_API_RE =
   /^https?:\/\/api\.smartrecruiters\.com\/v1\/companies\/([^/?#]+)/i;
+// One posting: its numeric id leads the path segment, any title slug after it.
+const SMARTRECRUITERS_POSTING_RE =
+  /^https?:\/\/(?:jobs|careers)\.smartrecruiters\.com\/([^/?#]+)\/(\d+)/i;
 // -- SmartRecruiters ------------------------------------------------------
 //
 // Multi-tenant. Career sites live at jobs.smartrecruiters.com/{companyId} (or
@@ -69,6 +74,8 @@ type SrPosting = {
   }>;
   postingUrl?: string;
   applyUrl?: string;
+  // Detail only. A taken-down posting still has a detail page, with this false.
+  active?: boolean;
   jobAd?: {
     sections?: {
       companyDescription?: SrSection;
@@ -121,10 +128,9 @@ async function fetchSmartRecruitersDetail(
   const id = posting.id;
   const title = (posting.name ?? "").trim();
   if (!id || !title) return null;
-  const res = await fetchText(
-    `https://api.smartrecruiters.com/v1/companies/${slug}/postings/${id}`,
-    { headers: { Accept: "application/json" } },
-  );
+  const res = await fetchText(smartRecruitersDetailUrl(slug, id), {
+    headers: { Accept: "application/json" },
+  });
   // Merge: detail carries the body + postingUrl; the list row already has the
   // structured fields. Fall back to the list row if detail fetch fails.
   let detail: SrPosting = posting;
@@ -135,6 +141,19 @@ async function fetchSmartRecruitersDetail(
       /* keep list-row fields */
     }
   }
+  return smartRecruitersJob(slug, id, title, detail);
+}
+
+function smartRecruitersDetailUrl(slug: string, id: string): string {
+  return `https://api.smartrecruiters.com/v1/companies/${slug}/postings/${id}`;
+}
+
+function smartRecruitersJob(
+  slug: string,
+  id: string,
+  title: string,
+  detail: SrPosting,
+): ScrapedJob {
   const sourceUrl =
     detail.postingUrl || `https://jobs.smartrecruiters.com/${slug}/${id}`;
   const location = smartRecruitersLocation(detail.location);
@@ -169,6 +188,37 @@ async function fetchSmartRecruitersDetail(
       "creator",
       "referralUrl",
     ]),
+  };
+}
+
+// A taken-down posting still answers 200 on its detail endpoint, with
+// `active: false`; only the list leaves it out.
+async function readSmartRecruitersPosting(url: string): Promise<PostingRead> {
+  const m = url.match(SMARTRECRUITERS_POSTING_RE);
+  if (!m) {
+    return {
+      status: "unreachable",
+      error: `${url}: not a smartrecruiters posting`,
+    };
+  }
+  const [, slug, id] = m;
+  const detailUrl = smartRecruitersDetailUrl(slug, id);
+  const res = await fetchText(detailUrl, {
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) return postingFetchFailed(res);
+  let detail: SrPosting;
+  try {
+    detail = JSON.parse(res.text) as SrPosting;
+  } catch {
+    return { status: "unreachable", error: `${detailUrl}: invalid JSON` };
+  }
+  const title = (detail.name ?? "").trim();
+  if (detail.active !== true || !title) return { status: "gone" };
+  return {
+    status: "live",
+    companyName: detail.company?.name?.trim() || titleCaseSlug(slug),
+    job: smartRecruitersJob(slug, id, title, detail),
   };
 }
 
@@ -257,4 +307,8 @@ export const smartrecruiters: AtsProviderModule = {
       fetchAll: (opts) => fetchAllSmartRecruiters(slug, opts),
     };
   },
+  postingId(url) {
+    return url.match(SMARTRECRUITERS_POSTING_RE)?.[2] ?? null;
+  },
+  fetchPosting: readSmartRecruitersPosting,
 };

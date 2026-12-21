@@ -130,9 +130,9 @@ export const runChat = procedure(
     if (subject) {
       await step.say(
         statusEvent(
-          subject === "discovery"
-            ? "Filing away what I learned from that round…"
-            : "Filing away what I learned from that stretch…",
+          subject === "company"
+            ? "Filing away what I learned from that stretch…"
+            : "Filing away what I learned from that round…",
         ),
       );
       await runWrapSegment({ ...step, subject });
@@ -163,10 +163,11 @@ function outOfTime(deadlineAt: number | undefined): boolean {
   return deadlineAt !== undefined && deadlineAt - nowMs() < MIN_STEP_BUDGET_MS;
 }
 
-// A company ending outranks a discovery round when both happened — the relay to
-// Hank names one boundary, and the company is the bigger one.
+// A company ending outranks a round of searching when both happened — the
+// relay to Hank names one boundary, and the company is the bigger one.
 function wrapSubject(ended: Set<Segment>): Segment | undefined {
   if (ended.has("company")) return "company";
+  if (ended.has("job_search")) return "job_search";
   if (ended.has("discovery")) return "discovery";
   return undefined;
 }

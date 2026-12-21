@@ -4,8 +4,10 @@
 
 import type { Entry, StepArgs, StepOutcome } from "@/server/contracts";
 import { runCommitDiscovery } from "@/server/procedures/registry/commitDiscovery";
+import { runCommitJobSearch } from "@/server/procedures/registry/commitJobSearch";
 import { runCompanyWalkthrough } from "@/server/procedures/registry/companyWalkthrough";
 import { runFindCompanies } from "@/server/procedures/registry/findCompanies";
+import { runFindJobs } from "@/server/procedures/registry/findJobs";
 import { runShowWhatsNext } from "@/server/procedures/registry/whatsNext";
 import { runWorkOnJob } from "@/server/procedures/registry/workOnJob";
 
@@ -52,6 +54,10 @@ export async function runEntry(
       });
     case "commit_discovery":
       return await runCommitDiscovery(step);
+    case "find_jobs":
+      return await runFindJobs({ ...step, direction: entry.direction });
+    case "commit_job_search":
+      return await runCommitJobSearch(step);
     case "show_whats_next":
       return await runShowWhatsNext({ ...step, afterOtherWork });
     case "hank":

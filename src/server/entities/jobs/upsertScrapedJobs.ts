@@ -1,4 +1,7 @@
-// Shared scrape-upsert. Its one caller is runSyncCompanyBoard, reached from both
+// Shared scrape-upsert, and the two halves it is built from — `upsertJobRows`
+// (the global Job rows) and `seedJobInteractions` (one user's rows), which a
+// job search composes without the board-level writes below. The upsert's one
+// caller is runSyncCompanyBoard, reached from both
 // paths that pull a company's board (the scrape_jobs_for_company procedure and
 // the walkthrough's on-entry board scrape); it takes the array of normalized
 // job records from `scrapeUrl` and persists them through the same writes.
@@ -103,14 +106,10 @@ export async function upsertScrapedJobs(args: {
     where: { id: args.companyId },
     select: { slug: true, name: true },
   });
-  // A board that lists one posting twice would collide on Job.sourceUrl's
-  // unique index inside a multi-row insert. Last occurrence wins.
-  const jobs = [...new Map(args.jobs.map((j) => [j.sourceUrl, j])).values()];
-
   const persisted = await persistScrapedJobs({
     userId: args.userId,
     companyId: args.companyId,
-    jobs,
+    jobs: args.jobs,
     scrapeStartedAt,
     companySlug: company?.slug ?? null,
     companyName: company?.name ?? null,
@@ -364,16 +363,9 @@ async function detectAndApplyClosures(args: {
   };
 }
 
-// The upsert half: Job rows, their slugs, and the caller's JobInteractions,
-// in a fixed number of statements. Returns how many JobInteractions were newly
-// created (the "N new roles" the caller reports).
-//
-// Read once → decide in JS → write in a fixed number of statements, three
-// times over. There is no `upsertMany`, so the partition is explicit: one read
-// says which sourceUrls already exist, and each side gets its own single
-// statement — `createManyAndReturn` for the new rows, `bulkUpdate` for the
-// existing ones (their column VALUES differ per row, which is the one thing
-// Prisma cannot express in a single statement).
+// The upsert half for one company's board: its Job rows, then the caller's
+// JobInteractions. Returns how many JobInteractions were newly created (the "N
+// new roles" the caller reports).
 async function persistScrapedJobs(args: {
   userId: string;
   companyId: string;
@@ -382,26 +374,78 @@ async function persistScrapedJobs(args: {
   companySlug: string | null;
   companyName: string | null;
   // For a learned reader: refuse the run if any posting is already owned by a
-  // DIFFERENT company. Free — the ownership read below happens either way.
+  // DIFFERENT company. Free — the ownership read happens either way.
   rejectStolenUrls: boolean;
 }): Promise<
   { ok: true; newJobInteractions: number } | { ok: false; reason: string }
 > {
   if (args.jobs.length === 0) return { ok: true, newJobInteractions: 0 };
-
-  const slugParts = (job: ScrapedJob): JobSlugParts => ({
-    companySlug: args.companySlug,
-    companyName: args.companyName,
-    title: job.title,
-    location: job.location ?? null,
-    department: job.department ?? null,
+  const rows = await upsertJobRows({
+    jobs: args.jobs.map((job) => ({
+      job,
+      companyId: args.companyId,
+      companySlug: args.companySlug,
+      companyName: args.companyName,
+    })),
+    seenAt: args.scrapeStartedAt,
+    rejectStolenUrls: args.rejectStolenUrls,
   });
+  if (!rows.ok) return rows;
+  const created = await seedJobInteractions({
+    userId: args.userId,
+    jobIds: [...rows.bySourceUrl.values()].map((r) => r.id),
+  });
+  return { ok: true, newJobInteractions: created.length };
+}
 
-  // ── Job rows ──────────────────────────────────────────────────────────
+export type UpsertJobRow = {
+  job: ScrapedJob;
+  // The company a NEW row is created under. A posting already on file keeps
+  // the company it has.
+  companyId: string;
+  // Prefix for a new row's slug; the name is the fallback when there is none.
+  companySlug: string | null;
+  companyName: string | null;
+};
+
+// The global half: Job rows by sourceUrl, refreshed or created, and slugs for
+// the created ones. Touches nothing per-user. Returns every row by sourceUrl,
+// with the company that actually owns it.
+//
+// Read once → decide in JS → write in a fixed number of statements. There is
+// no `upsertMany`, so the partition is explicit: one read says which sourceUrls
+// already exist, and each side gets its own single statement —
+// `createManyAndReturn` for the new rows, `bulkUpdate` for the existing ones
+// (their column VALUES differ per row, which is the one thing Prisma cannot
+// express in a single statement).
+export async function upsertJobRows(args: {
+  jobs: UpsertJobRow[];
+  seenAt: Date;
+  // Refuse the whole write if any posting is already owned by a company other
+  // than the one it came in under. See persistScrapedJobs.
+  rejectStolenUrls?: boolean;
+}): Promise<
+  | {
+      ok: true;
+      bySourceUrl: Map<string, { id: string; companyId: string | null }>;
+    }
+  | { ok: false; reason: string }
+> {
+  // A board that lists one posting twice would collide on Job.sourceUrl's
+  // unique index inside a multi-row insert. Last occurrence wins.
+  const rows = [
+    ...new Map(args.jobs.map((r) => [r.job.sourceUrl, r])).values(),
+  ];
+  const bySourceUrl = new Map<
+    string,
+    { id: string; companyId: string | null }
+  >();
+  if (rows.length === 0) return { ok: true, bySourceUrl };
+
   // No companyId filter, mirroring the unique index the old upsert matched on:
   // a sourceUrl already owned by another company keeps that company.
   const existing = await prisma.job.findMany({
-    where: { sourceUrl: { in: args.jobs.map((j) => j.sourceUrl) } },
+    where: { sourceUrl: { in: rows.map((r) => r.job.sourceUrl) } },
     select: { id: true, sourceUrl: true, companyId: true },
   });
 
@@ -411,7 +455,13 @@ async function persistScrapedJobs(args: {
   // rejects the RUN rather than the row, because a locator that's wrong about
   // one posting is wrong about the board.
   if (args.rejectStolenUrls) {
-    const stolen = existing.filter((r) => r.companyId !== args.companyId);
+    const companyByUrl = new Map(
+      rows.map((r) => [r.job.sourceUrl, r.companyId]),
+    );
+    const stolen = existing.filter(
+      (r) =>
+        r.sourceUrl != null && r.companyId !== companyByUrl.get(r.sourceUrl),
+    );
     if (stolen.length > 0) {
       return {
         ok: false,
@@ -420,15 +470,17 @@ async function persistScrapedJobs(args: {
     }
   }
 
-  const idBySourceUrl = new Map(
-    existing.flatMap((r) => (r.sourceUrl == null ? [] : [[r.sourceUrl, r.id]])),
-  );
+  for (const r of existing) {
+    if (r.sourceUrl != null) {
+      bySourceUrl.set(r.sourceUrl, { id: r.id, companyId: r.companyId });
+    }
+  }
 
-  const toUpdate = args.jobs.flatMap((job) => {
-    const id = idBySourceUrl.get(job.sourceUrl);
-    return id == null ? [] : [{ id, job }];
+  const toUpdate = rows.flatMap((row) => {
+    const found = bySourceUrl.get(row.job.sourceUrl);
+    return found == null ? [] : [{ id: found.id, job: row.job }];
   });
-  const toCreate = args.jobs.filter((j) => !idBySourceUrl.has(j.sourceUrl));
+  const toCreate = rows.filter((r) => !bySourceUrl.has(r.job.sourceUrl));
 
   if (toUpdate.length > 0) {
     await bulkUpdate(
@@ -443,7 +495,7 @@ async function persistScrapedJobs(args: {
           // Plain null, not Prisma.DbNull — this rides through raw SQL, where a
           // JSON null in the payload IS the SQL NULL the sentinel stands for.
           attributes: (job.attributes ?? null) as Prisma.JsonValue,
-          lastSeenAt: args.scrapeStartedAt,
+          lastSeenAt: args.seenAt,
         },
       })),
     );
@@ -453,8 +505,8 @@ async function persistScrapedJobs(args: {
     toCreate.length === 0
       ? []
       : await prisma.job.createManyAndReturn({
-          data: toCreate.map((job) => ({
-            companyId: args.companyId,
+          data: toCreate.map(({ job, companyId }) => ({
+            companyId,
             title: job.title,
             sourceUrl: job.sourceUrl,
             rawContent: job.rawContent,
@@ -462,32 +514,39 @@ async function persistScrapedJobs(args: {
             attributes: job.attributes
               ? (job.attributes as Prisma.InputJsonValue)
               : Prisma.DbNull,
-            lastSeenAt: args.scrapeStartedAt,
+            lastSeenAt: args.seenAt,
           })),
-          select: { id: true, sourceUrl: true },
+          select: { id: true, sourceUrl: true, companyId: true },
           // Another user scraping this company concurrently may have inserted
           // the same posting between our read and this write.
           skipDuplicates: true,
         });
   for (const row of created) {
-    if (row.sourceUrl != null) idBySourceUrl.set(row.sourceUrl, row.id);
+    if (row.sourceUrl != null) {
+      bySourceUrl.set(row.sourceUrl, { id: row.id, companyId: row.companyId });
+    }
   }
 
   // Only when that race actually bit: re-read the postings the insert skipped,
-  // because their ids never came back and the interaction seed below needs them.
+  // because their ids never came back and the caller needs them.
   if (created.length < toCreate.length) {
     const raced = await prisma.job.findMany({
       where: {
         sourceUrl: {
           in: toCreate
-            .map((j) => j.sourceUrl)
-            .filter((url) => !idBySourceUrl.has(url)),
+            .map((r) => r.job.sourceUrl)
+            .filter((url) => !bySourceUrl.has(url)),
         },
       },
-      select: { id: true, sourceUrl: true },
+      select: { id: true, sourceUrl: true, companyId: true },
     });
     for (const row of raced) {
-      if (row.sourceUrl != null) idBySourceUrl.set(row.sourceUrl, row.id);
+      if (row.sourceUrl != null) {
+        bySourceUrl.set(row.sourceUrl, {
+          id: row.id,
+          companyId: row.companyId,
+        });
+      }
     }
   }
 
@@ -496,38 +555,63 @@ async function persistScrapedJobs(args: {
   // on re-scrape does NOT re-slug (the slug is a stable permalink).
   const needsSlug = new Set(created.map((row) => row.id));
   await mintJobSlugs(
-    args.jobs.flatMap((job) => {
-      const jobId = idBySourceUrl.get(job.sourceUrl);
+    rows.flatMap((row): Array<{ jobId: string; parts: JobSlugParts }> => {
+      const jobId = bySourceUrl.get(row.job.sourceUrl)?.id;
       if (jobId == null || !needsSlug.has(jobId)) return [];
-      return [{ jobId, parts: slugParts(job) }];
+      return [
+        {
+          jobId,
+          parts: {
+            companySlug: row.companySlug,
+            companyName: row.companyName,
+            title: row.job.title,
+            location: row.job.location ?? null,
+            department: row.job.department ?? null,
+          },
+        },
+      ];
     }),
   );
+  return { ok: true, bySourceUrl };
+}
 
-  // ── This user's JobInteractions ───────────────────────────────────────
-  // Rows that already have one (in any status) are left alone — a re-scrape
-  // never resets status.
-  const jobIds = [...idBySourceUrl.values()];
+// The per-user half: a NEW JobInteraction for every one of these jobs the user
+// has no row for yet, each with the SURFACED event that says when it reached
+// them. A row in any status is left alone — a re-read never resets status.
+// Returns the jobIds that got a row.
+//
+// `jobSearchId` puts the new rows on that job search's board instead of their
+// company's (JobInteraction.jobSearchId).
+export async function seedJobInteractions(args: {
+  userId: string;
+  jobIds: string[];
+  jobSearchId?: string;
+}): Promise<string[]> {
+  if (args.jobIds.length === 0) return [];
   const seeded = await prisma.jobInteraction.findMany({
-    where: { userId: args.userId, jobId: { in: jobIds } },
+    where: { userId: args.userId, jobId: { in: args.jobIds } },
     select: { jobId: true },
   });
   const alreadySeeded = new Set(seeded.map((r) => r.jobId));
-  const missing = jobIds.filter((id) => !alreadySeeded.has(id));
-  if (missing.length === 0) return { ok: true, newJobInteractions: 0 };
+  const missing = [...new Set(args.jobIds)].filter(
+    (id) => !alreadySeeded.has(id),
+  );
+  if (missing.length === 0) return [];
 
   // Interaction + its SURFACED marker commit together, so a row can't strand
   // without the event that says when it hit the user's pool.
   const surfacedAt = new Date();
-  const newJobInteractions = await prisma.$transaction(async (tx) => {
+  return await prisma.$transaction(async (tx) => {
     const rows = await tx.jobInteraction.createManyAndReturn({
       data: missing.map((jobId) => ({
         userId: args.userId,
         jobId,
         status: JobInteractionStatus.NEW,
+        ...(args.jobSearchId ? { jobSearchId: args.jobSearchId } : {}),
       })),
-      select: { id: true },
-      // Same race as above, on (userId, jobId): a concurrent run of THIS user's
-      // own scrape. Skipped rows already have their event.
+      select: { id: true, jobId: true },
+      // Same race as the Job insert, on (userId, jobId): a concurrent run of
+      // THIS user's own. Skipped rows already have their event.
       skipDuplicates: true,
     });
     if (rows.length > 0) {
@@ -540,7 +624,6 @@ async function persistScrapedJobs(args: {
         })),
       });
     }
-    return rows.length;
+    return rows.map((r) => r.jobId);
   });
-  return { ok: true, newJobInteractions };
 }

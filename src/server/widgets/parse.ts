@@ -18,8 +18,11 @@ import { extractWidgetMarker } from "@/shared/widgetMarker";
 // panels/commitNegotiation.ts, which re-derives that claim first.
 // ---------------------------------------------------------------------------
 
+// A board press names its board: a company's by id, or the role search's.
 export type CommitNegotiationSubmission =
-  { panel: "discovery" } | { panel: "shortlist-board"; companyId: string };
+  | { panel: "discovery" }
+  | { panel: "shortlist-board"; companyId: string }
+  | { panel: "shortlist-board"; search: true };
 
 export function parseCommitNegotiationSubmission(
   userMessage: string,
@@ -29,6 +32,9 @@ export function parseCommitNegotiationSubmission(
   if (obj.panel === "discovery") return { panel: "discovery" };
   if (obj.panel === "shortlist-board" && typeof obj.companyId === "string") {
     return { panel: "shortlist-board", companyId: obj.companyId };
+  }
+  if (obj.panel === "shortlist-board" && obj.search === true) {
+    return { panel: "shortlist-board", search: true };
   }
   return null;
 }
@@ -189,7 +195,8 @@ export type NextCompanyPickerSubmission =
   // / a due job-level deferral). Picking it opens the job and drops into the
   // free-form default flow so Hank can run that conversation directly.
   | { kind: "next_company_picker"; choice: "job"; jobId: string }
-  | { kind: "next_company_picker"; choice: "add_companies" };
+  | { kind: "next_company_picker"; choice: "add_companies" }
+  | { kind: "next_company_picker"; choice: "find_roles" };
 
 export function parseNextCompanyPickerSubmission(
   userMessage: string,
@@ -220,6 +227,9 @@ export function parseNextCompanyPickerSubmission(
   }
   if (obj.choice === "add_companies") {
     return { kind: "next_company_picker", choice: "add_companies" };
+  }
+  if (obj.choice === "find_roles") {
+    return { kind: "next_company_picker", choice: "find_roles" };
   }
   return null;
 }

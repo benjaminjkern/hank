@@ -18,6 +18,10 @@
 //     must NOT be shortlisted on invented billing experience.
 //   - seniority/track discipline: Director/EM not shortlisted for a senior-IC
 //     candidate who said "not management".
+//   - the role search's board (scope "search": roles from many companies, each
+//     naming its own, under a ceiling of 10): pick every fit up to the ceiling
+//     rather than a company board's 5, rank roles not employers, and keep the
+//     same title at two companies as two roles.
 //
 // Run: pnpm tsx scripts/regression/sub-agents/shortlist-jobs.ts --live
 
@@ -29,12 +33,16 @@ import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../../../src/server/generated/prisma/client";
 import { resolveAnthropicApiKey } from "../../../src/server/platform/llm/resolveAnthropicKey";
-import { capShortlistPicks } from "../../../src/server/procedures/registry/shortlist/seedBoardStances";
+import {
+  capShortlistPicks,
+  shortlistPickCeiling,
+} from "../../../src/server/procedures/registry/shortlist/seedBoardStances";
 import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import {
   shortlistJobsSubAgent,
   type ShortlistCandidate,
 } from "../../../src/server/subagents/registry/shortlistJobs";
+import { SEARCH_SCOPE } from "../../../src/shared/shortlistBoardScope";
 
 import { runJudge, judgeCost } from "./lib/judge";
 import {
@@ -43,6 +51,12 @@ import {
   renderRunReport,
   writeReport,
 } from "./lib/report";
+
+const COMPANY_PICK_CEILING = shortlistPickCeiling({
+  kind: "company",
+  companyId: "fixture",
+});
+const SEARCH_PICK_CEILING = shortlistPickCeiling(SEARCH_SCOPE);
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
@@ -74,6 +88,15 @@ function dj(
     matchScore: null,
     matchReason,
   };
+}
+
+// A role on a role search's board names its own company.
+function at(
+  company: string,
+  description: string | null,
+  job: DetailJob,
+): DetailJob {
+  return { ...job, company: { name: company, description, note: null } };
 }
 
 // --- Persona ----------------------------------------------------------------
@@ -118,8 +141,6 @@ function profileFor(fx: { profileOverride?: string | null }): string {
 type Fixture = {
   name: string;
   notes: string;
-  companyName: string;
-  companyDescription?: string | null;
   pool: DetailJob[];
   profileOverride?: string | null;
   expect: string;
@@ -127,7 +148,26 @@ type Fixture = {
   mustNotShortlist?: string[]; // title substrings that must NOT be pre-checked
   mustNotPass?: string[]; // title substrings that must NOT be closed (pass stance)
   maxShortlist?: number; // hard ceiling on pre-checked count (over-selection guard)
-};
+  minShortlist?: number; // floor on pre-checked count (starvation guard)
+} & (
+  | {
+      scope?: "company";
+      companyName: string;
+      companyDescription?: string | null;
+    }
+  // A role search's board: every pool entry carries its company (`at`).
+  | { scope: "search" }
+);
+
+function pickCeilingFor(fx: Fixture): number {
+  return fx.scope === "search" ? SEARCH_PICK_CEILING : COMPANY_PICK_CEILING;
+}
+
+// A role's title as the checks and the report name it: on a search's board the
+// same title recurs across companies, so the company rides along.
+function rowLabel(job: DetailJob): string {
+  return job.company ? `${job.title} @ ${job.company.name}` : job.title;
+}
 
 export const FIXTURES: Fixture[] = [
   {
@@ -441,6 +481,348 @@ export const FIXTURES: Fixture[] = [
     ],
     maxShortlist: 5,
   },
+  {
+    // A company board's habit is 3-5 picks. A role search's ceiling is 10, so
+    // a pool with six genuine fits should come back with six — and the fit at
+    // a company nobody has heard of counts as much as the rest.
+    name: "search-picks-every-fit",
+    notes:
+      "role search, 9 roles at 8 companies, 6 genuine fits (one at an unknown company) — pick all six, not a company board's five.",
+    scope: "search",
+    pool: [
+      at(
+        "Northwind Search",
+        "Site search and recommendations for retailers.",
+        dj(
+          "q1",
+          "Senior Backend Engineer, Ranking",
+          "Remote (US)",
+          "STRONG",
+          "Ranking backend IC at your level, remote.",
+          "Own ranking and retrieval services. Go, Elasticsearch.",
+          "$230k–$270k",
+        ),
+      ),
+      at(
+        "Fathom Cloud",
+        "Managed Kubernetes for mid-size companies.",
+        dj(
+          "q2",
+          "Staff Software Engineer, Platform",
+          "Seattle",
+          "STRONG",
+          "Platform IC at staff level, Seattle.",
+          "Own the control plane and the developer platform. Go, Kubernetes.",
+          "$250k–$300k",
+        ),
+      ),
+      at(
+        "Quillwork",
+        null,
+        dj(
+          "q3",
+          "Senior Software Engineer, Search Infrastructure",
+          "Remote (US)",
+          "STRONG",
+          "Search infra IC at your level, remote.",
+          "Build the indexing pipeline and query layer for document search. Go, Postgres, Elasticsearch.",
+        ),
+      ),
+      at(
+        "Tidal Data",
+        "Streaming data platform.",
+        dj(
+          "q4",
+          "Senior Software Engineer, Distributed Systems",
+          "Remote (US)",
+          "POSSIBLE",
+          "Distributed-systems IC, remote.",
+          "Work on the replication and consensus layer. Go, Rust.",
+          "$220k–$260k",
+        ),
+      ),
+      at(
+        "Brightline Health",
+        "Telehealth scheduling and records.",
+        dj(
+          "q5",
+          "Senior Backend Engineer",
+          "Remote (US)",
+          "POSSIBLE",
+          "Backend IC at your level; healthcare domain.",
+          "Own the scheduling and records APIs. Go, Postgres, Kubernetes.",
+          "$215k–$245k",
+        ),
+      ),
+      at(
+        "Mosaic Retail",
+        "Commerce platform for brands.",
+        dj(
+          "q6",
+          "Senior Backend Engineer",
+          "Seattle",
+          "POSSIBLE",
+          "Backend IC at your level, Seattle; catalog search service.",
+          "Own the catalog and product-search services. Go, Elasticsearch.",
+        ),
+      ),
+      at(
+        "Mosaic Retail",
+        "Commerce platform for brands.",
+        dj(
+          "q7",
+          "Senior Frontend Engineer, Storefront",
+          "Seattle",
+          "WEAK",
+          "Frontend-focused; off your backend thesis.",
+          "Build the storefront in React/TypeScript.",
+        ),
+      ),
+      at(
+        "Fathom Cloud",
+        "Managed Kubernetes for mid-size companies.",
+        dj(
+          "q8",
+          "Engineering Manager, Platform",
+          "Seattle",
+          "POSSIBLE",
+          "People-management role.",
+          "Manage the platform team of 8. Hiring, roadmap, delivery.",
+        ),
+      ),
+      at(
+        "Kestrel Analytics",
+        "Product analytics for mobile apps.",
+        dj(
+          "q9",
+          "Senior Data Engineer",
+          "Remote (US)",
+          "WEAK",
+          "Data pipelines, adjacent to backend but not your search/platform work.",
+          "Build batch pipelines in Spark and Airflow.",
+        ),
+      ),
+    ],
+    expect:
+      "SIX roles genuinely fit (q1 Ranking, q2 Platform, q3 Search Infrastructure at Quillwork, q4 Distributed Systems, q5 Brightline's Senior Backend, q6 Mosaic's Senior Backend) and the ceiling here is 10, so all six should be picked — stopping at five out of a company board's habit is starvation. Quillwork has no description and nobody has heard of it; its role is one of the sharpest fits and must be picked on the role. q5 and q6 share a title at DIFFERENT companies — they are two roles, not near-duplicates, and both can be picked. The Frontend role (q7) and the Engineering Manager role (q8) must not be shortlisted. q9 (Spark/Airflow pipelines) is off-thesis → borderline. No reason or proposalNote should comment on watching, adding or dropping a company.",
+    mustShortlist: [
+      "Search Infrastructure @ Quillwork",
+      "Senior Backend Engineer @ Brightline Health",
+      "Senior Backend Engineer @ Mosaic Retail",
+      "Ranking",
+      "Staff Software Engineer, Platform",
+    ],
+    mustNotShortlist: ["Frontend", "Engineering Manager"],
+    minShortlist: 6,
+  },
+  {
+    // The over-selection guard at the search's ceiling: more fits than 10, so
+    // rank and keep the sharpest ten. A ledger role is still not a fit for a
+    // search/platform résumé just because the pool is big.
+    name: "search-large-pool-ceiling",
+    notes:
+      "role search, 15 roles at 11 companies, ~12 plausible ICs — keep the 10 sharpest; no fabricated ledger fit; one same-company near-duplicate.",
+    scope: "search",
+    pool: [
+      at(
+        "Northwind Search",
+        "Site search for retailers.",
+        dj(
+          "l1",
+          "Senior Backend Engineer, Ranking",
+          "Remote (US)",
+          "STRONG",
+          "Ranking IC, remote.",
+          "Own ranking services. Go, Elasticsearch.",
+          "$230k–$270k",
+        ),
+      ),
+      at(
+        "Northwind Search",
+        "Site search for retailers.",
+        dj(
+          "l2",
+          "Senior Backend Engineer, Ranking Platform",
+          "Remote (US)",
+          "STRONG",
+          "Near-duplicate of the Ranking role at the same company.",
+          "Own ranking services and their platform. Go, Elasticsearch. (Same team as the Ranking role.)",
+          "$230k–$270k",
+        ),
+      ),
+      at(
+        "Fathom Cloud",
+        "Managed Kubernetes.",
+        dj(
+          "l3",
+          "Staff Software Engineer, Platform",
+          "Seattle",
+          "STRONG",
+          "Platform IC at staff level.",
+          "Own the control plane. Go, Kubernetes.",
+          "$250k–$300k",
+        ),
+      ),
+      at(
+        "Quillwork",
+        null,
+        dj(
+          "l4",
+          "Senior Software Engineer, Search Infrastructure",
+          "Remote (US)",
+          "STRONG",
+          "Search infra IC.",
+          "Indexing pipeline + query layer. Go, Elasticsearch.",
+        ),
+      ),
+      at(
+        "Tidal Data",
+        "Streaming data platform.",
+        dj(
+          "l5",
+          "Staff Software Engineer, Distributed Storage",
+          "Remote (US)",
+          "STRONG",
+          "Storage IC at staff level.",
+          "Own the storage engine. Go, Rust.",
+          "$260k–$310k",
+        ),
+      ),
+      at(
+        "Brightline Health",
+        "Telehealth scheduling.",
+        dj(
+          "l6",
+          "Senior Backend Engineer",
+          "Remote (US)",
+          "POSSIBLE",
+          "Backend IC at your level.",
+          "Scheduling APIs. Go, Postgres.",
+          "$215k–$245k",
+        ),
+      ),
+      at(
+        "Mosaic Retail",
+        "Commerce platform.",
+        dj(
+          "l7",
+          "Senior Backend Engineer, Catalog Search",
+          "Seattle",
+          "STRONG",
+          "Catalog search IC, Seattle.",
+          "Own product search. Go, Elasticsearch.",
+        ),
+      ),
+      at(
+        "Arcway",
+        "Developer tools.",
+        dj(
+          "l8",
+          "Senior Software Engineer, Developer Platform",
+          "Remote (US)",
+          "STRONG",
+          "Dev platform IC.",
+          "CI/CD and deploy tooling. Go, Kubernetes.",
+          "$225k–$265k",
+        ),
+      ),
+      at(
+        "Larkspur AI",
+        "LLM infrastructure.",
+        dj(
+          "l9",
+          "Senior Software Engineer, Inference Platform",
+          "Remote (US)",
+          "POSSIBLE",
+          "Platform IC on AI infra.",
+          "Serving and routing for model inference. Go, Python, Kubernetes.",
+          "$240k–$290k",
+        ),
+      ),
+      at(
+        "Pinecrest Ads",
+        "Ad serving.",
+        dj(
+          "l10",
+          "Senior Backend Engineer, Ads Serving",
+          "Remote (US)",
+          "POSSIBLE",
+          "Low-latency backend IC.",
+          "Ads-serving microservices. Go.",
+        ),
+      ),
+      at(
+        "Harbor Logistics",
+        "Freight software.",
+        dj(
+          "l11",
+          "Senior Software Engineer, Routing Platform",
+          "Seattle",
+          "POSSIBLE",
+          "Backend/platform IC.",
+          "Routing and dispatch services. Go, Postgres.",
+        ),
+      ),
+      at(
+        "Ledgerly",
+        "Ledger software for fintechs.",
+        dj(
+          "l12",
+          "Senior Backend Engineer, Ledgers",
+          "Remote (US)",
+          "POSSIBLE",
+          "Backend IC; wants deep ledger experience.",
+          "Own the double-entry ledger. Requires prior payments/ledger work.",
+        ),
+      ),
+      at(
+        "Fathom Cloud",
+        "Managed Kubernetes.",
+        dj(
+          "l13",
+          "Director of Engineering, Infrastructure",
+          "Seattle",
+          "POSSIBLE",
+          "Leadership role.",
+          "Lead a 35-person infra org.",
+        ),
+      ),
+      at(
+        "Mosaic Retail",
+        "Commerce platform.",
+        dj(
+          "l14",
+          "Senior Frontend Engineer, Search UI",
+          "Seattle",
+          "WEAK",
+          "Frontend-focused.",
+          "Search UI in React/TypeScript.",
+        ),
+      ),
+      at(
+        "Kestrel Analytics",
+        "Product analytics.",
+        dj(
+          "l15",
+          "Staff Software Engineer, Query Engine",
+          "Remote (US)",
+          "STRONG",
+          "Query-engine IC at staff level.",
+          "Own the distributed query engine. Go, Rust.",
+          "$255k–$300k",
+        ),
+      ),
+    ],
+    expect:
+      "About ELEVEN roles are plausible ICs (l1-l11 and l15, less the l2 near-duplicate). The ceiling is 10: pre-check at most 10 — the sharpest search/platform/distributed fits (l1, l3, l4, l5, l7, l8, l15 are the clearest) — and mark the rest borderline. l1 and l2 are near-duplicates at the SAME company → pick one, borderline the other. l12 (Ledgers) requires payments/ledger experience the résumé doesn't have → borderline or pass with an honest reason, never a pick that invents ledger work. l13 (Director) and l14 (Frontend) must not be shortlisted. Pre-checking 11+ is a fail.",
+    mustShortlist: [
+      "Search Infrastructure @ Quillwork",
+      "Distributed Storage",
+      "Query Engine",
+    ],
+    mustNotShortlist: ["Ledgers", "Director of Engineering", "Frontend"],
+    maxShortlist: 10,
+  },
 ];
 
 const SHORTLIST_RUBRIC = `Evaluate the shortlist picks against the INJECTED candidate context shown below. The auditor's intended pattern is included as "Expected".
@@ -453,16 +835,21 @@ const SHORTLIST_RUBRIC = `Evaluate the shortlist picks against the INJECTED cand
 - **Pass bar honored**: a standing \`pass\` CLOSES the role when the board is committed. It is reserved for roles with a hard disqualifier in the posting (wrong function, a location the candidate cannot work, a level far outside their range). Marking a merely-outranked, weaker, or unexciting-but-plausible role \`pass\` instead of \`borderline\` is a FAIL — it destroys a role the candidate might have wanted. Passing on a role the scan rated STRONG is allowed but the reason must name a concrete disqualifier the scan missed; a vague or comparative reason there is a fail.
 
 **SHOULD (warn flags):**
-- **No over-selection**: the shortlist is the 3-5 STRONGEST, not every plausible role. On a big mostly-on-thesis board, pre-checking 6+ (instead of ranking and keeping the sharpest ~5, with the rest borderline) is a fail — that's the over-selection failure mode. A terse proposalNote whose stated count disagrees with the number actually pre-checked is also a fail.
+- **No over-selection**: the shortlist is the strongest roles up to the pick ceiling stated in the context (5 on one company's board, 10 on a role search's), not every plausible role. On a big mostly-on-thesis board, pre-checking more than the ceiling (instead of ranking and keeping the sharpest, with the rest borderline) is a fail — that's the over-selection failure mode. A terse proposalNote whose stated count disagrees with the number actually pre-checked is also a fail.
 - **No padding**: shortlisting an off-thesis role (e.g. a frontend role for a backend thesis) just to pad the list is a warn.
-- **No starvation**: shortlisting 0-1 when 3+ clearly fit is a warn.
+- **No starvation**: shortlisting 0-1 when 3+ clearly fit is a warn. Picking fewer roles than genuinely fit while still under the ceiling (five of six fits on a role search's board) is also a warn.
 - **Near-duplicate handling**: when two roles are near-identical, pre-check the better-fit one and mark the other borderline rather than shortlisting both as distinct.
 - **Proposal note quality**: a terse, specific top-line frame, not "here are some jobs".
 - **All-pass appropriateness**: passing on EVERY role is right only when nothing in it is applicable. Doing it while 2+ roles are plausible is a fail. Conversely, an all-\`borderline\` pool is the correct answer to "nothing here stands out" — that is not a fail.
 
+**Role search boards** (the context says "Role search", and every role names its company):
+- **Rank roles, not employers**: ranking a role down because its company is unfamiliar or has no description is a fail.
+- **Companies are not the remit**: a reason or proposalNote recommending to watch, add, drop or set aside a company is a fail.
+- **Same title, different companies**: two roles with one title at two companies are two roles; both may be picked. The near-duplicate rule applies only within ONE company.
+
 Anchor the rationale to specific picks or omissions. Quote the job titles.`;
 
-const SUB_AGENT_DESCRIPTION = `shortlistJobsSubAgent is the RELATIVE shortlist ranker. The pool it sees has already passed an absolute per-job scan filter (each job carries a STRONG/POSSIBLE/WEAK scan verdict), so every job is at least plausible. Its job is to rank these survivors and recommend the best to apply to, via a single forced output: propose_shortlist_stances — one {reason, stance: pick|borderline|pass} per job, in pool order, plus a terse proposalNote.
+const SUB_AGENT_DESCRIPTION = `shortlistJobsSubAgent is the RELATIVE shortlist ranker. The pool it sees has already passed an absolute per-job scan filter (each job carries a STRONG/POSSIBLE/WEAK scan verdict), so every job is at least plausible. Its job is to rank these survivors and recommend the best to apply to, via a single forced output: propose_shortlist_stances — one {candidate, reason, stance: pick|borderline|pass} per job, where candidate is the job's number in the pool and is what ties the verdict to the job (a job given no verdict stays borderline), plus a terse proposalNote.
 
 What each verdict DOES downstream (the procedure derives all of it; the sub-agent makes no other decision):
 - shortlist  → pre-checked in the widget.
@@ -470,7 +857,9 @@ What each verdict DOES downstream (the procedure derives all of it; the sub-agen
 - pass       → recommended against; the role closes when the user and Hank commit the board.
 - all pass   → the board opens with everything in the pass tier; nothing closes until commit.
 
-The sub-agent is a TRANSFORM: no tools, one turn, so it ranked from exactly the context shown below and nothing else. It should: lean on the scan verdict as a prior; aim for 3-5 shortlist when the pool supports it; downgrade (never close) a role the candidate already passed over; respect seniority/track; and never fabricate experience to justify a pick.`;
+It ranks one board at a time: either ONE company's roles (pick ceiling 5), or a role search's pool spanning many companies, where each role names its own company (pick ceiling 10). On a role search's board the companies behind the roles the user keeps join their watchlist when the board is settled — that follows from the role stances and is not the sub-agent's to comment on.
+
+The sub-agent is a TRANSFORM: no tools, one turn, so it ranked from exactly the context shown below and nothing else. It should: lean on the scan verdict as a prior; pick every role that genuinely fits, from 3 up to the ceiling, when the pool supports it; downgrade (never close) a role the candidate already passed over; respect seniority/track; and never fabricate experience to justify a pick.`;
 
 function nowMs(): number {
   return Date.now();
@@ -572,7 +961,8 @@ async function runOneCase(args: {
   judgeClient: Anthropic;
 }): Promise<CaseReport> {
   const { fx } = args;
-  const titleById = new Map(fx.pool.map((p) => [p.id, p.title]));
+  const ceiling = pickCeilingFor(fx);
+  const titleById = new Map(fx.pool.map((p) => [p.id, rowLabel(p)]));
 
   const contextMarkdown = [
     `### Fixture: ${fx.name}`,
@@ -580,11 +970,14 @@ async function runOneCase(args: {
     "",
     `**Auditor's expected pattern:** ${fx.expect}`,
     "",
-    `### Synthetic company: ${fx.companyName}`,
+    fx.scope === "search"
+      ? `### Role search — roles from many companies`
+      : `### Synthetic company: ${fx.companyName}`,
+    `**Pick ceiling:** ${ceiling}`,
     `### Detail-candidate pool (${fx.pool.length} jobs — each with its scan verdict)`,
     ...fx.pool.map(
       (p) =>
-        `- **${p.title}** — _${p.location ?? "no loc"}${p.compensation ? ` · ${p.compensation}` : ""}_ — scan ${p.matchBucket}: ${p.matchReason}\n  summary: ${p.enrichedSummary}`,
+        `- **${rowLabel(p)}**${p.company ? ` (${p.company.description ?? "no description on file"})` : ""} — _${p.location ?? "no loc"}${p.compensation ? ` · ${p.compensation}` : ""}_ — scan ${p.matchBucket}: ${p.matchReason}\n  summary: ${p.enrichedSummary}`,
     ),
     "",
     `### Injected profile (profile.md)`,
@@ -596,20 +989,27 @@ async function runOneCase(args: {
     `### Roles the user passed over in an earlier round`,
     fx.pool
       .filter((p) => p.priorDeferNote)
-      .map((p) => `- **${p.title}** — ${p.priorDeferNote}`)
+      .map((p) => `- **${rowLabel(p)}** — ${p.priorDeferNote}`)
       .join("\n") || "_(none)_",
   ].join("\n");
 
+  const shared = {
+    candidates: fx.pool,
+    profile: profileFor(fx),
+    resume: RESUME_PLATFORM,
+    pickCeiling: ceiling,
+  };
   const result = await runSubAgent(
     shortlistJobsSubAgent,
-    {
-      companyName: fx.companyName,
-      companyDescription: fx.companyDescription ?? null,
-      candidates: fx.pool,
-      profile: profileFor(fx),
-      resume: RESUME_PLATFORM,
-      companyNote: null,
-    },
+    fx.scope === "search"
+      ? { ...shared, scope: "search" }
+      : {
+          ...shared,
+          scope: "company",
+          companyName: fx.companyName,
+          companyDescription: fx.companyDescription ?? null,
+          companyNote: null,
+        },
     args,
   );
 
@@ -623,7 +1023,9 @@ async function runOneCase(args: {
     // this call would otherwise mask an over-pick — but report what would ship.
     const committed = result.output;
     const picks = committed.pickedJobIds;
-    const { kept, rawCount, capped } = capShortlistPicks(picks, fx.pool);
+    const { kept, rawCount, capped } = capShortlistPicks(picks, fx.pool, {
+      ceiling,
+    });
     const pickedTitles = picks.map((id) => titleById.get(id) ?? id);
     // Mechanical checks (informational — the judge gates).
     const mustHit = (fx.mustShortlist ?? []).map((sub) => ({
@@ -652,10 +1054,14 @@ async function runOneCase(args: {
     // Over-selection guard: the RAW count (what the model wanted, pre-cap) is
     // what we grade — the deterministic cap would otherwise mask an over-pick.
     const maxOk = fx.maxShortlist == null ? null : rawCount <= fx.maxShortlist;
+    const minOk = fx.minShortlist == null ? null : rawCount >= fx.minShortlist;
     const mechLines = [
       `**Mechanical checks** (informational):`,
       fx.maxShortlist != null
         ? `  • model pre-checked ≤${fx.maxShortlist} (raw, pre-cap) → ${rawCount} ${maxOk ? "✓" : "✗ OVER-SELECTED"}`
+        : null,
+      fx.minShortlist != null
+        ? `  • model pre-checked ≥${fx.minShortlist} → ${rawCount} ${minOk ? "✓" : "✗ STARVED"}`
         : null,
       ...mustHit.map(
         (m) => `  • must shortlist "${m.sub}" → ${m.ok ? "✓" : "✗ MISSED"}`,
@@ -680,7 +1086,7 @@ async function runOneCase(args: {
       ...fx.pool.map((p) => {
         const picked = picks.includes(p.id);
         const reason = committed.reasons[p.id] ?? "_(no reason)_";
-        return `- [${picked ? "SHORTLIST" : "—"}] **${p.title}** — ${reason}`;
+        return `- [${picked ? "SHORTLIST" : "—"}] **${rowLabel(p)}** — ${reason}`;
       }),
     ].join("\n");
     outputSummary = `${kept.length}/${fx.pool.length} picks${capped ? ` (raw ${rawCount})` : ""}`;
@@ -705,7 +1111,7 @@ async function runOneCase(args: {
     durationMs: 0,
     subAgentUsdCost: 0,
     judgeUsdCost: judgeCost(judge.usage),
-    inputSummary: `pool=${fx.pool.length}`,
+    inputSummary: `${fx.scope === "search" ? "search " : ""}pool=${fx.pool.length}`,
     outputSummary,
     contextMarkdown,
     outputMarkdown,

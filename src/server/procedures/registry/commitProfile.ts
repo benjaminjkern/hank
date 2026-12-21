@@ -2,9 +2,10 @@
 //
 //   1. Consolidate memory (push any transcript-bound facts into profile.md
 //      and friends).
-//   2. runProfileEnrichmentGate — the verdict gate.
-//   3a. enriched → compact the transcript (step 1 already consolidated).
-//   3b. not enriched → return the missing list + suggested probes to the agent
+//   2. runProfileEnrichmentGate at the SEARCH bar — what they're looking for,
+//      not their background, which is asked for when an application starts.
+//   3a. ready → compact the transcript (step 1 already consolidated).
+//   3b. not ready → return the missing list + suggested probes to the agent
 //       so it can re-elicit on the next turn.
 //
 // It persists no mode either way. Profile intake is derived per turn from the
@@ -47,11 +48,11 @@ async function commitProfile(
   await runConsolidateSessionMemory(args);
 
   // 2. Verdict gate. The deterministic pre-gate is part of the inventory read,
-  // so obviously-full memory short-circuits before the LLM call (saves it on
+  // so obviously-ready memory short-circuits before the LLM call (saves it on
   // fast commit_profile re-fires).
-  const verdict = await runProfileEnrichmentGate(args);
+  const verdict = await runProfileEnrichmentGate({ ...args, bar: "search" });
 
-  if (!verdict.enriched) {
+  if (!verdict.ready) {
     // Stay in profile mode; surface the missing list back to the agent so
     // the next turn re-elicits specifically. The agent message body should
     // quote the probes (or paraphrase them) — the runner doesn't generate

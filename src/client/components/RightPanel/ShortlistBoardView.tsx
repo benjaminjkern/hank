@@ -1,6 +1,7 @@
 "use client";
 
-// The shortlist board — one company's round, split by what COMMITTING it does:
+// The shortlist board — one company's round, or the role search's (roles from
+// many companies, each row naming its own), split by what COMMITTING it does:
 // the live rows on top, and a collapsed "Closing these" pile holding every role
 // the commit would close (marked pass, or ruled out by the automatic filtering
 // before the shortlist ever saw it).
@@ -25,6 +26,7 @@ import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
 import { Button } from "@/client/components/ui/Button";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import {
   BOARD_GROUP_OF_TIER,
   type ShortlistBoardTier,
@@ -35,6 +37,7 @@ import type {
 } from "@/shared/views/shortlistBoard";
 
 import { Caret } from "./shared/Caret";
+import { CompanyLink } from "./shared/CompanyLink";
 import { PanelRowCard } from "./shared/negotiation";
 import {
   StanceMarks,
@@ -194,11 +197,11 @@ function stanceOf(
 type PlacedRow = { tier: ShortlistBoardTier; row: ShortlistBoardRow };
 
 function BoardRow({
-  companyId,
+  scope,
   tier,
   row,
 }: {
-  companyId: string;
+  scope: BoardScope;
   tier: ShortlistBoardTier;
   row: ShortlistBoardRow;
 }) {
@@ -221,7 +224,7 @@ function BoardRow({
     if (busy || next === stance) return;
     setBusy(true);
     try {
-      await editShortlistBoard(companyId, row.jobId, next);
+      await editShortlistBoard(scope, row.jobId, next);
     } finally {
       setBusy(false);
     }
@@ -232,6 +235,7 @@ function BoardRow({
       <RowTop>
         <RowTitle>{row.title}</RowTitle>
       </RowTop>
+      {row.company && <CompanyLink company={row.company} chipSize={16} />}
       {rowMeta(row) && <RowMeta>{rowMeta(row)}</RowMeta>}
       {row.reason && <RowReason>{row.reason}</RowReason>}
       {row.overriddenAgentVerdict && (
@@ -259,10 +263,10 @@ function BoardRow({
 }
 
 function DiscardGroup({
-  companyId,
+  scope,
   placed,
 }: {
-  companyId: string;
+  scope: BoardScope;
   placed: PlacedRow[];
 }) {
   const [open, setOpen] = useState(false);
@@ -276,12 +280,7 @@ function DiscardGroup({
       </TierHeader>
       {open &&
         placed.map(({ tier, row }) => (
-          <BoardRow
-            key={row.jobId}
-            companyId={companyId}
-            tier={tier}
-            row={row}
-          />
+          <BoardRow key={row.jobId} scope={scope} tier={tier} row={row} />
         ))}
     </TierSection>
   );
@@ -308,7 +307,14 @@ export function ShortlistBoardView({ board }: { board: ShortlistBoardData }) {
   return (
     <Root>
       <Header>
-        <H2>{board.companyName} — shortlist</H2>
+        <H2>
+          {board.scope.kind === "company"
+            ? `${board.scope.companyName} — shortlist`
+            : "Role search — shortlist"}
+        </H2>
+        {board.scope.kind === "search" && board.scope.directions.length > 0 && (
+          <OpenNote>{board.scope.directions.join(" · ")}</OpenNote>
+        )}
         {!board.open && (
           <OpenNote>
             This shortlist is locked in — nothing left to decide here. To change
@@ -339,16 +345,11 @@ export function ShortlistBoardView({ board }: { board: ShortlistBoardData }) {
       )}
       <TierSection>
         {keep.map(({ tier, row }) => (
-          <BoardRow
-            key={row.jobId}
-            companyId={board.companyId}
-            tier={tier}
-            row={row}
-          />
+          <BoardRow key={row.jobId} scope={board.scope} tier={tier} row={row} />
         ))}
       </TierSection>
       {discard.length > 0 && (
-        <DiscardGroup companyId={board.companyId} placed={discard} />
+        <DiscardGroup scope={board.scope} placed={discard} />
       )}
     </Root>
   );

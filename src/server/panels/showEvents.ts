@@ -7,6 +7,7 @@ import { getFocusedCompanyView } from "@/server/views/getFocusedCompany";
 import { getFocusedJobView } from "@/server/views/getFocusedJob";
 import { getFocusedOpportunityView } from "@/server/views/getFocusedOpportunity";
 import type { UiEvent } from "@/shared/chatStream";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import type { ApplicationView } from "@/shared/views/application";
 import type { DiscoveryListView } from "@/shared/views/discoveryList";
 import type { ShortlistBoardView } from "@/shared/views/shortlistBoard";
@@ -84,12 +85,13 @@ export async function buildShowEvents(
 // Sibling builder for the shortlist board — a SEPARATE entry rather than a new
 // arm in buildShowEvents, because that one derives its mode from WHICH entity
 // loaded and a per-company board is indistinguishable from company-context
-// under that rule. Returns no events when the company doesn't exist.
+// under that rule (and a search's board names no entity at all). Returns no
+// events when there is no such board.
 export async function buildShortlistBoardEvents(
   userId: string,
-  companyId: string,
+  scope: BoardScope,
 ): Promise<{ events: UiEvent[]; board: ShortlistBoardView | null }> {
-  const board = await loadShortlistBoard(userId, companyId);
+  const board = await loadShortlistBoard(userId, scope);
   if (!board) return { events: [], board: null };
   return {
     events: [

@@ -32,47 +32,48 @@ model User {
   // SERVER_KEY_BY_DEFAULT (platform/deployment.ts) — when that's on, this column
   // is moot and everyone can spend it. When it's off, this column is the invite
   // gate, flipped per user at /admin/users.
-  canUseServerKey          Boolean  @default(false)
+  canUseServerKey       Boolean   @default(false)
   // Set when a blocked user asks an admin for that grant; null = never asked.
   // Overwritten on re-request, so it reads as "waiting since".
-  accessRequestedAt        DateTime?
+  accessRequestedAt     DateTime?
   // When canUseServerKey was last switched on. Null = never granted. Grants made
   // before this column existed carry the request (or signup) time instead.
-  serverKeyGrantedAt       DateTime?
+  serverKeyGrantedAt    DateTime?
   // The most server-key spend this account may run up, in USD. Null = no cap.
   // A first grant sets it; platform/runs/serverKeyBudget.ts enforces it.
-  serverKeyBudgetUsd       Float?
+  serverKeyBudgetUsd    Float?
   // The terms this account agreed to, and when. An invite-gated instance holds
   // the server key back until the version matches shared/terms.ts.
-  termsAcceptedAt          DateTime?
-  termsAcceptedVersion     String?
+  termsAcceptedAt       DateTime?
+  termsAcceptedVersion  String?
   // Emails the admin sent by hand, stamped from /admin/users so the page can
   // say who is still owed one. An account gets one follow-up, ever.
-  inviteEmailedAt          DateTime?
-  followUpEmailedAt        DateTime?
-  anthropicKeyEncrypted    String?
-  anthropicKeyHint         String?
-  anthropicKeyUpdatedAt    DateTime?
-  deepseekKeyEncrypted     String?
-  deepseekKeyHint          String?
-  deepseekKeyUpdatedAt     DateTime?
+  inviteEmailedAt       DateTime?
+  followUpEmailedAt     DateTime?
+  anthropicKeyEncrypted String?
+  anthropicKeyHint      String?
+  anthropicKeyUpdatedAt DateTime?
+  deepseekKeyEncrypted  String?
+  deepseekKeyHint       String?
+  deepseekKeyUpdatedAt  DateTime?
 
-  accounts      Account[]
-  authSessions  Session[]
+  accounts            Account[]
+  authSessions        Session[]
   companyInteractions CompanyInteraction[]
-  jobInteractions JobInteraction[]
-  notes         MemoryNote[]
-  sessions      ChatSession[]
-  resumes       Resume[]
-  attachments   Attachment[]
-  contacts      Contact[]
-  opportunities Opportunity[]
-  adminNotes    AdminNote[]
-  pushSubscriptions PushSubscription[]
-  clientEvents  ClientEvent[]
-  companyEvents CompanyEvent[]
-  companySuggestions CompanySuggestion[]
-  feedback      Feedback[]
+  jobInteractions     JobInteraction[]
+  notes               MemoryNote[]
+  sessions            ChatSession[]
+  resumes             Resume[]
+  attachments         Attachment[]
+  contacts            Contact[]
+  opportunities       Opportunity[]
+  adminNotes          AdminNote[]
+  pushSubscriptions   PushSubscription[]
+  clientEvents        ClientEvent[]
+  companyEvents       CompanyEvent[]
+  companySuggestions  CompanySuggestion[]
+  jobSearches         JobSearch[]
+  feedback            Feedback[]
 }
 
 // -- Auth.js (NextAuth v5) tables ----------------------------------------
@@ -163,29 +164,29 @@ model Resume {
 // -- Companies (global) ---------------------------------------------------
 
 model Company {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique // memory paths use this: companies/{slug}.md
+  id                        String    @id @default(cuid())
+  name                      String
+  slug                      String    @unique // memory paths use this: companies/{slug}.md
   // Careers URL we scrape. Nullable: stub rows exist before the hunter finds one,
   // and it stays null on a BLOCKED outcome. @unique allows multiple NULLs;
   // readers must tolerate null.
-  sourceUrl String?  @unique
+  sourceUrl                 String?   @unique
   // Greenhouse board slug (null off-Greenhouse / un-hunted). Reused to rebuild
   // the canonical embed URL at apply-form time — see docs/ats-scrapers.md.
-  greenhouseSlug String?
+  greenhouseSlug            String?
   // Logo override; null ⇒ derived from sourceUrl by src/shared/companyLogo.ts, set
   // by the logo verifier when the derivation is wrong. See docs/architecture.md.
-  logoUrl   String?
-  description String? // one-line factual blurb from the hunter; panel header
+  logoUrl                   String?
+  description               String? // one-line factual blurb from the hunter; panel header
   // Transient "Scanning…" signal: set when the hunter starts, cleared on
   // completion; >2min old ⇒ crashed mid-run (retryable). See docs/lifecycle.md.
-  huntingStartedAt DateTime?
+  huntingStartedAt          DateTime?
   // Enrichment provenance (global): stamped on success so passes don't re-run;
   // enrich_companies(force) re-runs both passes regardless of them.
-  basicInfoHuntedAt DateTime? // URL/ATS + name + description hunter completed
-  atsVerifiedAt     DateTime? // a scrape against sourceUrl succeeded at least once
-  logoVerifiedAt    DateTime? // logo vision-verifier ran (any verdict)
-  createdAt DateTime @default(now())
+  basicInfoHuntedAt         DateTime? // URL/ATS + name + description hunter completed
+  atsVerifiedAt             DateTime? // a scrape against sourceUrl succeeded at least once
+  logoVerifiedAt            DateTime? // logo vision-verifier ran (any verdict)
+  createdAt                 DateTime  @default(now())
   // Agent-flagged for admin review + hard deletion (recommend_company_for_deletion);
   // cleared manually in Prisma Studio. Null = none pending.
   deletionRecommendedAt     DateTime?
@@ -194,14 +195,14 @@ model Company {
   // ATS handles it (the common case) or nothing has looked yet. An FK rather
   // than a lookup by URL so the scrape path costs no extra query — the Company
   // row is already being read.
-  boardReaderId String?
+  boardReaderId             String?
 
-  boardReader                   BoardReader?         @relation(fields: [boardReaderId], references: [id], onDelete: SetNull)
-  jobs                          Job[]
-  companyInteractions           CompanyInteraction[]
-  events                        CompanyEvent[]
-  notes                         MemoryNote[]
-  contacts                      Contact[]
+  boardReader         BoardReader?         @relation(fields: [boardReaderId], references: [id], onDelete: SetNull)
+  jobs                Job[]
+  companyInteractions CompanyInteraction[]
+  events              CompanyEvent[]
+  notes               MemoryNote[]
+  contacts            Contact[]
 
   @@index([boardReaderId])
 }
@@ -218,11 +219,11 @@ model Company {
 // never code: only runRecipe.ts executes it, which is what keeps a learned
 // board from being an execution surface.
 model BoardReader {
-  id String @id @default(cuid())
+  id        String            @id @default(cuid())
   // origin + first path segment, lowercased. Origin alone is too coarse (one
   // host fronts several boards); the full sourceUrl too fine (query strings
   // vary per company, so nobody would ever share a row). See recipe/matchKey.ts.
-  matchKey String @unique
+  matchKey  String            @unique
   // Coarse board-software family ("wp-job-manager", "recruitee", "nextdata").
   // The grouping key behind /admin/board-readers — twelve companies under one
   // familyKey is the signal to write a real provider.
@@ -233,29 +234,29 @@ model BoardReader {
   origin    BoardReaderOrigin
   health    BoardReaderHealth @default(HEALTHY)
 
-  lastRunAt       DateTime?
-  lastSucceededAt DateTime?
-  jobsLastRun     Int?
+  lastRunAt           DateTime?
+  lastSucceededAt     DateTime?
+  jobsLastRun         Int?
   // Postings the last run didn't return that we still hold open. RECORDED, NEVER
   // ACTED ON: a learned board does not delist (detectAndApplyClosures measures
   // and withholds), because closure is terminal, global, and would take live
   // roles down for every user if an inferred locator drifted. Job.lastSeenAt
   // carries the per-posting detail.
-  missingLastRun  Int?
+  missingLastRun      Int?
   // Fraction of the previously-open postings the last run still returned.
-  overlapLastRun  Float?
-  consecutiveFailures Int @default(0)
+  overlapLastRun      Float?
+  consecutiveFailures Int       @default(0)
 
   // The board only yields its postings to a rendered browser. Prod can't do
   // that; scripts/ats/research-board.ts authors a recipe locally that can.
-  needsBrowser Boolean @default(false)
+  needsBrowser Boolean   @default(false)
   // Why recon couldn't produce a recipe, in the operator's words.
   reconNote    String?
   // Cooldown anchor. A failed recon is remembered so a permanently-dead board
   // isn't re-paid for on every staleness tick.
   reconnedAt   DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   companies Company[]
 
@@ -280,23 +281,23 @@ enum BoardReaderHealth {
 }
 
 model CompanyInteraction {
-  userId          String
-  companyId       String
-  status          CompanyStatus      @default(NEW)
+  userId            String
+  companyId         String
+  status            CompanyStatus       @default(NEW)
   // Reason + freeform note per reason-carrying status (CLOSED/PAUSED/BLOCKED);
   // each set is cleared on transition out. Semantics + tone in docs/lifecycle.md.
-  closeReason     CompanyCloseReason?
-  closeNote       String?
-  pauseReason    CompanyPauseReason?
-  pauseNote      String?
-  blockReason    CompanyBlockReason?
-  blockNote      String?
+  closeReason       CompanyCloseReason?
+  closeNote         String?
+  pauseReason       CompanyPauseReason?
+  pauseNote         String?
+  blockReason       CompanyBlockReason?
+  blockNote         String?
   // Last successful board scrape for this user; drives the scrape-if-stale gate
   // (only successes stamp it, so a failed scrape retries on the next entry).
   lastScrapedJobsAt DateTime?
-  lastDiscussedAt DateTime?
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  lastDiscussedAt   DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
   user    User    @relation(fields: [userId], references: [id])
   // Cascade so an admin Company delete tears down its watchlist entry too.
@@ -354,28 +355,28 @@ enum CompanyBlockReason {
 // click. loadFindCompaniesInput reads it back so the next search knows what was
 // already turned down and why. See docs/flows.md → Discovery flow.
 model CompanySuggestion {
-  id     String @id @default(cuid())
-  userId String
+  id          String                    @id @default(cuid())
+  userId      String
   // The name exactly as the search proposed it.
-  name   String
+  name        String
   // slugify(name), so a re-suggestion under a variant spelling ("Evertune AI"
   // vs "Evertune") still matches an earlier verdict — and matches Company.slug,
   // which is minted the same way.
-  nameKey String
+  nameKey     String
   // The search's own one-line case for this candidate — why it's on the list.
   // This is the line the panel row renders, so it stays one sentence.
-  reason  String
+  reason      String
   // What the search actually established about the company, in a few sentences:
   // the grounding Hank elaborates from when the user asks about a candidate.
   // Null on a row Hank added himself (he didn't search) and on rows predating
   // the field — he falls back to `reason` and says the rest is general
   // knowledge. Kept apart from `reason` because one is a fit case the user
   // skims and the other is facts, and merging them makes the panel unscannable.
-  summary String?
-  url     String?
+  summary     String?
+  url         String?
   // What the commit SETTLED. Null while the candidate is still on the table —
   // an unmarked row, or a marked one Hank hasn't committed yet.
-  verdict CompanySuggestionVerdict?
+  verdict     CompanySuggestionVerdict?
   // The user's mark on the discovery panel, written the moment they click.
   // Null = unmarked, which is a real state: still on the table, and what the
   // next search carries forward.
@@ -394,10 +395,10 @@ model CompanySuggestion {
   // When the mark last moved. Orders the relay.
   markedAt    DateTime?
   // The run that produced this batch, so "the previous run" is answerable.
-  runId     String?
-  sessionId String?
-  createdAt DateTime  @default(now())
-  decidedAt DateTime?
+  runId       String?
+  sessionId   String?
+  createdAt   DateTime                  @default(now())
+  decidedAt   DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -422,36 +423,36 @@ enum CompanySuggestionMark {
 // -- Jobs (global) --------------------------------------------------------
 
 model Job {
-  id         String   @id @default(cuid())
+  id                        String    @id @default(cuid())
   // Nullable for recruiter-pitched roles with an undisclosed/un-watchlisted
   // company (agency case); such Jobs appear only under their Opportunity. When
   // null the label lives on companyName. Scraped jobs always have it.
-  companyId  String?
-  companyName String? // human-readable label when companyId is null; cleared once set
-  title      String
+  companyId                 String?
+  companyName               String? // human-readable label when companyId is null; cleared once set
+  title                     String
   // Global slug the agent uses instead of the cuid (e.g. "stripe-senior-swe").
   // Minted once at creation (src/server/entities/jobs/jobSlug.ts). Null only between a
   // row's insert and its mint, which runs after the create commits. See docs/entity-slugs.md.
-  slug       String?  @unique
+  slug                      String?   @unique
   // Nullable for manually-added jobs with no public URL; unique-when-set dedupes
   // scraper upserts.
-  sourceUrl  String?  @unique
-  rawContent String? // raw posting text/markdown (used for drafting); null if manual
+  sourceUrl                 String?   @unique
+  rawContent                String? // raw posting text/markdown (used for drafting); null if manual
   // Promoted ATS scalars for cheap pre-filtering without loading rawContent.
   // locationAndArrangement blends place + work arrangement (remote/hybrid/on-site);
   // the enrich pass folds in arrangement.
-  locationAndArrangement String?
-  department     String?
-  compensation   String?
-  employmentType String?
+  locationAndArrangement    String?
+  department                String?
+  compensation              String?
+  employmentType            String?
   // Uncurated raw ATS response (minus description blobs → rawContent); the promoted
   // columns above are the cleaned view, this the auditable snapshot. Fed to
   // prescan/shortlist via attributePairs(). See docs/ats-scrapers.md.
-  attributes Json?
+  attributes                Json?
   // Scraped application questions (Greenhouse only). Envelope:
   // {status:"ok",questions,fetchedAt} | {status:"empty",fetchedAt} |
   // {status:"unsupported"} | {status:"error",error,fetchedAt}. Null = no fetch yet.
-  applicationQuestions Json?
+  applicationQuestions      Json?
   // User-CONTRIBUTED application questions — added by hand when the ATS form
   // couldn't be scraped (login/SPA-gated, unsupported ATS). GLOBAL like the
   // scraped set (shared across every user of the job) but each entry carries
@@ -460,41 +461,41 @@ model Job {
   // read time (loadMergedQuestions) and surfaced to the UI with a "user-added"
   // badge. Kept separate from applicationQuestions so a re-scrape (which
   // overwrites that column) never wipes them. Null = none added.
-  userAddedQuestions Json?
+  userAddedQuestions        Json?
   // Enrichment computed ONCE per Job (user-independent), reused across users. See
   // src/server/subagents/enrichJob.ts + docs/flows.md (Enrich step). enrichedSummary:
   // terse lossless prose summary of rawContent; enrichedAttributes: scalars pulled
   // from it + backfill provenance (kept out of the raw `attributes` bag). Null = lazy.
-  enrichedSummary    String?
-  enrichedAttributes Json?
+  enrichedSummary           String?
+  enrichedAttributes        Json?
   // Stamped every scrape upsert. Older than the company's lastScrapedJobsAt ⇒ the
   // posting fell off the board (expired). Null for legacy + manually-created jobs.
-  lastSeenAt DateTime?
+  lastSeenAt                DateTime?
   // Global "posting taken down" date, set on a verified-complete re-fetch that no
   // longer returns it (suspicious-closure-guarded). Per-user projection is
   // JobInteraction → DELISTED. See docs/lifecycle.md. Null = still posted.
-  closedAt DateTime?
+  closedAt                  DateTime?
   // Agent-flagged for admin review + hard deletion (recommend_job_for_deletion);
   // cleared manually in Prisma Studio. Null = none pending.
   deletionRecommendedAt     DateTime?
   deletionRecommendedReason String?
-  createdAt  DateTime @default(now())
+  createdAt                 DateTime  @default(now())
 
   // Cascade so an admin Company delete removes its Jobs (→ JobInteractions → events).
-  company      Company?         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company         Company?         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   jobInteractions JobInteraction[]
-  notes        MemoryNote[]
+  notes           MemoryNote[]
 
   @@index([companyId])
 }
 
 model JobInteraction {
-  id           String            @id @default(cuid())
-  userId       String
-  jobId        String
-  status       JobInteractionStatus @default(NEW) // denormalized; events are truth
-  closeReason  JobCloseReason?
-  closeNote    String?
+  id                String               @id @default(cuid())
+  userId            String
+  jobId             String
+  status            JobInteractionStatus @default(NEW) // denormalized; events are truth
+  closeReason       JobCloseReason?
+  closeNote         String?
   // Short "they're all ___" phrase for the company-level "everything set aside"
   // summary — grouped + tallied across a company's closes when a walkthrough
   // surfaced nothing. Distinct from closeNote, which is the full per-role message
@@ -507,17 +508,17 @@ model JobInteraction {
   // and the next entry re-ran the whole pass over them, paying for it twice and
   // sometimes closing a role it had just kept. Set on survivors only: a role the
   // pass closes is CLOSED, and a role it never reached must be reachable again.
-  preScannedAt DateTime?
+  preScannedAt      DateTime?
   // Per-user match verdict from the scan match pass, written on NEW → SCANNED.
   // matchBucket is the coarse calibration-safe signal (shortlist ranks by bucket,
   // not raw score); matchScore optional tie-break; matchReason the user-facing
   // one-liner. Null until match runs. See docs/flows.md (Match step).
-  matchBucket  MatchBucket?
-  matchScore   Int?
-  matchReason  String?
+  matchBucket       MatchBucket?
+  matchScore        Int?
+  matchReason       String?
   // Populated when status=DEFERRED ("could apply, outranked now"); cleared on exit.
-  deferReason  JobDeferReason?
-  deferNote    String?
+  deferReason       JobDeferReason?
+  deferNote         String?
   // Shortlist-board stance — the negotiated pre-commit verdict, split by WHO
   // holds it so neither side can overwrite the other. All cleared when the board
   // is committed (commit_shortlist maps PICK→SHORTLISTED,
@@ -531,43 +532,43 @@ model JobInteraction {
   //
   // agentVerdict/agentReason are Hank's proposal and ONLY Hank writes them, so
   // his rationale survives the user disagreeing with it.
-  agentVerdict ProposedVerdict?
-  agentReason  String?
+  agentVerdict      ProposedVerdict?
+  agentReason       String?
   // The user's override. **Null means "I accept Hank's"** — which is what makes
   // marking a row back to what he proposed restore his reason for free, instead
   // of leaving it destroyed. The live stance is `userVerdict ?? agentVerdict`;
   // the two differing is a disagreement worth showing.
-  userVerdict ProposedVerdict?
+  userVerdict       ProposedVerdict?
   // When the live stance last moved, either side. Orders the edit relay.
-  stanceAt    DateTime?
+  stanceAt          DateTime?
   // Which group the board DISPLAYS this row under. Diverges from the live stance
   // only between a user's panel edit and their next chat message: their marks
   // stay put (pending) until that message relays them to Hank, which is what
   // stops rows from jumping tier mid-review. Hank's own moves set both, so a
   // difference always means "unrelayed user edit".
-  placementVerdict ProposedVerdict?
+  placementVerdict  ProposedVerdict?
   // Which pass proposed the PASS on this row, set with the stance and cleared
   // with it. Orders the board's closing pile: a role the shortlist itself passed
   // on got further than one the full read eliminated, which got further than one
   // the metadata pass never opened — and that ordering is the only fit signal
   // those rows have, since a role dropped before the read never gets a
   // matchBucket at all.
-  eliminatedBy EliminatedBy?
-  coverLetter  String?
-  shortAnswers Json? // [{question, answer}]
+  eliminatedBy      EliminatedBy?
+  coverLetter       String?
+  shortAnswers      Json? // [{question, answer}]
   // The application text as HANK last WROTE it: {coverLetter, answers:[{question,text}]}.
   // ONLY his own writes touch it, which is what makes it the answer to "whose
   // words are these": text equal to it is his, anything else is the user's. That
   // also means putting his wording back hands authorship back, because it IS his
   // again. A `null` entry = he has seen the item empty; a MISSING entry = he
   // never wrote it. See docs/flows.md → Application drafting.
-  proposedDrafts Json?
+  proposedDrafts    Json?
   // The application text as Hank last SAW it — same shape, re-stamped by the
   // panel-edit relay and by submit. Divergence from the live text is what marks
   // an edit as not yet carried to him. Deliberately NOT the column above: the
   // two answer different questions, and fusing them meant relaying an edit made
   // the user's words read as Hank's a message later.
-  relayedDrafts Json?
+  relayedDrafts     Json?
   // What the recruiter-lens critic concluded on its LAST pass, and what it
   // couldn't get resolved: {outcome:"clean"|"unresolved"|"error",
   // open:[{itemId,label,note}], settled:[…]}. Null = no review has run, which is
@@ -586,34 +587,69 @@ model JobInteraction {
   // {questions:[{question,verdict:"draft"|"skip"|"ask_user",reason}],
   //  coverLetter?:{verdict,reason}, decidedAt}. Re-decided only when null. See
   // docs/flows.md + docs/pipelines.md (decider).
-  draftDecision Json?
+  draftDecision     Json?
   // "Ok to use this when drafting future applications" — the ONLY signal on a
   // draft artifact, set by the user editing it, copying it, or flipping the
   // switch; every agent write sets false. Only `true` includes (null and false
   // both exclude). shortAnswersReuse parallels shortAnswers. See docs/ui.md
   // (Reuse toggle).
-  coverLetterReuse    Boolean?
-  shortAnswersReuse   Json?
+  coverLetterReuse  Boolean?
+  shortAnswersReuse Json?
   // Set (at status=PITCHED) when this role belongs to an inbound lead; the
   // Opportunity owns the conversation, this row owns the pipeline state.
-  opportunityId String?
+  opportunityId     String?
   // How the user applied (set on APPLIED). Tools default it from opportunityId
   // (set ⇒ RECRUITER, unset ⇒ DIRECT); REFERRAL is agent opt-in. Null = unknown.
-  applyChannel ApplyChannel?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
+  applyChannel      ApplyChannel?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 
-  user   User    @relation(fields: [userId], references: [id])
+  user                 User          @relation(fields: [userId], references: [id])
   // Cascade so an admin Job delete takes its interactions with it.
-  job    Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  events JobEvent[]
+  job                  Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  events               JobEvent[]
   // Inbound leads triggered by this row (e.g. applied direct, then a recruiter
   // spun off more roles). Set by create_opportunity({sourceJobInteractionId}).
-  sourcedOpportunities Opportunity[]      @relation("OpportunitySource")
-  opportunity          Opportunity?       @relation("OpportunityJobs", fields: [opportunityId], references: [id])
+  sourcedOpportunities Opportunity[] @relation("OpportunitySource")
+  opportunity          Opportunity?  @relation("OpportunityJobs", fields: [opportunityId], references: [id])
+  // Set while the role sits on a job search's board and not yet committed;
+  // the commit clears it. A row carrying one is off its company's board, which
+  // is what keeps a role in one open round at most.
+  jobSearchId          String?
+  jobSearch            JobSearch?    @relation(fields: [jobSearchId], references: [id], onDelete: SetNull)
 
   @@unique([userId, jobId])
   @@index([opportunityId])
+  @@index([userId, jobSearchId])
+}
+
+// One run of find_jobs: roles searched for across companies rather than read
+// off one company's board. Its roles are the JobInteraction rows carrying its
+// id; what is still on the open search board is every row carrying ANY id, so a
+// second search adds to the first. See docs/flows.md → Job search.
+model JobSearch {
+  id           String    @id @default(cuid())
+  userId       String
+  sessionId    String?
+  // What the user asked for, in their words or Hank's summary of them.
+  direction    String
+  // The job titles it searched for. The next search looks past them.
+  titles       String[]  @default([])
+  // How far down the funnel it got: URLs the search returned, the ones that
+  // named a posting on a board we read, the ones still listed there, and the
+  // ones the full read kept.
+  resultCount  Int       @default(0)
+  postingCount Int       @default(0)
+  liveCount    Int       @default(0)
+  matchedCount Int       @default(0)
+  createdAt    DateTime  @default(now())
+  // When a commit settled the board its roles were on.
+  settledAt    DateTime?
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobInteractions JobInteraction[]
+
+  @@index([userId, createdAt])
 }
 
 // Per-user job-interaction status. Meaning / tone / gates in docs/lifecycle.md.
@@ -674,7 +710,6 @@ enum ProposedVerdict {
   BORDERLINE // visible, not recommended; the user decides
   PASS // recommended: don't apply — closes the role at commit
 }
-
 
 // How a JobInteraction reached APPLIED (set on the APPLIED event; null for legacy).
 // RECRUITER = anyone mediating the apply; REFERRAL = a contact pointed them at it;
@@ -829,18 +864,18 @@ model ChatSession {
   startedAt               DateTime  @default(now())
   endedAt                 DateTime?
 
-  user                     User          @relation(fields: [userId], references: [id])
-  messages                 ChatMessage[]
-  attachments              Attachment[]
-  adminNotes               AdminNote[]
-  clientEvents             ClientEvent[]
+  user         User          @relation(fields: [userId], references: [id])
+  messages     ChatMessage[]
+  attachments  Attachment[]
+  adminNotes   AdminNote[]
+  clientEvents ClientEvent[]
 }
 
 model ChatMessage {
-  id        String   @id @default(cuid())
-  sessionId String
-  role      Role
-  content   Json // Anthropic content blocks
+  id            String   @id @default(cuid())
+  sessionId     String
+  role          Role
+  content       Json // Anthropic content blocks
   // Sub-agent traces keyed by parent tool_use id: recursive { steps: (text|tool) }.
   // ASSISTANT rows only; stripped from replay (informational).
   traces        Json?
@@ -854,9 +889,9 @@ model ChatMessage {
   turnIndex     Int?
   createdAt     DateTime @default(now())
 
-  session     ChatSession  @relation(fields: [sessionId], references: [id])
-  attachments Attachment[]
-  adminNotes  AdminNote[]
+  session      ChatSession   @relation(fields: [sessionId], references: [id])
+  attachments  Attachment[]
+  adminNotes   AdminNote[]
   clientEvents ClientEvent[]
 
   @@index([runId, createdAt])
@@ -867,25 +902,25 @@ model ChatMessage {
 // upsertAdminNote (dedup, severity escalation); see docs/admin.md. Deleted only
 // via the dismiss UI.
 model AdminNote {
-  id        String   @id @default(cuid())
-  userId    String
-  sessionId String
-  messageId String? // most recent ChatMessage at note time; optional
+  id              String   @id @default(cuid())
+  userId          String
+  sessionId       String
+  messageId       String? // most recent ChatMessage at note time; optional
   // Free-form (no migration to add one). Agent set: user_confusion / agent_confusion
   // / flow_friction / capability_request / tool_misbehavior / self_improvement; plus
   // client_error, fanned out from ClientEvent.
-  category  String
-  severity  String   @default("MEDIUM") // LOW/MEDIUM/HIGH; admin sorts by severity, count, lastSeenAt
-  summary   String
-  context   String?
+  category        String
+  severity        String   @default("MEDIUM") // LOW/MEDIUM/HIGH; admin sorts by severity, count, lastSeenAt
+  summary         String
+  context         String?
   // Dedup key `<source>:<failure mode>:<input shape>` (e.g.
   // get_application_form:unsupported:greenhouse). A matching non-dismissed row
   // bumps occurrenceCount + severity instead of inserting. Null = no dedup.
-  dedupKey         String?
-  occurrenceCount  Int      @default(1)
-  lastSeenAt       DateTime @default(now()) // bumped on each dedup match
-  dismissed        Boolean  @default(false)
-  createdAt        DateTime @default(now())
+  dedupKey        String?
+  occurrenceCount Int      @default(1)
+  lastSeenAt      DateTime @default(now()) // bumped on each dedup match
+  dismissed       Boolean  @default(false)
+  createdAt       DateTime @default(now())
 
   user    User         @relation(fields: [userId], references: [id])
   session ChatSession  @relation(fields: [sessionId], references: [id])
@@ -994,34 +1029,34 @@ model RunTrace {
 }
 
 model SubAgentRun {
-  id            String   @id @default(cuid())
-  userId        String
-  sessionId     String?
-  operation     String // UsageOperation value, e.g. "shortlist_jobs"
-  model         String
-  class         String // "judgement" | "transform"
-  ok            Boolean  @default(true) // false = sub-agent errored / exhausted turns
+  id               String   @id @default(cuid())
+  userId           String
+  sessionId        String?
+  operation        String // UsageOperation value, e.g. "shortlist_jobs"
+  model            String
+  class            String // "judgement" | "transform"
+  ok               Boolean  @default(true) // false = sub-agent errored / exhausted turns
   // Which output schema the sub-agent emitted — the branch it took in
   // multi-output mode (e.g. commit_shortlist_picks vs decline_shortlist). NOT a
   // tool the sub-agent called; see subAgent.ts's header.
   outputSchemaName String?
-  input         Json // { system, initialUserContent } as sent to the model
-  output        Json? // the emitted schema's payload (structured output); null on failure
-  error         String? // populated when ok=false
-  turns         Int? // judgement loop turn count
-  seeded        Boolean  @default(false) // true = reconstructed by backfill, not a live capture
+  input            Json // { system, initialUserContent } as sent to the model
+  output           Json? // the emitted schema's payload (structured output); null on failure
+  error            String? // populated when ok=false
+  turns            Int? // judgement loop turn count
+  seeded           Boolean  @default(false) // true = reconstructed by backfill, not a live capture
   // Run-tree capture (admin /admin/runs). runId groups this sub-agent under its run;
   // parentMessageId + parentToolUseId locate the exact main-agent tool_use that
   // spawned it, so the viewer nests the sub-agent under its parent tool node.
   // Nullable (pre-instrumentation rows lack them).
-  runId           String?
-  parentMessageId String?
-  parentToolUseId String?
+  runId            String?
+  parentMessageId  String?
+  parentToolUseId  String?
   // The trace node this run nested under — the innermost procedure span, else
   // the tool_use, else the run root (whose id IS the runId). The viewer hangs
   // the row on that node; parentToolUseId only names the tool.
-  traceParentId   String?
-  createdAt     DateTime @default(now())
+  traceParentId    String?
+  createdAt        DateTime @default(now())
 
   @@index([operation, createdAt]) // per-operation cursor scan (primary access path)
   @@index([createdAt])
@@ -1066,14 +1101,14 @@ model Contact {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  user                  User                  @relation(fields: [userId], references: [id])
+  user                User                 @relation(fields: [userId], references: [id])
   // SetNull so a recruiter Contact survives an admin delete of the linked
   // Company — the human is still useful even if the company is gone (in-house
   // recruiters move; agency recruiters work across many companies).
-  company               Company?              @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  primaryFor            Opportunity[]         @relation("PrimaryContact")
-  opportunityContacts   OpportunityContact[]
-  memoryNotes           MemoryNote[]
+  company             Company?             @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  primaryFor          Opportunity[]        @relation("PrimaryContact")
+  opportunityContacts OpportunityContact[]
+  memoryNotes         MemoryNote[]
 
   @@unique([userId, slug])
   @@index([userId, name])
@@ -1084,33 +1119,33 @@ model Contact {
 // JobInteraction rows linked via opportunityId (a lead can span companies). The
 // dashboard groups it like a Company groups jobs.
 model Opportunity {
-  id                          String              @id @default(cuid())
-  userId                      String
+  id                     String            @id @default(cuid())
+  userId                 String
   // Free-form lead label ("McKenley Talent → Arcadia"); dashboard header + focus
   // pill caption. Write it for the user.
-  label                       String
-  slug                        String? // per-user slug from label; resolvers fall back to id
-  status                      OpportunityStatus   @default(OPEN)
+  label                  String
+  slug                   String? // per-user slug from label; resolvers fall back to id
+  status                 OpportunityStatus @default(OPEN)
   // Set when this inbound was triggered by an existing application (applied direct,
   // then a recruiter spun off roles). Null for agency-posting inbounds.
-  sourceJobInteractionId      String?
-  primaryContactId            String?
+  sourceJobInteractionId String?
+  primaryContactId       String?
   // Next meaningful moment (call, expected reply); drives the dashboard sort.
-  nextStepAt                  DateTime?
-  notes                       String?
-  closedReason                String? // freeform; set when status → CLOSED
-  createdAt                   DateTime            @default(now())
-  updatedAt                   DateTime            @updatedAt
+  nextStepAt             DateTime?
+  notes                  String?
+  closedReason           String? // freeform; set when status → CLOSED
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
 
-  user                  User                  @relation(fields: [userId], references: [id])
+  user                 User                 @relation(fields: [userId], references: [id])
   // SetNull so an Opportunity outlives the JobInteraction that triggered it
   // (admin Job delete shouldn't take its inbound conversation with it).
-  sourceJobInteraction  JobInteraction?       @relation("OpportunitySource", fields: [sourceJobInteractionId], references: [id], onDelete: SetNull)
-  primaryContact        Contact?              @relation("PrimaryContact", fields: [primaryContactId], references: [id])
-  opportunityContacts   OpportunityContact[]
-  events                OpportunityEvent[]
-  jobInteractions       JobInteraction[]      @relation("OpportunityJobs")
-  memoryNotes           MemoryNote[]
+  sourceJobInteraction JobInteraction?      @relation("OpportunitySource", fields: [sourceJobInteractionId], references: [id], onDelete: SetNull)
+  primaryContact       Contact?             @relation("PrimaryContact", fields: [primaryContactId], references: [id])
+  opportunityContacts  OpportunityContact[]
+  events               OpportunityEvent[]
+  jobInteractions      JobInteraction[]     @relation("OpportunityJobs")
+  memoryNotes          MemoryNote[]
 
   @@unique([userId, slug])
   @@index([userId, status])
@@ -1135,13 +1170,13 @@ model OpportunityContact {
 // EVENT_TO_STATUS (CALL_SCHEDULED → SCREENING, NEXT_STEP_RECEIVED → AWAITING,
 // CLOSED → CLOSED); NOTE / STATUS_CHANGED / INBOUND_RECEIVED don't shift status.
 model OpportunityEvent {
-  id            String                 @id @default(cuid())
+  id            String               @id @default(cuid())
   opportunityId String
   type          OpportunityEventType
   occurredAt    DateTime
   notes         String?
   source        EventSource
-  createdAt     DateTime               @default(now())
+  createdAt     DateTime             @default(now())
 
   opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
 

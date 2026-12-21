@@ -8,7 +8,7 @@ export const OPERATION_PURPOSE: Record<string, string> = {
   scan_job:
     "Give an absolute could-this-be-shortlisted verdict for one posting against the user's thesis + profile, with a close reason on skip. Thesis-coherent, not keyword-matched.",
   profile_enrichment_check:
-    "Decide whether the user's profile is enriched enough to leave profile-building, and if not, which slots are still missing. Correct ok/notOk + honest missing-slot labels.",
+    "Decide whether the user's profile clears the bar the caller named — search (role with level, where they can work, a pay floor) or apply (that plus a real background) — and if not, which pieces are missing. Correct ok/notOk + honest missing-slot labels.",
   enrich_job:
     "Turn a raw job posting into a terse, faithful summary + cleaned scalar attributes. Lossless — never guess fields the posting doesn't state.",
   logo_verifier:
@@ -30,7 +30,11 @@ export const OPERATION_PURPOSE: Record<string, string> = {
   application_critic:
     "Review a drafted application the way a recruiter would, knowing only the posting, the resume, and the user's other applications to the same company: flag unsupported or contradictory claims and generic, off-question, or wrong-company answers.",
   shortlist_jobs:
-    "Propose a pick / borderline / pass stance for each of a company's scanned roles, relative to each other. Honor seniority/track, hard vetoes, and never fabricate fit; a pass closes the role if the board is committed as-is.",
+    "Propose a pick / borderline / pass stance for each scanned role on one board — a company's, or a role search's spanning many companies — relative to each other and within the stated pick ceiling. Honor seniority/track, hard vetoes, and never fabricate fit; a pass closes the role if the board is committed as-is.",
+  job_search_terms:
+    "Turn the user's profile and what they just asked for into job titles and location phrases to search company job boards with — titles the right postings actually use, none this run already tried, and places that match where they can work.",
+  search_job_postings:
+    "Run the prebuilt site-restricted search queries through web search, unchanged. Its findings are the search results themselves; the reply should add nothing and invent no URLs.",
   pre_scan_job_batch:
     "Bulk-bucket a company's postings on metadata alone (location, domain, role type) before the expensive scan. Don't over-skip plausible roles.",
   company_basic_info:

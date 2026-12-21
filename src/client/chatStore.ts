@@ -11,6 +11,8 @@ import type {
   NegotiationPanel,
   PanelMode,
 } from "@/shared/panelMode";
+import { boardScopeKey, shortlistBoardApi } from "@/shared/shortlistBoardScope";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import type { ApplicationView } from "@/shared/views/application";
 import type {
   AttachmentView,
@@ -192,7 +194,8 @@ type State = {
   viewedOpportunity: FocusedOpportunityView;
   viewedBoard: ShortlistBoardView | null;
   // A shortlist commit is in flight — set by the settle footer's press and by a
-  // commit_shortlist tool starting mid-turn, cleared when the turn ends. The
+  // commit_shortlist / commit_job_search tool starting mid-turn, cleared when
+  // the turn ends. The
   // board freezes on it: a mark made while the commit runs is silently raced
   // by the commit's stance clear, so the panel refuses to take one.
   boardSettling: boolean;
@@ -310,7 +313,7 @@ type Actions = {
   viewCompany: (companyId: string) => Promise<void>;
   viewJob: (jobId: string) => Promise<void>;
   viewOpportunity: (opportunityId: string) => Promise<void>;
-  viewShortlistBoard: (companyId: string) => Promise<void>;
+  viewShortlistBoard: (scope: BoardScope) => Promise<void>;
   // Re-open the companies-to-add list. Reachable from the chat chip the search
   // drops and from Hank's show_discovery — it hangs off no entity, so there is
   // no page to navigate through to reach it.
@@ -322,7 +325,7 @@ type Actions = {
   // bumps the pending-edit chip. The relay to Hank is server-derived at the
   // next send; this never touches the composer.
   editShortlistBoard: (
-    companyId: string,
+    scope: BoardScope,
     jobId: string,
     verdict: "pick" | "borderline" | "pass",
     reason?: string,
@@ -742,16 +745,16 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     }
     const viewedBoard = get().viewedBoard;
     if (viewedBoard) {
-      const id = viewedBoard.companyId;
+      const key = boardScopeKey(viewedBoard.scope);
       tasks.push(
         fetch(
-          withImpersonate(`/api/companies/${id}/shortlist-board`, impersonate),
+          withImpersonate(shortlistBoardApi(viewedBoard.scope), impersonate),
         )
           .then((r) => (r.ok ? r.json() : null))
           .then((data: ShortlistBoardView | null) => {
             if (!data) return;
             set((s) =>
-              s.viewedBoard?.companyId === id
+              s.viewedBoard && boardScopeKey(s.viewedBoard.scope) === key
                 ? {
                     viewedBoard: data,
                     pendingPanelEdits: {
@@ -1071,13 +1074,10 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     );
   },
 
-  async viewShortlistBoard(companyId: string) {
+  async viewShortlistBoard(scope: BoardScope) {
     try {
       const res = await fetch(
-        withImpersonate(
-          `/api/companies/${companyId}/shortlist-board`,
-          get().impersonateSessionId,
-        ),
+        withImpersonate(shortlistBoardApi(scope), get().impersonateSessionId),
       );
       if (!res.ok) return;
       const data = (await res.json()) as ShortlistBoardView;
@@ -1141,34 +1141,32 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     }
   },
 
-  async editShortlistBoard(companyId, jobId, verdict, reason) {
+  async editShortlistBoard(scope, jobId, verdict, reason) {
     if (get().impersonateSessionId) return;
     // A commit is mid-flight: its stance clear would silently race this write.
     // The panel disables the marks on the same flag; this is the backstop.
     if (get().boardSettling) return;
     try {
-      const res = await fetch(
-        `/api/companies/${companyId}/shortlist-board/edit`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jobId,
-            verdict,
-            ...(reason ? { reason } : {}),
-          }),
-        },
-      );
+      const res = await fetch(`${shortlistBoardApi(scope)}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId,
+          verdict,
+          ...(reason ? { reason } : {}),
+        }),
+      });
       if (!res.ok) return;
       const data = (await res.json()) as ShortlistBoardView;
-      // It counts the VIEWED board; edits parked on another company's board
-      // still relay, they just aren't in this number.
+      // It counts the VIEWED board; edits parked on another board still
+      // relay, they just aren't in this number.
       set((s) => ({
         pendingPanelEdits: {
           ...s.pendingPanelEdits,
           "shortlist-board": data.pendingCount,
         },
-        ...(s.viewedBoard?.companyId === companyId
+        ...(s.viewedBoard &&
+        boardScopeKey(s.viewedBoard.scope) === boardScopeKey(scope)
           ? { viewedBoard: data }
           : {}),
         // The mark can come from the role's own page, where the board payload
@@ -1320,7 +1318,9 @@ export const useChatStore = create<State & Actions>((set, get) => ({
           .filter((r) => r.pending)
           .map((r) => ({
             title: r.title,
-            companyName: board.companyName,
+            companyName:
+              r.company?.name ??
+              (board.scope.kind === "company" ? board.scope.companyName : null),
             verdict: r.verdict ?? "UNDECIDED",
           })),
       );
@@ -1467,7 +1467,12 @@ export const useChatStore = create<State & Actions>((set, get) => ({
           // Freeze the board the moment a commit starts, whichever path
           // started it — a mark made while the commit runs is silently raced
           // by its stance clear.
-          if (ev.name === "commit_shortlist") set({ boardSettling: true });
+          if (
+            ev.name === "commit_shortlist" ||
+            ev.name === "commit_job_search"
+          ) {
+            set({ boardSettling: true });
+          }
         }
         // Server refused to start a second runUserMessage on the same
         // session because one is already in flight (see the ALREADY_STREAMING

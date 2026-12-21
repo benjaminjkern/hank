@@ -3,6 +3,7 @@
 
 import type { ShortAnswer } from "@/shared/applicationDrafts";
 import type { ApplicationQuestionsEnvelope } from "@/shared/applicationQuestions";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 
 export type EventView = {
   id: string;
@@ -39,7 +40,8 @@ export type FocusedJobView = {
   // readable name the agent captured from the recruiter.
   company: { id: string; slug: string; name: string; logoUrl: string } | null;
   companyNameFallback: string | null;
-  // The role's place in an open shortlist round at its company, so the page can
+  // The role's place in an open shortlist round — on its company's board, or
+  // on the role search's while that search is unsettled — so the page can
   // offer the same three marks the board does and a way back to the rest of it.
   // Null when no round is open — reading a role between rounds is just reading.
   //
@@ -48,6 +50,8 @@ export type FocusedJobView = {
   // to mark on. Sending them back to the board to record what they just decided
   // is the round trip this removes.
   board: {
+    // Which board the role is on, so a mark from here lands on the same one.
+    scope: BoardScope;
     // PICK / BORDERLINE / PASS — the live stance (the user's if they've moved
     // it, else Hank's), matching what the board row shows.
     verdict: string | null;

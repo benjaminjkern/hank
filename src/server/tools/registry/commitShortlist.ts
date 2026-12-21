@@ -5,6 +5,7 @@ import { resolveCompanyBySlug } from "@/server/entities/resolveBySlug";
 import { buildShowEvents } from "@/server/panels/showEvents";
 import { toolError } from "@/server/platform/agent/toolError";
 import { runCommitShortlist } from "@/server/procedures/registry/commitShortlist";
+import { companyScope } from "@/shared/shortlistBoardScope";
 
 import { slugLookupError } from "../lib/slugLookupError";
 
@@ -31,8 +32,8 @@ export const commitShortlistTool: ToolDef<{ company: string }> = {
     if (!r.ok) return slugLookupError(r);
     const result = await runCommitShortlist({
       ...ctx,
-      companyId: r.value.id,
-      companyName: r.value.slug,
+      scope: companyScope(r.value.id),
+      boardName: r.value.slug,
     });
     if (!result.ok) {
       return toolError(

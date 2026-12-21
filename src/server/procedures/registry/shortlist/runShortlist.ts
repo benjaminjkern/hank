@@ -1,4 +1,6 @@
-// The company walkthrough's Step 2 — put the shortlist board on screen.
+// Put a shortlist board on screen: the company walkthrough's Step 2, and the
+// last step of a role search (findJobs). A board is one company's roles or the
+// search's (BoardScope); everything below is the same for both but the words.
 //
 // The board is a persisted negotiation over JobInteraction stance columns: the
 // seed writes one stance per pool row, the user edits from the panel, Hank
@@ -17,7 +19,10 @@ import { statusEvent, sayUiEvents } from "@/server/contracts";
 import type { Say } from "@/server/contracts";
 import { prisma } from "@/server/db/prisma";
 import { markCompanyShortlisting } from "@/server/entities/companies/markCompanyStatus";
-import { onBoardWhere } from "@/server/entities/jobs/shortlistPool";
+import {
+  boardScopeWhere,
+  onBoardWhere,
+} from "@/server/entities/jobs/shortlistPool";
 import { buildShortlistBoardEvents } from "@/server/panels/showEvents";
 import type { RunContext } from "@/server/platform/runContext";
 import { procedure } from "@/server/procedures/lib/procedure";
@@ -28,6 +33,7 @@ import {
   type ShortlistJobsOutput,
 } from "@/server/subagents/registry/shortlistJobs";
 import { countBoard, type BoardCounts } from "@/server/views/shortlistBoard";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import type { ShortlistBoardView } from "@/shared/views/shortlistBoard";
 
 import { loadShortlistJobsInput } from "./loadShortlistJobsInput";
@@ -88,20 +94,28 @@ function describeNothingPicked(
   const kept = counts.total - counts.closing;
   const looked =
     counts.total === 1 ? "the one role" : `all ${counts.total} roles`;
+  const scope = board.scope;
   const lead =
     proposalNote?.trim() ||
-    `I went through ${looked} at ${board.companyName} and there's nothing here I'd tell you to apply to right now.`;
+    (scope.kind === "company"
+      ? `I went through ${looked} at ${scope.companyName} and there's nothing here I'd tell you to apply to right now.`
+      : `I went through ${looked} the search turned up and there's nothing I'd tell you to apply to right now.`);
   const held =
     kept > 0
       ? ` ${kept === 1 ? "One I've held" : `${kept} I've held`} rather than closed — worth keeping, just not worth an application today.`
       : "";
   // What settling DOES is the one thing this message must not leave vague:
   // with nothing kept, it marks the company caught up; with holds, those stay
-  // and the caught-up call is the user's next.
+  // and the caught-up call is the user's next. A search has no company to
+  // mark: settling it decides which companies join the watchlist.
   const settle =
-    kept === 0
-      ? `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and marks ${board.companyName} caught up, and I'll flag anything new they post.`
-      : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and keeps the held ${kept === 1 ? "one" : "ones"} — then it's your call to work one of those or mark ${board.companyName} caught up.`;
+    scope.kind === "search"
+      ? kept === 0
+        ? "Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and adds nothing to your watchlist. Tell me what to search for differently and I'll look again."
+        : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and adds the companies behind the held ${kept === 1 ? "one" : "ones"} to your watchlist.`
+      : kept === 0
+        ? `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and marks ${scope.companyName} caught up, and I'll flag anything new they post.`
+        : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and keeps the held ${kept === 1 ? "one" : "ones"} — then it's your call to work one of those or mark ${scope.companyName} caught up.`;
   return [
     lead,
     `They're all on the right with my reasoning on each, strongest first — including the ones I ruled out early, so you can see what I passed over and why.${held}`,
@@ -148,16 +162,24 @@ function describeReshow(board: ShortlistBoardView): string {
     `${picked} pick${picked === 1 ? "" : "s"}`,
     ...(borderline > 0 ? [`${borderline} still up in the air`] : []),
   ];
-  return `We left the shortlist at ${board.companyName} open — ${pieces.join(" and ")} on the board. Take a look and tell me what to change, or say the word and I'll lock it in.`;
+  const which =
+    board.scope.kind === "company"
+      ? `the shortlist at ${board.scope.companyName}`
+      : "the board from your role search";
+  return `We left ${which} open — ${pieces.join(" and ")} on the board. Take a look and tell me what to change, or say the word and I'll lock it in.`;
 }
 
 export const runShortlist = procedure(
   "shortlist",
-  async (args: ShortlistArgs & { companyId: string }): Promise<void> => {
-    // No trace span here on purpose: the deterministic layer runs OUTSIDE a tool
-    // dispatch, so there is no parent toolUseId to nest under — a span would
-    // no-op. Spans go on procedures reachable from a tool handler.
-    const { userId, companyId } = args;
+  async (args: ShortlistArgs & { scope: BoardScope }): Promise<void> => {
+    const { userId, scope } = args;
+    // An open board IS the company's status, however it got there. A search's
+    // board belongs to no company until it is settled.
+    const markShortlisting = async () => {
+      if (scope.kind === "company") {
+        await markCompanyShortlisting(scope.companyId, userId);
+      }
+    };
 
     // The pool read comes FIRST, even over an open board: a row that entered the
     // pool after the seed (a fresh scan survivor, an application released back)
@@ -166,7 +188,7 @@ export const runShortlist = procedure(
     // re-show, and the loader answers that in two cheap queries.
     const context = await loadShortlistJobsInput({
       userId,
-      companyId,
+      scope,
       extraContext: args.direction,
     });
     if (!context.ok) {
@@ -175,7 +197,7 @@ export const runShortlist = procedure(
       // the user's side prescan, scan and shortlist are one step, and where the
       // pool happened to empty must not decide whether they get a screen.
       const stanced = await prisma.jobInteraction.count({
-        where: { userId, job: { companyId }, ...onBoardWhere() },
+        where: { userId, ...boardScopeWhere(scope), ...onBoardWhere() },
       });
       if (stanced === 0) {
         await args.say({
@@ -184,13 +206,10 @@ export const runShortlist = procedure(
         });
         return;
       }
-      // An open board IS the status, however the company got here — a board that
-      // outlives the run that seeded it would otherwise never pick it up.
-      await markCompanyShortlisting(companyId, userId);
-      const { events, board } = await buildShortlistBoardEvents(
-        userId,
-        companyId,
-      );
+      // A board that outlives the run that seeded it would otherwise never
+      // pick the status up.
+      await markShortlisting();
+      const { events, board } = await buildShortlistBoardEvents(userId, scope);
       await sayUiEvents(args.say, events);
       if (board) {
         const counts = countBoard(board);
@@ -228,8 +247,8 @@ export const runShortlist = procedure(
     const openBoard = context.input.openBoard ?? [];
     await seedBoardStances({
       userId,
-      companyId,
       candidates: context.input.candidates,
+      pickCeiling: context.input.pickCeiling,
       picks,
       // Picks already standing on the open board share the ceiling with this
       // call's — the ranker was told so, and the cap enforces it.
@@ -237,15 +256,12 @@ export const runShortlist = procedure(
     });
     // The board is now open and waiting on the user — the one stretch of a
     // company's life where the next move is theirs, so it says so.
-    await markCompanyShortlisting(companyId, userId);
+    await markShortlisting();
 
     // Describe the BOARD, not the ranker's own tally: the roles the earlier passes
     // ruled out are on that screen too, and they're what made "1 I'd pass on" sit
     // above a pile of forty.
-    const { events, board } = await buildShortlistBoardEvents(
-      userId,
-      companyId,
-    );
+    const { events, board } = await buildShortlistBoardEvents(userId, scope);
     await sayUiEvents(args.say, events);
     const counts = board
       ? countBoard(board)

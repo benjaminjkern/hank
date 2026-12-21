@@ -29,7 +29,7 @@ export const updateShortlistProposalTool: ToolDef<{
 }> = {
   name: "update_shortlist_proposal",
   description:
-    "Move one role's stance on the company's OPEN shortlist board: 'pick' (recommend applying), 'borderline' (in play, undecided), or 'pass' (recommend never applying — the role closes when the board is committed). Use it while discussing the shortlist with the user — when they push back on a stance, or you change your read. It also works on a role that hasn't been read yet ('what about the Denver one?'): the posting gets read and the role joins the board. Roles an earlier pass already closed can't be marked — use update_job_interaction if one genuinely needs reopening. Once a board is committed it's closed: there are no stances left to move, and a later change of mind is close_job / defer_job on that role. Nothing becomes final until commit_shortlist. `job` is the role's slug; `reason` is one short user-facing sentence shown next to the role on the board.",
+    "Move one role's stance on an OPEN shortlist board — a company's, or the role search's: 'pick' (recommend applying), 'borderline' (in play, undecided), or 'pass' (recommend never applying — the role closes when the board is committed). Use it while discussing the shortlist with the user — when they push back on a stance, or you change your read. It also works on a role that hasn't been read yet ('what about the Denver one?'): the posting gets read and the role joins the board. Roles an earlier pass already closed can't be marked — use update_job_interaction if one genuinely needs reopening. Once a board is committed it's closed: there are no stances left to move, and a later change of mind is close_job / defer_job on that role. Nothing becomes final until the board is committed (commit_shortlist, or commit_job_search for the role search). `job` is the role's slug; `reason` is one short user-facing sentence shown next to the role on the board.",
   parser: z.object({
     job: z.string().describe("The role's slug."),
     verdict: z
@@ -69,7 +69,7 @@ export const updateShortlistProposalTool: ToolDef<{
         : []),
     ];
     return {
-      content: `Moved ${r.value.slug} to ${input.verdict} on the board${extras.length ? ` (${extras.join("; ")})` : ""}. The board updates on the user's screen; nothing is final until commit_shortlist.`,
+      content: `Moved ${r.value.slug} to ${input.verdict} on the board${extras.length ? ` (${extras.join("; ")})` : ""}. The board updates on the user's screen; nothing is final until the board is committed.`,
     };
   },
 };

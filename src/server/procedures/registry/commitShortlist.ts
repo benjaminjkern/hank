@@ -1,7 +1,9 @@
-// Commit the shortlist board, then record where the user overruled Hank.
+// Commit a shortlist board — a company's or the role search's — then record
+// where the user overruled Hank, and on a search, look up the companies the
+// commit just put on the watchlist.
 //
 // The write itself is one transaction in entities (`commitShortlist`). What
-// makes this a procedure is the second half: every row the USER moved is a
+// makes this a procedure is what follows it: every row the USER moved is a
 // preference signal, and the moment of commit is the last point at which it's
 // still attributable. Marks are pre-selected to Hank's proposal, so a row
 // carrying `proposedBy=USER` IS a disagreement by construction — the user only
@@ -26,13 +28,18 @@ import {
   type CommitShortlistResult,
 } from "@/server/entities/companies/commitShortlist";
 import { roundStartedAt } from "@/server/entities/jobs/boardStance";
-import { onBoardWhere } from "@/server/entities/jobs/shortlistPool";
+import {
+  boardScopeWhere,
+  onBoardWhere,
+} from "@/server/entities/jobs/shortlistPool";
 import {
   JobEventType,
   ProposedVerdict,
 } from "@/server/generated/prisma/client";
 import type { RunContext } from "@/server/platform/runContext";
 import { procedure } from "@/server/procedures/lib/procedure";
+import { runEnrichCompanies } from "@/server/procedures/registry/enrichCompanies";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 
 const STANCE_WORDS: Record<ProposedVerdict, string> = {
   [ProposedVerdict.PICK]: "pick",
@@ -53,12 +60,12 @@ type Override = {
 // Rows the user moved, read BEFORE the commit clears the stances.
 async function loadUserOverrides(
   userId: string,
-  companyId: string,
+  scope: BoardScope,
 ): Promise<Override[]> {
   const rows = await prisma.jobInteraction.findMany({
     where: {
       userId,
-      job: { companyId },
+      ...boardScopeWhere(scope),
       userVerdict: { not: null },
       ...onBoardWhere(),
     },
@@ -66,18 +73,24 @@ async function loadUserOverrides(
       agentVerdict: true,
       agentReason: true,
       userVerdict: true,
-      job: { select: { title: true } },
+      job: {
+        select: { title: true, company: { select: { name: true } } },
+      },
     },
   });
   return rows.map((r) => ({
-    title: r.job.title,
+    // On a search's board the title alone doesn't say which role it was.
+    title:
+      scope.kind === "search" && r.job.company
+        ? `${r.job.title} at ${r.job.company.name}`
+        : r.job.title,
     verdict: r.userVerdict,
     agentVerdict: r.agentVerdict,
     agentReason: r.agentReason,
   }));
 }
 
-function overrideNote(companyName: string, overrides: Override[]): string {
+function overrideNote(boardName: string, overrides: Override[]): string {
   const lines = overrides.map((o) => {
     const to = o.verdict
       ? `the user set it to ${STANCE_WORDS[o.verdict]}`
@@ -88,7 +101,7 @@ function overrideNote(companyName: string, overrides: Override[]): string {
     return `- ${o.title}: ${to}${from}`;
   });
   return [
-    `The user committed the ${companyName} shortlist and overrode the proposal on ${overrides.length} role${overrides.length === 1 ? "" : "s"} — every other role was accepted as proposed:`,
+    `The user committed the ${boardName} shortlist and overrode the proposal on ${overrides.length} role${overrides.length === 1 ? "" : "s"} — every other role was accepted as proposed:`,
     ...lines,
     "Each of these is a preference signal about what they do and don't want, whether or not they said why in the conversation. What they overruled you ON is the part worth learning from.",
   ].join("\n");
@@ -125,23 +138,25 @@ export const runCommitShortlist = procedure(
   async (
     args: RunContext & {
       sessionId: string;
-      companyId: string;
-      companyName: string;
+      scope: BoardScope;
+      // How Hank's note names the board: the company's slug, or "role search".
+      boardName: string;
       say: StatusSay;
     },
   ): Promise<CommitShortlistResult> => {
+    const { scope } = args;
     // Both reads happen BEFORE the commit clears the stances and re-anchors the
-    // round; afterwards neither is recoverable.
+    // round; afterwards neither is recoverable. A search has no earlier round
+    // at any company, so nothing it filtered was revived from one.
     const [overrides, revivals] = await Promise.all([
-      loadUserOverrides(args.userId, args.companyId),
-      roundStartedAt(args.userId, args.companyId).then((since) =>
-        loadRevivals(args.userId, args.companyId, since),
-      ),
+      loadUserOverrides(args.userId, scope),
+      scope.kind === "company"
+        ? roundStartedAt(args.userId, scope.companyId).then((since) =>
+            loadRevivals(args.userId, scope.companyId, since),
+          )
+        : Promise.resolve([]),
     ]);
-    const result = await commitShortlist({
-      userId: args.userId,
-      companyId: args.companyId,
-    });
+    const result = await commitShortlist({ userId: args.userId, scope });
     if (!result.ok) return result;
 
     // Said here rather than by either caller: the tool is a handoff, so Hank
@@ -162,12 +177,10 @@ export const runCommitShortlist = procedure(
       await appendPipelineActivity(
         args.sessionId,
         [
-          overrides.length > 0
-            ? overrideNote(args.companyName, overrides)
-            : null,
+          overrides.length > 0 ? overrideNote(args.boardName, overrides) : null,
           revivals.length > 0
             ? [
-                `The user also pulled ${revivals.length} role${revivals.length === 1 ? "" : "s"} back that the automatic filtering had closed at ${args.companyName}:`,
+                `The user also pulled ${revivals.length} role${revivals.length === 1 ? "" : "s"} back that the automatic filtering had closed at ${args.boardName}:`,
                 ...revivals,
                 "A close REASON showing up repeatedly here is the filter being miscalibrated, which is worth more than any one role.",
               ].join("\n")
@@ -178,6 +191,32 @@ export const runCommitShortlist = procedure(
         { runId: args.runId },
       );
     }
+
+    // A company a search put on the watchlist arrives as a name and a board
+    // URL. Looking it up now is what gives it a description and a logo on the
+    // dashboard; its board is already known, so the hunt only confirms it.
+    if (result.addedCompanies.length > 0) {
+      const names = result.addedCompanies.map((c) => c.name);
+      await args.say(
+        statusEvent(
+          `Added ${names.length === 1 ? names[0] : `${names.length} companies`} to your watchlist${names.length === 1 ? "" : ` — ${listNames(names)}`}. Looking ${names.length === 1 ? "it" : "them"} up…`,
+        ),
+      );
+      await runEnrichCompanies({
+        ...args,
+        companies: result.addedCompanies.map((c) => ({
+          companyId: c.companyId,
+          slug: c.slug,
+          name: c.name,
+          ...(c.sourceUrl ? { candidateUrl: c.sourceUrl } : {}),
+        })),
+      });
+    }
     return result;
   },
 );
+
+function listNames(names: string[]): string {
+  if (names.length <= 2) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}

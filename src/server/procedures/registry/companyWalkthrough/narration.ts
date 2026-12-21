@@ -72,7 +72,9 @@ export function narrateCompanyCaughtUp(args: {
       ? `Nice — ${ref} is in process (an application's moving forward).`
       : args.status === CompanyStatus.IN_FLIGHT
         ? `${ref} is in flight — application's in, waiting to hear back.`
-        : `Marked ${ref} as caught up for now.`;
+        : args.status === CompanyStatus.READY
+          ? `${ref} goes back on your list — I haven't been through the rest of their roles yet.`
+          : `Marked ${ref} as caught up for now.`;
   return `${line}${WRAP_DEBRIEF}`;
 }
 
@@ -91,7 +93,9 @@ export function narrateCompanySettled(args: {
       ? `That settles ${ref} — an application there is still moving forward, so it stays in process.`
       : args.status === CompanyStatus.IN_FLIGHT
         ? `That settles ${ref} — your application's in, so it waits in flight while you hear back.`
-        : `That settles ${ref} — marked caught up. I'll flag anything new next time we look.`;
+        : args.status === CompanyStatus.READY
+          ? `That settles ${ref} for now — I haven't been through the rest of their roles yet, so it's on your list for a proper look.`
+          : `That settles ${ref} — marked caught up. I'll flag anything new next time we look.`;
   return `${line}${WRAP_DEBRIEF}`;
 }
 

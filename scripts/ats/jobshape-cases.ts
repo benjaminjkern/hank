@@ -14,7 +14,10 @@
 import {
   detectAts,
   findEmbeddedBoards,
+  resolvePostingUrl,
 } from "../../src/server/platform/scrape/ats";
+import { greenhouse } from "../../src/server/platform/scrape/ats/providers/greenhouse";
+import { workable } from "../../src/server/platform/scrape/ats/providers/workable";
 import { harvestBlobs } from "../../src/server/platform/scrape/generic/blobs";
 import { parseFeedItems } from "../../src/server/platform/scrape/generic/feed";
 import {
@@ -767,6 +770,150 @@ function runDetectChecks(): { pass: number; fail: number } {
   return { pass, fail };
 }
 
+// A link to one posting, as a web search returns it, resolves to its board and
+// the board's own id for it. Every link in a group is the same posting — a
+// search hit with tracking params, another case or locale, and the `sourceUrl`
+// that board's reader stores for it — so they must agree on board and id, or a
+// role is saved twice and a hit never finds its posting on the board. `null` =
+// not one posting on a board we can address postings on.
+const POSTING_CASES: Array<{
+  urls: string[];
+  posting: { board: string; id: string } | null;
+}> = [
+  {
+    urls: [
+      "https://boards.greenhouse.io/atbayjobs/jobs/5718989003?utm_source=x&gh_src=y",
+      "https://job-boards.greenhouse.io/atbayjobs/jobs/5718989003",
+      "https://boards.greenhouse.io/embed/job_app?for=atbayjobs&token=5718989003&b=https%3A%2F%2Fexample.com",
+    ],
+    posting: {
+      board: "https://boards.greenhouse.io/atbayjobs",
+      id: "5718989003",
+    },
+  },
+  {
+    // A custom-domain board's own `absolute_url` names the job by `gh_jid`.
+    urls: ["https://stripe.com/jobs/search?gh_jid=7123456"],
+    posting: null,
+  },
+  {
+    urls: [
+      "https://jobs.lever.co/uvcyber/26da3562-f84c-4f5c-b20c-7cd2f0f88b30",
+      "https://jobs.lever.co/uvcyber/26DA3562-F84C-4F5C-B20C-7CD2F0F88B30/apply?lever-source=x",
+    ],
+    posting: {
+      board: "https://jobs.lever.co/uvcyber",
+      id: "26da3562-f84c-4f5c-b20c-7cd2f0f88b30",
+    },
+  },
+  {
+    urls: [
+      "https://jobs.ashbyhq.com/tenex/2d78eb5a-c35a-4c98-a9e8-cb87556300e2?utm_id=1&utm_source=x",
+      "https://jobs.ashbyhq.com/tenex/2d78eb5a-c35a-4c98-a9e8-cb87556300e2/application",
+    ],
+    posting: {
+      board: "https://jobs.ashbyhq.com/tenex",
+      id: "2d78eb5a-c35a-4c98-a9e8-cb87556300e2",
+    },
+  },
+  {
+    urls: [
+      "https://apply.workable.com/huzzle/j/CD16BBB82C/?utm_source=x",
+      "https://apply.workable.com/huzzle/j/cd16bbb82c",
+    ],
+    posting: { board: "https://apply.workable.com/huzzle", id: "cd16bbb82c" },
+  },
+  {
+    // The reader's own link carries no account, so it names no board.
+    urls: ["https://apply.workable.com/j/CD16BBB82C"],
+    posting: null,
+  },
+  {
+    urls: [
+      "https://jobs.smartrecruiters.com/Visa/744000112507382?gh_src=x",
+      "https://jobs.smartrecruiters.com/Visa/744000112507382-senior-analyst",
+    ],
+    posting: {
+      board: "https://jobs.smartrecruiters.com/Visa",
+      id: "744000112507382",
+    },
+  },
+  {
+    urls: [
+      "https://crowdstrike.wd5.myworkdayjobs.com/en-US/crowdstrikecareers/job/USA---Remote/Active-Defense-Services-Analyst--Remote-_R30800?locationCountry=x&utm_source=y",
+      "https://crowdstrike.wd5.myworkdayjobs.com/crowdstrikecareers/job/usa---remote/active-defense-services-analyst--remote-_r30800",
+    ],
+    posting: {
+      board: "https://crowdstrike.wd5.myworkdayjobs.com/crowdstrikecareers",
+      id: "active-defense-services-analyst--remote-_r30800",
+    },
+  },
+  // A board, not a posting.
+  { urls: ["https://boards.greenhouse.io/atbayjobs"], posting: null },
+  { urls: ["https://jobs.lever.co/uvcyber"], posting: null },
+  { urls: ["https://mmc.wd1.myworkdayjobs.com/en-US/MMC"], posting: null },
+  // Aggregators are never a posting we can read.
+  { urls: ["https://www.linkedin.com/jobs/view/4503266392"], posting: null },
+];
+
+// A reader's `sourceUrl` that names no board still has to give the id a search
+// hit for the same posting gives, or the hit never finds it on the board.
+const READER_ID_CASES: Array<{
+  provider: { postingId?: (url: string) => string | null };
+  sourceUrl: string;
+  id: string;
+}> = [
+  {
+    provider: greenhouse,
+    sourceUrl: "https://stripe.com/jobs/search?gh_jid=7123456",
+    id: "7123456",
+  },
+  {
+    provider: workable,
+    sourceUrl: "https://apply.workable.com/j/CD16BBB82C",
+    id: "cd16bbb82c",
+  },
+];
+
+function runPostingChecks(): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const c of READER_ID_CASES) {
+    const got = c.provider.postingId?.(c.sourceUrl) ?? null;
+    if (got === c.id) {
+      pass++;
+      console.log(`  PASS  ${c.sourceUrl} → #${got}`);
+    } else {
+      fail++;
+      console.log(`  FAIL  ${c.sourceUrl} → #${got}, expected #${c.id}`);
+    }
+  }
+  for (const c of POSTING_CASES) {
+    for (const url of c.urls) {
+      const ref = resolvePostingUrl(url);
+      const got = ref ? { board: ref.boardUrl, id: ref.postingId } : null;
+      // Workday spells one board's site in either case; the reader groups
+      // case-insensitively, so the check does too.
+      const same =
+        got === null || c.posting === null
+          ? got === c.posting
+          : got.board.toLowerCase() === c.posting.board.toLowerCase() &&
+            got.id === c.posting.id;
+      const show = (p: typeof got) => (p ? `${p.board} #${p.id}` : "none");
+      if (same) {
+        pass++;
+        console.log(`  PASS  ${url} → ${show(got)}`);
+      } else {
+        fail++;
+        console.log(
+          `  FAIL  ${url} → ${show(got)}, expected ${show(c.posting)}`,
+        );
+      }
+    }
+  }
+  return { pass, fail };
+}
+
 // A careers page names its board in an anchor, an embed script or a JSON blob,
 // escaped three different ways. The vendor's marketing link and a single-tenant
 // site (one board for everyone, so it identifies no one) must not come back.
@@ -941,6 +1088,11 @@ function main(): void {
   const detect = runDetectChecks();
   pass += detect.pass;
   fail += detect.fail;
+
+  console.log("\npostings a link points at\n");
+  const postings = runPostingChecks();
+  pass += postings.pass;
+  fail += postings.fail;
 
   console.log("\nboards named on a careers page\n");
   const embed = runEmbedChecks();

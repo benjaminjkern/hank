@@ -42,8 +42,10 @@ export type UsageOperation =
   | "eval_fit" // batch job/company fit-scoring sub-agent
   | "rescan" // scrape-jobs-for-company telemetry key; no code path emits it — kept so old TokenUsage rows resolve
   | "find_companies" // merged grow-the-watchlist sub-agent (thesis + resume + watchlist signal + web_search)
+  | "job_search_terms" // find_jobs: the profile + the user's ask → the job titles and locations to search for
+  | "search_job_postings" // find_jobs: relays fixed site: queries to the hosted web search; the caller reads URLs off the result blocks
   | "discovery_search" // no code path emits it — merged into find_companies; kept for old TokenUsage rows
-  | "profile_enrichment_check" // verdict on whether the profile is enriched enough to leave profile mode (rung 0)
+  | "profile_enrichment_check" // whether the profile is ready to search (commit_profile, the chooser's rung 0) or to apply (work_on_job)
   | "company_suggestions" // no code path emits it — merged into find_companies; kept for old TokenUsage rows
   | "name_extraction" // no code path emits it — the name-list path now goes through create_companies; kept for old rows
   | "qa_audit_persona" // scripts/regression/conversations — Opus persona agent role-playing a user against the live pipeline (harness-side, not a Hank code path)

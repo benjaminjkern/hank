@@ -128,6 +128,7 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
         companyId: true,
         status: true,
         lastDiscussedAt: true,
+        lastScrapedJobsAt: true,
         company: { select: { name: true, logoUrl: true, sourceUrl: true } },
       },
     }),
@@ -198,7 +199,21 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
   ]);
 
   const companyIds = active.map((c) => c.companyId);
-  const subtitles = await buildActiveCompanySubtitles(userId, companyIds);
+  // A company a role search added comes onto the watchlist with its picks and
+  // its board never read. Entering it would read the whole board and run a
+  // round before the user got near the role they picked, so until something
+  // reads that board its picked roles stand in for it, and picking one works
+  // that role.
+  const unreadIds = active
+    .filter(
+      (c) =>
+        c.status === CompanyStatus.APPLYING && c.lastScrapedJobsAt === null,
+    )
+    .map((c) => c.companyId);
+  const [subtitles, unreadRoles] = await Promise.all([
+    buildActiveCompanySubtitles(userId, companyIds),
+    loadUnreadBoardRoles(userId, unreadIds),
+  ]);
 
   type Entry = { row: NextOptionRow; tier: 0 | 1 | 2; sortKey: number };
   const entries: Entry[] = [];
@@ -234,8 +249,29 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
       sortKey: o.nextStepAt?.getTime() ?? 0,
     });
   }
-  // tier 1 — APPLYING companies
+  // tier 1 — APPLYING companies, or the roles standing in for one whose board
+  // nobody has read
   for (const c of active) {
+    const roles = unreadRoles.get(c.companyId);
+    if (roles) {
+      for (const j of roles) {
+        entries.push({
+          row: {
+            kind: "job",
+            id: j.jobId,
+            title: j.job.title,
+            companyName: c.company.name,
+            logoUrl: c.company.logoUrl,
+            sourceUrl: c.company.sourceUrl,
+            subtitle: workableJobSubtitle(j.status),
+            status: j.status,
+          },
+          tier: 1,
+          sortKey: c.lastDiscussedAt?.getTime() ?? 0,
+        });
+      }
+      continue;
+    }
     entries.push({
       row: {
         kind: "company",
@@ -292,6 +328,46 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
     .sort((a, b) => a.tier - b.tier || a.sortKey - b.sortKey)
     .slice(0, MAX_IMMEDIATE)
     .map((entry) => entry.row);
+}
+
+// The open roles at companies whose board was never read, by company. A company
+// with none keeps its own row.
+async function loadUnreadBoardRoles(userId: string, companyIds: string[]) {
+  const byCompany = new Map<
+    string,
+    Array<{
+      jobId: string;
+      status: JobInteractionStatus;
+      job: { title: string };
+    }>
+  >();
+  if (companyIds.length === 0) return byCompany;
+  const rows = await prisma.jobInteraction.findMany({
+    where: {
+      userId,
+      job: { companyId: { in: companyIds } },
+      status: { in: WORKABLE_STATUSES },
+    },
+    orderBy: { job: { title: "asc" } },
+    select: {
+      jobId: true,
+      status: true,
+      job: { select: { title: true, companyId: true } },
+    },
+  });
+  for (const r of rows) {
+    if (!r.job.companyId) continue;
+    const list = byCompany.get(r.job.companyId) ?? [];
+    list.push(r);
+    byCompany.set(r.job.companyId, list);
+  }
+  return byCompany;
+}
+
+function workableJobSubtitle(status: JobInteractionStatus): string {
+  return status === JobInteractionStatus.APPLYING
+    ? "Application started"
+    : "Shortlisted — ready to apply";
 }
 
 // Plain-English subtitle for an owed job row (no enum leak). Mirrors the

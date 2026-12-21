@@ -587,4 +587,7 @@ export const ashby: AtsProviderModule = {
   fetchQuestions(url) {
     return fetchAshbyQuestions(url);
   },
+  postingId(url) {
+    return url.match(ASHBY_JOB_RE)?.[2]?.toLowerCase() ?? null;
+  },
 };
