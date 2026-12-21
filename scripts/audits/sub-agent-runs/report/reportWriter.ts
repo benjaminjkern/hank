@@ -4,6 +4,8 @@
 import fs from "fs";
 import path from "path";
 
+import { describeGitStamp, type GitStamp } from "../../../lib/harnessRuns";
+
 import type { OperationAuditResult } from "../agent/auditor";
 
 function nowStamp(iso: string): string {
@@ -19,6 +21,7 @@ export function writeReport(args: {
   results: OperationAuditResult[];
   totalRuns: number;
   totalCost: number;
+  git: GitStamp;
 }): string {
   fs.mkdirSync(args.artifactsDir, { recursive: true });
   const reportPath = path.join(
@@ -49,6 +52,7 @@ export function writeReport(args: {
   lines.push(
     `- Findings: ${weird} weird-output, ${gaps} coverage-gap · AdminNotes: ${totalFiled} new, ${totalBumped} bumped`,
   );
+  lines.push(`- Ran on: ${describeGitStamp(args.git)}`);
   lines.push(`- Cost: $${args.totalCost.toFixed(4)}`);
   lines.push("");
 

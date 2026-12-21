@@ -7,6 +7,8 @@
 import fs from "fs";
 import path from "path";
 
+import { describeGitStamp, type GitStamp } from "../../../lib/harnessRuns";
+
 import type { ChunkResult, WrapUpResult } from "../agent/auditor";
 import type { AuditTurn } from "../driver/replay";
 
@@ -24,6 +26,7 @@ export type ReportArgs = {
   costUsd: number;
   model: string;
   chunkSize: number;
+  git: GitStamp;
 };
 
 function escMd(s: string): string {
@@ -43,6 +46,7 @@ export function writeReport(args: ReportArgs): string {
     `- **Chunks:** ${args.chunkResults.length} (size ${args.chunkSize})`,
   );
   lines.push(`- **Model:** ${args.model}`);
+  lines.push(`- **Ran on:** ${describeGitStamp(args.git)}`);
   lines.push(`- **AdminNotes filed:** ${args.filed} new, ${args.bumped} bumps`);
   lines.push(`- **Cost:** $${args.costUsd.toFixed(4)}`);
   lines.push("");

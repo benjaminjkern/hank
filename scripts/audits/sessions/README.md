@@ -152,7 +152,8 @@ and begs for thoroughness — false positives are cheap, misses are expensive.
 
 ## Artifacts
 
-Per-audit:
+These land in the main checkout, even when the audit runs in a worktree, and
+each run is logged in `docs/audits/runs.md`. Per-audit:
 
 - `scripts/audits/sessions/artifacts/<sessionId>.audit.jsonl` — per-chunk
   appends (findings + forwardSummary) + wrap-up. A crash mid-chunk leaves

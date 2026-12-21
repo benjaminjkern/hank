@@ -27,6 +27,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../../../src/server/generated/prisma/client";
 import { getGraderClient } from "../../lib/graderLlm";
+import { mainCheckoutDir, startHarnessRun } from "../../lib/harnessRuns";
 
 import {
   DEFAULT_MODEL,
@@ -48,7 +49,12 @@ const REPO_ROOT = path.join(HERE, "..", "..", "..");
 const CURSOR_PATH = path.join(HERE, ".subagent-runtime-audit-cursor.json");
 const RUBRIC_PATH = path.join(HERE, "rubric.md");
 const SUBAGENTS_DOC_PATH = path.join(REPO_ROOT, "docs/sub-agents.md");
-const ARTIFACTS_DIR = path.join(HERE, "artifacts");
+// In the main checkout even from a worktree, so the run log's link to a report
+// outlives the worktree.
+const ARTIFACTS_DIR = path.join(
+  mainCheckoutDir(),
+  "scripts/audits/sub-agent-runs/artifacts",
+);
 const DEFAULT_AUDIT_USER_EMAIL = "admin@example.com";
 
 // --- Cursor: one entry per operation ---------------------------------------
@@ -150,6 +156,7 @@ async function resolveAuditUser(email: string): Promise<string> {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  const harnessRun = startHarnessRun("audit:sub-agent-runs");
   console.log(`\n== Hank sub-agent runtime audit ==`);
   console.log(`  model: ${args.model} · chunk size: ${args.chunkSize}`);
   console.log(`  DB: ${dbHost()}`);
@@ -259,6 +266,14 @@ async function main() {
     results,
     totalRuns,
     totalCost,
+    git: harnessRun.git,
+  });
+  harnessRun.record({
+    result:
+      (args.dryRun ? "dry run: " : "") +
+      `${totalRuns} runs audited · ${totalFiled} new findings, ${totalBumped} repeats`,
+    costUsd: totalCost,
+    report: reportPath,
   });
 
   console.log(`\n== Done ==`);

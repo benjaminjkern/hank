@@ -34,6 +34,8 @@
 import "dotenv/config";
 
 // Cases imports — keep alphabetized within each section.
+import { startHarnessRun } from "../lib/harnessRuns";
+
 import agentTextReplyNoDuplicateTerminal from "./cases/agent-text-reply-no-duplicate-terminal";
 import coldStartFreeTextReachesAgent from "./cases/cold-start-free-text-reaches-agent";
 import defensiveGuardNarratesStaleJob from "./cases/defensive-guard-narrates-stale-job";
@@ -88,6 +90,7 @@ async function main() {
     return;
   }
 
+  const harnessRun = startHarnessRun("scenarios");
   await ensureTestSession();
   const all = arg === "--all";
   const filter = arg && !all ? arg : null;
@@ -132,7 +135,14 @@ async function main() {
   }
   const summaryParts = [`${passed} passed`, `${failed} failed`];
   if (skipped > 0) summaryParts.push(`${skipped} skipped`);
-  console.log(`\n${summaryParts.join(", ")} (of ${targets.length}).`);
+  const summary = `${summaryParts.join(", ")} (of ${targets.length})`;
+  console.log(`\n${summary}.`);
+  // No per-run cost: the scenarios bill Hank's turns but don't tally them.
+  harnessRun.record({
+    result: filter ? `${summary} · only ${filter}` : summary,
+    costUsd: null,
+    report: null,
+  });
   process.exit(failed > 0 ? 1 : 0);
 }
 

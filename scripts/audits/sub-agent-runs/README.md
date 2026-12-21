@@ -68,7 +68,8 @@ pnpm audit:sub-agent-runs:backfill --apply
 Hits whatever `DATABASE_URL` points at (prod, per AGENTS.md). Findings file live
 via `upsertAdminNote` per chunk; the per-operation cursor
 (`.subagent-runtime-audit-cursor.json`) advances after each chunk, so a crash
-resumes cleanly. Reports land in `artifacts/`.
+resumes cleanly. Reports land in `artifacts/` in the main checkout, even when
+the audit runs in a worktree, and each run is logged in `docs/audits/runs.md`.
 
 This harness reads captured `SubAgentRun` rows and re-runs no sub-agent, so it's
 100% grader spend — billing the auditor to your Claude subscription moves the

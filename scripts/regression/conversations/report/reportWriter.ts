@@ -4,6 +4,8 @@
 import { writeFileSync, mkdirSync } from "fs";
 import { join } from "path";
 
+import { describeGitStamp, type GitStamp } from "../../../lib/harnessRuns";
+
 import type { AssertionResult } from "./assertions";
 import type { PersonaRunResult } from "../agent/personaAgent";
 import type {
@@ -180,6 +182,7 @@ export type RunMeta = {
   maxTurns: number;
   spendCapUsd: number;
   startedAtIso: string;
+  git: GitStamp;
 };
 
 export function writeIndex(
@@ -206,6 +209,7 @@ export function writeIndex(
   lines.push(`# QA audit run ${meta.runId}`);
   lines.push("");
   lines.push(`- Started: ${meta.startedAtIso}`);
+  lines.push(`- Ran on: ${describeGitStamp(meta.git)}`);
   lines.push(`- Persona model: ${meta.model}`);
   lines.push(`- Max turns/persona: ${meta.maxTurns}`);
   lines.push(`- Spend cap: ${usd(meta.spendCapUsd)}`);

@@ -18,6 +18,7 @@ import path from "path";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../../../src/server/generated/prisma/client";
+import { mainCheckoutDir, startHarnessRun } from "../../lib/harnessRuns";
 
 import { runAudit, DEFAULT_MODEL, DEFAULT_CHUNK_SIZE } from "./agent/auditor";
 import { attachEntitySnapshots } from "./driver/entitySnapshots";
@@ -36,7 +37,12 @@ const HANK_SYSTEM_PATH = path.join(
 );
 // AGENTS.md holds all project conventions; CLAUDE.md is just an @AGENTS.md pointer.
 const CLAUDE_MD_PATH = path.join(REPO_ROOT, "AGENTS.md");
-const ARTIFACTS_DIR = path.join(HERE, "artifacts");
+// In the main checkout even from a worktree, so the run log's link to a report
+// outlives the worktree.
+const ARTIFACTS_DIR = path.join(
+  mainCheckoutDir(),
+  "scripts/audits/sessions/artifacts",
+);
 
 const DEFAULT_USER_EMAIL = "admin@example.com";
 
@@ -279,6 +285,7 @@ function buildExistingAdminNotesText(
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  const harnessRun = startHarnessRun("audit:sessions");
   console.log(`\n== Hank session audit ==`);
   console.log(`  model: ${args.model}`);
   console.log(`  user: ${args.userEmail}`);
@@ -358,6 +365,7 @@ async function main() {
   let totalFiled = 0;
   let totalBumped = 0;
   let totalCost = 0;
+  let lastReportPath: string | null = null;
 
   for (const pass of passes) {
     console.log(`\n── Pass: ${pass.label} ──`);
@@ -500,7 +508,9 @@ async function main() {
       costUsd: result.costUsd,
       model: args.model,
       chunkSize: args.chunkSize,
+      git: harnessRun.git,
     });
+    lastReportPath = reportPath;
     console.log(`\n  report: ${reportPath}`);
     console.log(`  filed: ${result.filed} new, ${result.bumped} bumps`);
     console.log(`  cost: $${result.costUsd.toFixed(4)}`);
@@ -526,6 +536,15 @@ async function main() {
   console.log(`\n== Done ==`);
   console.log(`  AdminNotes: ${totalFiled} new, ${totalBumped} bumps`);
   console.log(`  Total cost: $${totalCost.toFixed(4)}`);
+  if (lastReportPath) {
+    harnessRun.record({
+      result:
+        (args.dryRun ? "dry run: " : "") +
+        `${totalFiled} new findings, ${totalBumped} repeats`,
+      costUsd: totalCost,
+      report: lastReportPath,
+    });
+  }
 }
 
 main()
