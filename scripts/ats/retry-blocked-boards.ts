@@ -18,8 +18,9 @@
 //   - NO url on file → the hunt itself gave up, before recon existed. Re-run the
 //     hunt, which now escalates to recon on the careers page it got furthest
 //     with. Costs an LLM call by construction, so it needs --recon too. The
-//     hunt is told what earlier looks found, so it stays on the same company,
-//     and a company with roles on file or a second watcher is left alone.
+//     hunt is told what earlier looks found, so it stays on the same company.
+//     A hunt that lands on a board another company row already holds merges
+//     the two, and the revive follows the row that is left.
 //
 // HITS PROD. Dry-run by default; --apply is what writes. Read the plan it
 // prints before you pass it.
@@ -82,7 +83,7 @@ type Outcome =
   | { kind: "unreachable"; detail: string }
   | { kind: "probe"; jobs: number; family: string; technique: string }
   | { kind: "recon"; jobs: number; note: string }
-  | { kind: "rehunt"; sourceUrl: string }
+  | { kind: "rehunt"; sourceUrl: string; merged: boolean }
   | { kind: "needs_browser"; note: string }
   | { kind: "miss"; detail: string }
   | { kind: "skipped"; why: string };
@@ -111,7 +112,6 @@ async function main() {
           sourceUrl: true,
           description: true,
           boardReader: { select: { sourceUrl: true } },
-          _count: { select: { jobs: true } },
         },
       },
     },
@@ -175,7 +175,6 @@ async function main() {
       companyName: company.name,
       companySlug: company.slug,
       knownSoFar: knownSoFar(entry),
-      jobsOnFile: company._count.jobs,
       // The board work is global; `userIds[0]` only decides whose credential
       // pays for the LLM call and whose memory a hunt writes to.
       userId: userIds[0],
@@ -236,7 +235,6 @@ async function tryCompany(args: {
   companyName: string;
   companySlug: string;
   knownSoFar: string | undefined;
-  jobsOnFile: number;
   userId: string;
   // Everyone watching this company. The board is read once; the set-aside is
   // per-user, so every one of them gets cleared.
@@ -411,6 +409,31 @@ async function reviveAll(args: {
   }
 }
 
+// Revive after a hunt, which can end on a different company row than it
+// started on: one that already held the board it found. A watcher who was
+// already on that row has the entry they had there, and it is revived only if
+// it too is set aside as unreadable.
+async function reviveSetAside(args: {
+  companyId: string;
+  userIds: string[];
+}): Promise<void> {
+  const setAside = await prisma.companyInteraction.findMany({
+    where: {
+      companyId: args.companyId,
+      userId: { in: args.userIds },
+      status: CompanyStatus.BLOCKED,
+      blockReason: {
+        in: [CompanyBlockReason.CANNOT_SCRAPE, CompanyBlockReason.AUTH_WALLED],
+      },
+    },
+    select: { userId: true },
+  });
+  await reviveAll({
+    companyId: args.companyId,
+    userIds: setAside.map((entry) => entry.userId),
+  });
+}
+
 // Re-run the URL hunt for a company with no board on file, or one whose board
 // is gone. `force` because basicInfoHuntedAt is already stamped from the failed
 // hunt — without it the chain would skip straight past.
@@ -420,7 +443,6 @@ async function rehunt(
     companyName: string;
     companySlug: string;
     knownSoFar: string | undefined;
-    jobsOnFile: number;
     userId: string;
     userIds: string[];
   },
@@ -428,15 +450,6 @@ async function rehunt(
 ): Promise<Outcome> {
   if (!WITH_RECON) {
     return { kind: "skipped", why: `${why} — needs --recon to re-hunt` };
-  }
-  // A hunt that lands on a board another company row already holds merges the
-  // two by deleting this row, and the delete takes its roles and every other
-  // watcher's entry with it. That is right for a stub; here it is data loss.
-  if (args.jobsOnFile > 0 || args.userIds.length > 1) {
-    return {
-      kind: "skipped",
-      why: `${why} — not re-hunted: it has ${args.jobsOnFile > 0 ? `${args.jobsOnFile} role${args.jobsOnFile === 1 ? "" : "s"} on file` : `${args.userIds.length} watchers`}, which a merge into another company's row would delete`,
-    };
   }
   if (!APPLY) {
     return {
@@ -466,13 +479,21 @@ async function rehunt(
     ],
   });
 
-  const outcome = result.results[0]?.outcome;
-  if (outcome?.kind === "enriched" && outcome.sourceUrl) {
+  const hunted = result.results[0];
+  const outcome = hunted?.outcome;
+  if (hunted && outcome?.kind === "enriched" && outcome.sourceUrl) {
     // The hunt (or the recon behind it) landed a board. Clear the set-aside —
     // leaving it BLOCKED with a working URL would be a lie the user has to
     // undo by hand.
-    await reviveAll(args);
-    return { kind: "rehunt", sourceUrl: outcome.sourceUrl };
+    await reviveSetAside({
+      companyId: hunted.companyId,
+      userIds: args.userIds,
+    });
+    return {
+      kind: "rehunt",
+      sourceUrl: outcome.sourceUrl,
+      merged: outcome.mergedIntoExisting !== null,
+    };
   }
   return {
     kind: "miss",
@@ -498,7 +519,7 @@ function describe(o: Outcome): string {
     case "recon":
       return `READABLE (recon) — ${o.jobs} jobs; reader saved, company revived. ${o.note}`;
     case "rehunt":
-      return `READABLE (re-hunt) — board found at ${o.sourceUrl}; company revived`;
+      return `READABLE (re-hunt) — board found at ${o.sourceUrl}${o.merged ? ", which another company row already held; the two are merged" : ""}; company revived`;
     case "needs_browser":
       return `needs a browser — ${o.note}`;
     case "miss":

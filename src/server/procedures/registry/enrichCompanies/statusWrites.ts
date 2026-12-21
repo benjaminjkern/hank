@@ -31,7 +31,7 @@ export async function clearHunting(companyId: string): Promise<void> {
       data: { huntingStartedAt: null },
     });
   } catch {
-    // Stub is deleted in the attached-to-existing path; non-fatal.
+    // The row is gone when the hunt merged it into another; non-fatal.
   }
 }
 
@@ -56,32 +56,5 @@ export async function markBlocked(args: {
       blockReason: args.blockReason,
       blockNote: args.blockNote,
     }),
-  });
-}
-
-export async function attachToExistingCompany(args: {
-  stubCompanyId: string;
-  existingCompanyId: string;
-  userId: string;
-}): Promise<void> {
-  // Delete the stub's CompanyInteraction (only the current user has one;
-  // others are by definition on the existingCompany), then delete the stub
-  // Company itself. CompanyInteraction cascades on Company delete.
-  await prisma.company.delete({ where: { id: args.stubCompanyId } });
-  await prisma.companyInteraction.upsert({
-    where: {
-      userId_companyId: {
-        userId: args.userId,
-        companyId: args.existingCompanyId,
-      },
-    },
-    // Full clear-on-transition — never hand-null just closeReason/closeNote, or a
-    // prior blockReason strands when re-attaching a BLOCKED company as NEW.
-    update: companyStatusFields({ status: CompanyStatus.NEW }),
-    create: {
-      userId: args.userId,
-      companyId: args.existingCompanyId,
-      status: CompanyStatus.NEW,
-    },
   });
 }

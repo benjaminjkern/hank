@@ -5,23 +5,21 @@
 // a raw Prisma error at the user:
 //   - `Company.slug`: adopting a canonical slug another company already holds
 //     collides. Keeping the current slug is harmless, so that's the fallback.
-//   - `Company.sourceUrl`: the URL is unique ACROSS USERS, so a board another
-//     user already mapped cannot be attached to this stub. Instead the stub is
-//     deleted and this user's watchlist entry is re-pointed at the row that
-//     already holds it — which is also how two users end up sharing one
-//     Company's scraped jobs.
+//   - `Company.sourceUrl`: a board has one Company row, so a board another row
+//     already holds cannot be written onto this one. The two rows are the same
+//     company, and this one is merged into the holder (mergeCompanies) — which
+//     is also how two users end up sharing one Company's scraped jobs.
 //
-// Returns the company the caller should carry on with: on attach that is a
+// Returns the company the caller should carry on with: after a merge that is a
 // DIFFERENT id than the one passed in.
 
 import { prisma } from "@/server/db/prisma";
+import { mergeCompanies } from "@/server/entities/companies/mergeCompanies";
 import { slugify } from "@/server/entities/memory/paths";
 import { appendMemory } from "@/server/entities/memory/store";
 import { canonicalBoardUrl } from "@/server/platform/scrape";
 import { extractGreenhouseSlugFromBoardUrl } from "@/server/platform/scrape/ats";
 import { nowDate } from "@/shared/utils/now";
-
-import { attachToExistingCompany } from "./statusWrites";
 
 export type CommittedCompany = {
   companyId: string;
@@ -30,7 +28,10 @@ export type CommittedCompany = {
   canonicalName: string;
   logoUrl: string | null;
   logoVerifiedAt: Date | null;
-  attachedToExisting: boolean;
+  // Set when the row passed in was merged into the one that already held the
+  // board. `alreadyOnWatchlist` says the user was watching that company before
+  // the merge; their entry there is as they left it.
+  mergedIntoExisting: { alreadyOnWatchlist: boolean } | null;
 };
 
 export async function commitHuntedUrl(args: {
@@ -62,11 +63,15 @@ export async function commitHuntedUrl(args: {
     },
   });
   if (existingWithUrl) {
-    await attachToExistingCompany({
-      stubCompanyId: companyId,
-      existingCompanyId: existingWithUrl.id,
-      userId,
+    const merge = await mergeCompanies({
+      fromCompanyId: companyId,
+      intoCompanyId: existingWithUrl.id,
     });
+    if (!merge) {
+      throw new Error(
+        `the company changed while its board was being saved (${found.canonicalName})`,
+      );
+    }
     // No memory append here: the surviving row was hunted on its own way in and
     // already carries its notes. Writing this hunt's copy would duplicate them.
     return {
@@ -76,7 +81,9 @@ export async function commitHuntedUrl(args: {
       canonicalName: existingWithUrl.name,
       logoUrl: existingWithUrl.logoUrl,
       logoVerifiedAt: existingWithUrl.logoVerifiedAt,
-      attachedToExisting: true,
+      mergedIntoExisting: {
+        alreadyOnWatchlist: merge.keptUserIds.includes(userId),
+      },
     };
   }
 
@@ -118,6 +125,6 @@ export async function commitHuntedUrl(args: {
     canonicalName: found.canonicalName,
     logoUrl: updated.logoUrl,
     logoVerifiedAt: updated.logoVerifiedAt,
-    attachedToExisting: false,
+    mergedIntoExisting: null,
   };
 }

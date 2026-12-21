@@ -26,7 +26,7 @@ import type { LogoVerifierResult } from "@/server/subagents/registry/logoVerifie
 import { companyLogoUrl } from "@/shared/companyLogo";
 
 import { applyLogoVerdict } from "./applyLogoVerdict";
-import { commitHuntedUrl } from "./commitHuntedUrl";
+import { commitHuntedUrl, type CommittedCompany } from "./commitHuntedUrl";
 import { beginHunting, clearHunting, markBlocked } from "./statusWrites";
 
 import type { CompanyEnrichResult, CompanyToEnrich } from "./types";
@@ -74,8 +74,8 @@ export async function enrichOne(
   }
 
   // Brackets the whole chain so the "Scanning…" badge covers the logo pass too.
-  // Cleared against the id we STAMPED — on attach the stub is gone by then and
-  // the clear no-ops, which is why it must not chase the new id.
+  // Cleared against the id we STAMPED — after a merge that row is gone and the
+  // clear no-ops, which is why it must not chase the new id.
   await beginHunting(company.companyId);
   try {
     return await runChain(company, row, args);
@@ -103,7 +103,7 @@ async function runChain(
   let sourceUrl = row.sourceUrl;
   let logoUrl = row.logoUrl;
   let logoVerifiedAt = row.logoVerifiedAt;
-  let attachedToExisting = false;
+  let mergedIntoExisting: CommittedCompany["mergedIntoExisting"] = null;
   let hunted = false;
 
   // ── Identity: adopt a picked URL, or hunt for one. ──
@@ -128,7 +128,7 @@ async function runChain(
     sourceUrl = committed.sourceUrl;
     logoUrl = committed.logoUrl;
     logoVerifiedAt = committed.logoVerifiedAt;
-    attachedToExisting = committed.attachedToExisting;
+    mergedIntoExisting = committed.mergedIntoExisting;
     hunted = true;
   }
 
@@ -165,7 +165,7 @@ async function runChain(
             hunted,
             logoVerified,
             sourceUrl,
-            attachedToExisting,
+            mergedIntoExisting,
           }
         : { kind: "already_enriched" },
   };
