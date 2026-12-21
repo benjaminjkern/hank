@@ -37,6 +37,11 @@ const QUEUED_MESSAGE_NOTE =
   "now: if it changes what you're doing, change course; if not, acknowledge " +
   "it and carry on with what you were in the middle of.]";
 
+// What leads the replay of a session whose first row isn't the user's. They
+// opened the chat without typing, and what Hank was told then was never stored.
+const UNSTORED_OPENING_STAND_IN =
+  "(The user opened the chat without typing anything.)";
+
 export async function loadSessionMessages(
   sessionId: string,
   opts: {
@@ -44,7 +49,7 @@ export async function loadSessionMessages(
     // size-triggered snip would leave before it commits to one.
     snipThroughLatest?: boolean;
     // The synthetic user turn Hank is in the middle of answering, which is
-    // never stored. It leads the replay when the session holds no user row.
+    // never stored. It leads the replay while the session holds no user row.
     unstoredOpening?: string;
   } = {},
 ): Promise<{ messages: Anthropic.MessageParam[]; endsAwaitingUser: boolean }> {
@@ -78,24 +83,23 @@ export async function loadSessionMessages(
     orderBy: { createdAt: "asc" },
   });
 
-  // Defensive: the replay must start with a real Role.USER message so the
-  // first user/assistant alternation is valid AND no tool_result block at the
-  // head references a tool_use that lives only in the summary. runCompactSession
-  // tries to land cutoffs on safe boundaries, but if a historical bad cutoff
-  // is still in place (or one slips through), skip leading orphans here.
+  // The replay must start with a user turn, so the first user/assistant
+  // alternation is valid. What sits above the first Role.USER row depends on
+  // whether compaction cut the head off.
   //
-  // The one head that isn't an orphan: a session with no user row at all, whose
-  // rows are Hank's tool calls answering an opening that was never stored.
-  // Skipping those would replay nothing, so the opening leads them instead.
-  const unstoredOpening =
-    !truncated &&
-    rawRows.length > 0 &&
-    rawRows.every((r) => r.role !== Role.USER)
-      ? opts.unstoredOpening
-      : undefined;
+  // Cut off, those rows are orphans — a tool_result whose tool_use lives only
+  // in the summary — and are skipped. runCompactSession tries to land cutoffs
+  // on safe boundaries; this covers one that didn't.
+  //
+  // Not cut off, they are how the session began: it opened on something that
+  // was never stored, and they are what Hank and the screen said first. They
+  // stay, behind a user turn standing in for that opening. Skipping them would
+  // hide Hank's own greeting from him on the next message.
+  const opensUnstored =
+    !truncated && rawRows.length > 0 && rawRows[0].role !== Role.USER;
   let startIdx = 0;
   while (
-    unstoredOpening === undefined &&
+    !opensUnstored &&
     startIdx < rawRows.length &&
     rawRows[startIdx].role !== Role.USER
   ) {
@@ -142,6 +146,11 @@ export async function loadSessionMessages(
   // the ORIGINAL Prisma role, before provenance re-roling, so the terminal guard
   // below reads the raw rows rather than the re-roled history — see endsAwaitingUser.
   let tailIsAssistantNoTool = false;
+  // The row before this one was a tool-result row, so a status-only row here is
+  // what those tools showed while they ran.
+  let afterToolResults = false;
+  // The latest note built from such a row.
+  let toolStatusNote: Anthropic.MessageParam | null = null;
   // Every run whose rows have appeared so far. A run opens with the user's own
   // message, so a USER row from a run already under way was sent mid-run and
   // delivered between steps — the one other way a user row is written.
@@ -151,6 +160,8 @@ export async function loadSessionMessages(
     const sentMidRun =
       r.role === Role.USER && r.runId !== null && runsUnderWay.has(r.runId);
     if (r.runId !== null) runsUnderWay.add(r.runId);
+    const saidByTools = afterToolResults;
+    afterToolResults = r.role === Role.TOOL;
 
     // Pipeline-internal blocks (status narration + widget payloads the
     // deterministic layer put on screen) are things the user SAW — the agent did
@@ -173,10 +184,23 @@ export async function loadSessionMessages(
     if (pipelineBlocks.length > 0) {
       const note = pipelineRowNoteText(pipelineBlocks);
       if (note) {
-        replayed.push(buildProvenanceMessage(note));
-        // A provenance note is an ASSISTANT row with no tool_use, so it reads as
-        // a terminal — nothing for the agent to respond to.
-        tailIsAssistantNoTool = true;
+        const noteMessage = buildProvenanceMessage(note);
+        replayed.push(noteMessage);
+        if (
+          saidByTools &&
+          rawBlocks.every(
+            (b) => (b as { type?: string }).type === "pipeline_status",
+          )
+        ) {
+          // Part of the turn that called those tools, which still has their
+          // results to answer: not a terminal. (A tool can say a status line
+          // and nothing else, so a widget here is a procedure's.)
+          toolStatusNote = noteMessage;
+        } else {
+          // A provenance note is an ASSISTANT row with no tool_use, so it reads
+          // as a terminal — nothing for the agent to respond to.
+          tailIsAssistantNoTool = true;
+        }
       }
       if (pipelineBlocks.length === rawBlocks.length) {
         // Recompute like every other row; a pipeline row is never a stopped
@@ -250,6 +274,13 @@ export async function loadSessionMessages(
     replayed.push({ role: anthropicRole(r.role), content: blocks });
   });
 
+  // A tools' status note at the very end means the turn that called them is
+  // still under way, and its next request has to end on their results. The note
+  // is left out of this replay; it is back, in place, once anything follows it.
+  if (toolStatusNote !== null && replayed.at(-1) === toolStatusNote) {
+    replayed.pop();
+  }
+
   // Compaction re-injection: when pre-cutoff messages were dropped from this
   // replay, prepend the summary compaction wrote so Hank keeps continuity across
   // the condensed span. Without this the ENTIRE pre-cutoff transcript AND its
@@ -268,8 +299,19 @@ export async function loadSessionMessages(
       ),
     );
   }
-  if (unstoredOpening !== undefined) {
-    replayed.unshift({ role: "user", content: unstoredOpening });
+  if (opensUnstored) {
+    const noUserRowYet = rawRows.every((r) => r.role !== Role.USER);
+    replayed.unshift({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            (noUserRowYet ? opts.unstoredOpening : undefined) ??
+            UNSTORED_OPENING_STAND_IN,
+        },
+      ],
+    });
   }
 
   // Coalesce before the orphan-repair passes: re-roled provenance / status rows can
@@ -286,7 +328,8 @@ export async function loadSessionMessages(
   // Should the caller stop instead of invoking the agent? Yes when the last thing in
   // history is a completed assistant/UI turn with nothing new to respond to:
   //   - the last content-bearing row was an ASSISTANT row with no tool_use (a plain
-  //     reply, or a re-roled status/widget provenance terminal), OR
+  //     reply, or a re-roled status/widget provenance terminal — though not the
+  //     status line a tool said while it ran, which is part of a turn), OR
   //   - the post-repair history still ends on an assistant message (an invalid
   //     prefill — belt-and-suspenders for the orphan-strip self-heal edge).
   // A trailing tool_use (crashed mid-loop) is NOT terminal — repairOrphanToolUses

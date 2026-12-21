@@ -18,6 +18,9 @@
 // fixture's expectation; the LLM judge runs on every case to also grade the
 // missing[] labels + probe quality on the ready=false path.
 
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
+import "dotenv/config";
+
 import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import { profileEnrichmentCheckSubAgent } from "../../../src/server/subagents/registry/profileEnrichmentCheck";
 

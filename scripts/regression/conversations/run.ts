@@ -32,6 +32,7 @@ import {
   cleanupRun,
   captureAdminNotes,
   captureScanOutcomes,
+  captureUsage,
 } from "./isolation/teardown";
 import { SpendAccountant } from "./lib/spend";
 import { makeRunId } from "./lib/tags";
@@ -240,16 +241,19 @@ async function main() {
       adminNotes: [],
       assertions: [],
       scanOutcomes: [],
+      usage: [],
     };
     try {
       // Snapshot Hank cost + capture AdminNotes BEFORE teardown deletes them.
       await spend.syncHankCost(createdUserIds);
       const adminNotes = await captureAdminNotes(sandbox.userId);
       const scanOutcomes = await captureScanOutcomes(sandbox.userId);
+      const usage = await captureUsage(sandbox.userId);
       extras = {
         adminNotes,
         assertions: runAssertions(result.turns),
         scanOutcomes,
+        usage,
       };
       const teardownLog = await teardownUser(sandbox.userId);
       const residue = await residueForUser(sandbox.userId);

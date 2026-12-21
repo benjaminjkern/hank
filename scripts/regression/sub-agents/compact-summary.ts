@@ -7,6 +7,9 @@
 // corrections, explicit remember-requests) and do NOT restate durable state
 // already in the DB (applied/skipped jobs, watchlist, focus, memory notes).
 
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
+import "dotenv/config";
+
 import { serializeTranscript } from "../../../src/server/agent/session/serializeTranscript";
 import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import { compactSummarySubAgent } from "../../../src/server/subagents/registry/compactSummary";

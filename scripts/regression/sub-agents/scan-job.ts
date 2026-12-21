@@ -18,6 +18,9 @@
 // The anti-fabrication guard (never invent a past-skip pattern) stays in the
 // sub-agent prompt and is exercised by the no-past-skips fixtures + the rubric.
 
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
+import "dotenv/config";
+
 import {
   ROLE_ATTR_SELECT,
   formatRoleAttrs,

@@ -16,6 +16,9 @@
 //
 // parseResumeSubAgent is pure (the caller persists), so no dryRun is needed.
 
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
+import "dotenv/config";
+
 import { runSubAgent } from "../../../src/server/subagents/lib/runSubAgent";
 import { parseResumeSubAgent } from "../../../src/server/subagents/registry/parseResume";
 import { readPdfSubAgent } from "../../../src/server/subagents/registry/readPdf";

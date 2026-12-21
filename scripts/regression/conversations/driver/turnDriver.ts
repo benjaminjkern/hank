@@ -2,7 +2,7 @@
 // (the exact function /api/chat invokes), collecting the LoopEvent stream and
 // reconstructing the VISIBLE surface a real user would see: assistant
 // markdown, deterministic status lines, collapsed tool-chip names, the active
-// widget (rendered to text), and a right-panel hint.
+// widget (rendered to text), and what the right panel shows.
 //
 // runUserMessage resolves when the run is over — after its terminal `done`, or
 // right after one of the two top-level guard errors (NO_ANTHROPIC_KEY /
@@ -11,10 +11,15 @@
 
 import { runUserMessage } from "@/server/agent/runtime/runUserMessage";
 import { sayTo } from "@/server/contracts";
-import type { UiEvent } from "@/shared/chatStream";
+import { stripFocusRefTokens } from "@/shared/focusRefToken";
 import type { WidgetKind } from "@/shared/widgetKinds";
 
-import { resolvePanelHint } from "./panelHint";
+import {
+  afterUiEvent,
+  describePanel,
+  panelPathOf,
+  type PanelState,
+} from "./panelState";
 import { buildRenderedWidget, type RenderedWidget } from "./widgetRender";
 
 export type VisibleTurn = {
@@ -22,7 +27,10 @@ export type VisibleTurn = {
   statusLines: string[];
   toolChips: string[];
   widget: { kind: WidgetKind; rendered: RenderedWidget | null } | null;
-  panelHint: string;
+  // The right panel after this turn, as text.
+  panelText: string;
+  // Where the panel ended up — the next turn starts from here.
+  panel: PanelState;
   error: { message: string; code?: string } | null;
   stopped: boolean;
   // Diagnostic: every event type seen, in order. Not shown to the persona.
@@ -33,6 +41,9 @@ export async function driveTurn(args: {
   userId: string;
   sessionId: string;
   userMessage: string;
+  // The panel as the previous turn left it: what the user is looking at when
+  // they send this.
+  panel: PanelState;
   signal: AbortSignal;
 }): Promise<VisibleTurn> {
   const textParts: string[] = [];
@@ -41,10 +52,13 @@ export async function driveTurn(args: {
   const seenTools = new Set<string>();
   const eventTrace: string[] = [];
   let widgetEvent: { kind: WidgetKind; payload: unknown } | null = null;
-  // Last `show` UI event this turn — drives the panel hint (focus is ephemeral).
-  let lastShow: Extract<UiEvent, { type: "show" }> | null = null;
+  let panel = args.panel;
   let error: { message: string; code?: string } | null = null;
   let stopped = false;
+  // A new chat row, or a status line or widget between two pieces of text, is
+  // a visible break on screen. Text said back to back inside one row is not:
+  // the app joins it as one block, so it is joined here too.
+  let breakBeforeText = false;
 
   // Mirror the /api/chat route's outer catch: a thrown pipeline error becomes a
   // visible error event (so the persona can see + halt on it), not a hard crash
@@ -53,15 +67,22 @@ export async function driveTurn(args: {
     await runUserMessage({
       userId: args.userId,
       userMessage: args.userMessage,
+      panelPath: panelPathOf(args.panel),
       signal: args.signal,
       sessionIdOverride: args.sessionId,
       say: sayTo((ev) => {
         eventTrace.push(ev.type);
         switch (ev.type) {
+          case "message_start":
+            breakBeforeText = true;
+            break;
           case "text":
             // Sub-agent trace text carries parentToolUseId — the user never
             // sees it inline. Only top-level assistant text is visible.
-            if (!ev.parentToolUseId) textParts.push(ev.text);
+            if (ev.parentToolUseId) break;
+            if (breakBeforeText && textParts.length > 0) textParts.push("\n\n");
+            breakBeforeText = false;
+            textParts.push(ev.text);
             break;
           case "tool_use_start":
             // Collapsed chip: top-level tools only, distinct names.
@@ -71,17 +92,18 @@ export async function driveTurn(args: {
             }
             break;
           case "pipeline_status":
-            statusLines.push(ev.text);
+            // A chip in the line reads as its label on screen.
+            statusLines.push(stripFocusRefTokens(ev.text));
+            breakBeforeText = true;
             break;
           case "pipeline_widget":
             // Last widget in the turn wins — a turn can replace one it already
             // put up (a status line, then the picker under it).
             widgetEvent = { kind: ev.kind, payload: ev.payload };
+            breakBeforeText = true;
             break;
           case "ui":
-            // Track the last panel-switch so the hint reflects where the panel
-            // ended up (focus is ephemeral — nothing to read back afterward).
-            if (ev.event.type === "show") lastShow = ev.event;
+            panel = afterUiEvent(panel, ev.event);
             break;
           case "stopped":
             stopped = true;
@@ -106,16 +128,18 @@ export async function driveTurn(args: {
   return await finalize();
 
   async function finalizeInner(): Promise<VisibleTurn> {
-    const panelHint = resolvePanelHint(lastShow);
+    const panelText = await describePanel(args.userId, panel);
     const rendered = widgetEvent
       ? buildRenderedWidget(widgetEvent.kind, widgetEvent.payload)
       : null;
     return {
-      assistantText: textParts.join("").trim(),
+      // A chip in the text reads as its label on screen.
+      assistantText: stripFocusRefTokens(textParts.join("")).trim(),
       statusLines,
       toolChips,
       widget: widgetEvent ? { kind: widgetEvent.kind, rendered } : null,
-      panelHint,
+      panelText,
+      panel,
       error,
       stopped,
       eventTrace,

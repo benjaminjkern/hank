@@ -130,9 +130,9 @@ async function buildTurnSystem(
     shortlistBoards,
     discoveryList,
     panelPath: args.panelPath,
-    // The "picking up where we left off" banner — on iff the session already has
-    // an assistant turn. (Focus is ephemeral: Hank works from the conversation,
-    // the clickable chips, and what's on screen.)
-    continuing: transcript.hasPriorAssistantTurn,
+    // The "picking up where we left off" banner — on iff Hank has already said
+    // something in this session. (Focus is ephemeral: Hank works from the
+    // conversation, the clickable chips, and what's on screen.)
+    continuing: transcript.assistantHasSpoken,
   });
 }

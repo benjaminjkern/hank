@@ -1,7 +1,12 @@
 // Forced-tool schemas for the persona agent. Each turn the persona is forced
-// to call persona_turn (think out loud → one action → assess → maybe halt).
+// to call persona_turn (react in character → one action → assess → maybe halt).
 // At the end it is forced to call persona_wrapup (overall take + terse lossless
-// summary including every thought log).
+// summary of the session).
+//
+// `reaction` is the CHARACTER's voice, and has to stay worded that way: Opus
+// 5.5 refuses a request that asks for its own reasoning in an output field
+// (refusal category `reasoning_extraction`), so nothing here may ask the model
+// to think out loud, log its thinking, or explain its reasoning.
 
 import type Anthropic from "@anthropic-ai/sdk";
 
@@ -20,7 +25,7 @@ export type HaltCategory = (typeof HALT_CATEGORIES)[number];
 // shape caused the model to occasionally serialize the action object as a
 // malformed string, dropping action.type. Flat top-level fields parse reliably.
 export type PersonaTurnInput = {
-  thoughts: string;
+  reaction: string;
   actionType: "send_message" | "widget_action";
   message?: string;
   optionRef?: string | number;
@@ -39,14 +44,14 @@ export type PersonaWrapupInput = {
 export const personaTurnTool: Anthropic.Tool = {
   name: "persona_turn",
   description:
-    "Record your thinking, take exactly one action as the user, assess how Hank is doing, and raise a halt if something is seriously wrong. You MUST call this every turn.",
+    "Say how the screen lands for you as the user, take exactly one action, assess how Hank is doing, and raise a halt if something is seriously wrong. You MUST call this every turn.",
   input_schema: {
     type: "object",
     properties: {
-      thoughts: {
+      reaction: {
         type: "string",
         description:
-          "Think out loud AS THE USER: what you see, how it lands, whether it matches what you asked for, what you'll do next and why. Keep it to a few sentences. This is your private chain-of-thought log.",
+          "In character, in the user's own voice, the way they'd mutter it to a friend sitting beside them: what you notice on screen, how it lands, whether it's what you asked for, and what you're about to do. A few sentences.",
       },
       actionType: {
         type: "string",
@@ -111,7 +116,7 @@ export const personaTurnTool: Anthropic.Tool = {
         required: ["triggered"],
       },
     },
-    required: ["thoughts", "actionType", "goalProgress", "assessment", "halt"],
+    required: ["reaction", "actionType", "goalProgress", "assessment", "halt"],
   },
 };
 
@@ -130,7 +135,7 @@ export const personaWrapupTool: Anthropic.Tool = {
       terseLosslessSummary: {
         type: "string",
         description:
-          "Dense, lossless recap of the ENTIRE session: every turn's thought log, the actions you took, the widgets you saw, every assessment, and the halt if any. Terse phrasing, but drop no information.",
+          "Dense recap of the session from the user's side, turn by turn: what you asked for, what Hank said and showed, what you chose, how each step landed, and the halt if any. Terse phrasing, but drop no information.",
       },
     },
     required: ["overallPerspective", "terseLosslessSummary"],

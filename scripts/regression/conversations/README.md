@@ -4,8 +4,8 @@ An Opus 5.5 agent role-plays a fleshed-out user persona and holds a real
 multi-turn conversation with the **live Hank pipeline** (driven in-process via
 `runUserMessage` — the same function `/api/chat` calls). Each turn the persona
 sees only a TEXT reconstruction of what a real user would see: Hank's chat
-reply, any on-screen widget rendered to text, and a one-line right-panel hint.
-It logs its thinking, takes one action (type a message, or "click" a widget),
+reply, any on-screen widget rendered to text, and the right panel as text.
+It gives its reaction in character, takes one action (type a message, or "click" a widget),
 assesses Hank, and can **halt** the whole run on something major.
 
 ## Run it
@@ -52,14 +52,15 @@ To bill the Opus persona to your Claude subscription instead of the API key
 
 `scripts/regression/conversations/artifacts/<runId>/` (gitignored):
 
-- `<persona>.jsonl` — one line per turn (perception, thoughts, action, assessment, halt, cost), appended live.
-- `<persona>.md` — thought logs + overall perspective + terse lossless summary + halt callout.
+- `<persona>.jsonl` — one line per turn (perception, reaction, action, assessment, halt, cost), appended live.
+- `<persona>.md` — reactions + overall perspective + terse lossless summary + halt callout, plus what Hank's side spent by operation and model.
+- `<persona>.usage.json` — that spend as data (calls, uncached and cached input, output, cost), captured before teardown deletes the rows. Compare two runs on tokens: the dollars depend on the hour a call ran.
 - `index.md` — run config, per-persona end-reason/halt/residue table, total spend, global halt.
 
 ## Layout
 
 - `personas/` — the persona definitions + ordered manifest.
-- `driver/` — `turnDriver` (consume `runUserMessage`), `widgetRender` (payload→text + action→marker), `panelHint`.
+- `driver/` — `turnDriver` (consume `runUserMessage`), `widgetRender` (payload→text + action→marker), `panelState` (where the right panel is from turn to turn, the `panelPath` sent with each message, and the panel as text — the company list, a shortlist board and an application are rendered in full, since the persona has to be able to read what it is asked to agree to).
 - `agent/` — `personaAgent` (Opus loop), `schemas` (forced tools), `perception` (VisibleTurn→persona text + leak scan).
 - `isolation/` — ephemeral user setup + mandatory teardown + crash cleanup.
 - `lib/` — tags, spend accountant.

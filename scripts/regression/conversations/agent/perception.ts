@@ -76,7 +76,7 @@ export function perceive(turn: VisibleTurn, turnNumber: number): Perceived {
     );
   }
 
-  lines.push(turn.panelHint);
+  lines.push(turn.panelText);
 
   // Mechanical leak scan over Hank's own copy (not the harness chrome).
   const scanCorpus = [
