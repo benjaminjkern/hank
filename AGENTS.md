@@ -149,11 +149,20 @@ All scripts live in `package.json` — `pnpm dev` / `db:migrate` / `db:generate`
   - **Prefer, in order: position → a state the control already has → a shared visual token → one sentence for the whole surface → per-item prose.** A primary action reads as primary by being big, filled, and where the eye lands; it does not also need a caption saying it's the main thing. A disabled control explains itself by being disabled.
   - **What still earns words**: something the user genuinely cannot infer from the screen — a consequence ("Committing closes them"), a provenance fact ("Added by hand — Hank couldn't read this one off the form"), or an external state ("You've submitted this one"). Say it **once, for the surface**, not once per row.
 
-## Dev server
+## Deploys and dev servers
 
-Assume the reference deployment's operator may already have `pnpm dev` running on port 3000. Never start your own on 3000 and never `pkill` / kill an existing dev server — it collides with their session and they can't see your background processes. If you genuinely need to run the app yourself (e.g. to curl an endpoint to verify a fix), start it on a different port via `PORT=3001 pnpm dev` and shut it down before the turn ends.
+**Pushing `main` deploys production.** In this project's own deployment every push to `main` rebuilds and redeploys prod automatically, and the maintainer tests changes there: no local dev server is running. So a merge + push is the release. Once it's pushed it's on its way to prod, and there is no rebuild, redeploy or restart step to hand back to the maintainer; don't list one, and don't ask them to restart a dev server before they test. The other side of this is that anything that reaches `main` reaches real users the same way, so verify before merging, not after (and never commit or push unasked; see [Workflow](#dont-commit-without-being-asked)). If the maintainer moves back to testing on a local dev server they'll say so.
 
-**HMR is not reliable for server-side TS modules under `src/server/`.** Edits to `src/server/agent/`, `src/server/entities/companies/`, `src/server/entities/jobs/`, etc. do NOT consistently get picked up by the running dev server — it keeps serving the compiled-at-startup version. You won't notice until you see behavior matching the old code AND debug data (TokenUsage rows, event counts, gate errors) confirming the new code path didn't run. When you've edited server-side code that's load-bearing for the next thing the user is about to test, **ask the maintainer to restart `pnpm dev`** before claiming the change is live. UI-only edits under `src/client/components/` and `src/app/` HMR fine; the rule is for server / agent / sub-agent / orchestrator code. Stateful changes (Prisma client regen, env var change, schema reload, push VAPID env vars) require restart regardless.
+**To watch a change run before it ships, run it yourself against a throwaway database**, never against prod data:
+
+1. Start a local Postgres on a spare port and create an empty database.
+2. `pnpm exec prisma db push --url <local url>` to give it the schema. Read the `Datasource "db": … at <host>` line it prints and confirm it says `localhost`.
+3. Seed fake accounts (`@example.test` emails) and `Session` rows with known tokens.
+4. From your worktree, `DATABASE_URL=<local url> AUTH_MODE=local DEEPSEEK_API_KEY=dummy ANTHROPIC_API_KEY=dummy PORT=3001 pnpm dev`. A variable set on the command line beats `.env`, which points at prod ([next section](#which-database-are-you-hitting-verify-before-any-write)). The dummy keys mean a path that slips past a gate fails instead of billing.
+5. Sign in as a seeded account by setting the `authjs.session-token` cookie to its token, in a browser or a Playwright script.
+6. Stop the dev server and the database before the turn ends. Stop only processes you started.
+
+**HMR is not reliable for server-side TS modules under `src/server/`.** A running `pnpm dev` doesn't consistently pick up edits to `src/server/agent/`, `src/server/entities/`, etc.; it keeps serving what it compiled at startup, and you'll only notice when behaviour matches the old code. After a server-side edit, restart your own dev server before trusting what you see. UI-only edits under `src/client/components/` and `src/app/` hot-reload fine. Prisma client regeneration and env var changes always need a restart.
 
 ## Which database are you hitting? (verify before any write)
 
@@ -220,7 +229,7 @@ Worktrees under `.claude/worktrees/<name>/` share the main repo's `.env` and Pos
 4. `pnpm db:generate` — **always**; the generated client is gitignored, so a fresh worktree has none (else ~50 `Cannot find module '@/server/generated/prisma/client'`). No-op against the DB.
 5. `pnpm exec playwright install chromium` — **only if** running the headless ATS scrapers (Shopify / Meta / Google) or the full verify-matrix.
 
-The maintainer's dev server (main repo, port 3000) does not pick up worktree edits via HMR — `PORT=3001 pnpm dev` from the worktree and kill it before the turn ends. Migrations/DB writes from a worktree hit the same (prod) Postgres.
+To see a worktree's code running, start its own dev server against a throwaway database ([Deploys and dev servers](#deploys-and-dev-servers)) and stop it before the turn ends. Migrations and DB writes from a worktree hit the same (prod) Postgres as everything else that loads `.env`.
 
 **Do not run `pnpm db:migrate` or schema-mutating `psql` from a worktree without asking the maintainer first.** When the shared DB is a prod instance (see "Which database are you hitting?" above), a worktree migration silently mutates the prod schema; an abandoned branch then leaves prod with columns the canonical schema doesn't know about → later `migrate dev` drift. Write the schema edits + migration file, run `pnpm db:generate` for typechecking, and ask the maintainer to apply. (Read-only `SELECT`s and application-row `INSERT/UPDATE/DELETE` are fine — recoverable; a stray `ALTER TYPE` is not.)
 
