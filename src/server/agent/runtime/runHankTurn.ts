@@ -30,6 +30,7 @@ import {
   type DispatchedTool,
 } from "@/server/platform/agent/runAgentTurn";
 import { applyHistoryCacheMarker } from "@/server/platform/agent/streamingCore";
+import { systemMessage } from "@/server/platform/agent/systemMessage";
 import { resolveLlmClient } from "@/server/platform/llm/resolveClient";
 import type { RunContext } from "@/server/platform/runContext";
 import { captureTurn } from "@/server/platform/runs/captureTurn";
@@ -133,7 +134,12 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
     reasoning: HANK_REASONING,
     system: system.full,
     tools: hankTools(),
-    history,
+    // The sections that change every message ride after the conversation, so
+    // the conversation stays a cached prefix (see AfterHistorySection). Never
+    // persisted: each call gets a fresh one.
+    history: system.afterHistory
+      ? [...history, systemMessage(system.afterHistory)]
+      : history,
   });
 
   await appendAssistantMessage(args.sessionId, turn.content, {

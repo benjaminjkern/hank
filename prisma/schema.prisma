@@ -889,6 +889,10 @@ model ChatMessage {
   // pre-instrumentation rows have neither and render in degraded/heuristic mode.
   runId         String?
   turnIndex     Int?
+  // What a long block of this row replays as once it's snipped: a short summary
+  // keyed by the block's index in `content` ({"2": "…"}). USER and TOOL rows
+  // only. Written by runWriteSnipSummaries; see agent/session/snip.ts.
+  snipSummaries Json?
   createdAt     DateTime @default(now())
 
   session      ChatSession   @relation(fields: [sessionId], references: [id])

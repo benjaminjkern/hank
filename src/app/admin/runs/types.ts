@@ -15,7 +15,9 @@ export type LlmCallInfo = {
   systemPrompt: {
     hash: string | null;
     skeleton: string | null;
-    volatile: { key: string; text: string }[];
+    // `afterHistory`: sent as a note after the conversation, not in the system
+    // prompt (agent/hank/system.ts → AfterHistorySection).
+    volatile: { key: string; text: string; afterHistory?: true }[];
   } | null;
   usage: {
     input: number;

@@ -198,7 +198,7 @@ export default async function AdminRunTreePage({
     const sp = rp && isRecord(rp.systemPrompt) ? rp.systemPrompt : null;
     const volatile =
       sp && Array.isArray(sp.volatile)
-        ? (sp.volatile as { key: string; text: string }[])
+        ? (sp.volatile as { key: string; text: string; afterHistory?: true }[])
         : [];
     const hash = u.systemPromptHash;
     return {

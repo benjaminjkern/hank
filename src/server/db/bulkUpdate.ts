@@ -38,6 +38,7 @@ import {
 } from "kysely";
 
 import type {
+  ChatMessage,
   Company,
   CompanyEvent,
   CompanyInteraction,
@@ -54,6 +55,7 @@ import { prisma } from "./prisma";
 // Keys are PHYSICAL table names (what SQL sees). Since schema.prisma carries no
 // @@map, those are identical to the Prisma model names.
 export interface Database {
+  ChatMessage: ChatMessage;
   Company: Company;
   CompanyEvent: CompanyEvent;
   CompanyInteraction: CompanyInteraction;

@@ -96,6 +96,12 @@ const AUDIT_SCRIPTS: Array<{
     subAgent: "jobSearchTermsSubAgent",
     class: "transform",
   },
+  {
+    name: "snip-summary",
+    script: "snip-summary.ts",
+    subAgent: "snipSummarySubAgent",
+    class: "transform",
+  },
   // --- judgement (tool loop; graded for defensible calls + grounded reasoning) ---
   {
     name: "parse-resume",
