@@ -59,6 +59,7 @@ import {
 } from "./lib/report";
 
 import type { RoleAttrs } from "../../../src/server/entities/jobs/roleAttrs";
+import type { PreScanSkippedJob } from "../../../src/server/procedures/registry/preScan/mergeChunkVerdicts";
 import type { PreScanCompany } from "../../../src/server/subagents/registry/preScanJobBatch";
 
 // The two former profile notes (a "search thesis" + an "about me") are one
@@ -702,9 +703,15 @@ function renderTry(
   const lines: string[] = [
     `**Try ${tryNum}** — ${result.survivingJobs} kept / ${result.skippedJobs} skipped`,
   ];
-  for (const b of result.skipBuckets) {
-    lines.push(`- skip:${b.reason}`);
-    for (const j of b.jobs) {
+  // Grouped by the sub-agent's verdict, not the stored close reason: a pay
+  // skip closes as NOT_A_MATCH, and the judge grades the verdict.
+  const byVerdict = new Map<string, PreScanSkippedJob[]>();
+  for (const j of result.skipBuckets.flatMap((b) => b.jobs)) {
+    byVerdict.set(j.verdict, [...(byVerdict.get(j.verdict) ?? []), j]);
+  }
+  for (const [verdict, jobs] of byVerdict) {
+    lines.push(`- ${verdict}`);
+    for (const j of jobs) {
       lines.push(`  · ${titleById.get(j.id) ?? j.id} — _${j.closeNote}_`);
     }
   }

@@ -18,14 +18,19 @@ import type { PreScanCandidateJob } from "./loadContext";
 
 // Jobs closed for one reason, each carrying the note the sub-agent wrote for
 // THAT job — grouped by reason only because the close write and its summary
-// CompanyEvent batch per reason, not because the note is shared.
+// CompanyEvent batch per reason, not because the note is shared. `verdict` is
+// the sub-agent's own skip, which is finer than the reason: a pay skip and a
+// profession skip both close as NOT_A_MATCH.
+export type PreScanSkippedJob = {
+  id: string;
+  verdict: string;
+  closeNote: string;
+  closeSummaryLabel: string | null;
+};
+
 export type PreScanSkipBucket = {
   reason: JobCloseReason;
-  jobs: Array<{
-    id: string;
-    closeNote: string;
-    closeSummaryLabel: string | null;
-  }>;
+  jobs: PreScanSkippedJob[];
 };
 
 export type MergedPreScan = {
@@ -46,10 +51,7 @@ export type ChunkVerdicts = {
 
 export function mergeChunkVerdicts(chunks: ChunkVerdicts[]): MergedPreScan {
   const notes: string[] = [];
-  const jobsByReason = new Map<
-    JobCloseReason,
-    Array<{ id: string; closeNote: string; closeSummaryLabel: string | null }>
-  >();
+  const jobsByReason = new Map<JobCloseReason, PreScanSkippedJob[]>();
 
   let underfilledChunks = 0;
   let missingRationales = 0;
@@ -61,8 +63,9 @@ export function mergeChunkVerdicts(chunks: ChunkVerdicts[]): MergedPreScan {
       // A position the model didn't fill — or filled with a verdict outside the
       // vocabulary — defaults to `keep`, never to a skip: an under-filled array
       // must not silently close a job nobody judged.
-      const closeReason = preScanCloseReason(verdicts[i]?.verdict);
-      if (!closeReason) continue;
+      const verdict = verdicts[i]?.verdict;
+      const closeReason = preScanCloseReason(verdict);
+      if (!verdict || !closeReason) continue;
 
       // The sub-agent is required to write the rationale before the verdict, so
       // a skip without one means it broke its own schema — fall back to the
@@ -73,6 +76,7 @@ export function mergeChunkVerdicts(chunks: ChunkVerdicts[]): MergedPreScan {
       const jobs = jobsByReason.get(closeReason) ?? [];
       jobs.push({
         id: chunk.jobs[i].id,
+        verdict,
         closeNote: rationale || humanJobCloseReason(closeReason),
         closeSummaryLabel: verdicts[i]?.summaryLabel?.trim() || null,
       });
