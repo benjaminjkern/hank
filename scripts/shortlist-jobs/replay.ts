@@ -35,6 +35,7 @@ import {
 import { loadShortlistJobsInput } from "../../src/server/procedures/registry/shortlist/loadShortlistJobsInput";
 import { runSubAgent } from "../../src/server/subagents/lib/runSubAgent";
 import { shortlistJobsSubAgent } from "../../src/server/subagents/registry/shortlistJobs";
+import { companyScope } from "../../src/shared/shortlistBoardScope";
 // Replay drives the real shortlist sub-agent over historical pools for diffing
 // — those runs are a harness, not live traffic, so keep them out of SubAgentRun
 // (recordSubAgentRun honors this flag; see src/server/agent/subAgentRun.ts).
@@ -154,7 +155,7 @@ async function main() {
     // this script never calls the commit path, so there's no dry-run flag to set.
     const context = await loadShortlistJobsInput({
       userId: user.id,
-      companyId: company.id,
+      scope: companyScope(company.id),
       jobIds: pool.map((p) => p.id),
     });
     if (!context.ok) {

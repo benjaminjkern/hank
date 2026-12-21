@@ -17,6 +17,7 @@
 import { prisma } from "@/server/db/prisma";
 import { slugify } from "@/server/entities/memory/paths";
 import { appendMemory } from "@/server/entities/memory/store";
+import { canonicalBoardUrl } from "@/server/platform/scrape";
 import { extractGreenhouseSlugFromBoardUrl } from "@/server/platform/scrape/ats";
 import { nowDate } from "@/shared/utils/now";
 
@@ -44,9 +45,14 @@ export async function commitHuntedUrl(args: {
   };
 }): Promise<CommittedCompany> {
   const { userId, companyId, currentSlug, found } = args;
+  const sourceUrl = canonicalBoardUrl(found.sourceUrl);
 
+  // Case-insensitive: a Workday site is spelled in either case by its own links.
   const existingWithUrl = await prisma.company.findFirst({
-    where: { sourceUrl: found.sourceUrl, id: { not: companyId } },
+    where: {
+      sourceUrl: { equals: sourceUrl, mode: "insensitive" },
+      id: { not: companyId },
+    },
     select: {
       id: true,
       slug: true,
@@ -66,7 +72,7 @@ export async function commitHuntedUrl(args: {
     return {
       companyId: existingWithUrl.id,
       slug: existingWithUrl.slug,
-      sourceUrl: found.sourceUrl,
+      sourceUrl,
       canonicalName: existingWithUrl.name,
       logoUrl: existingWithUrl.logoUrl,
       logoVerifiedAt: existingWithUrl.logoVerifiedAt,
@@ -87,8 +93,8 @@ export async function commitHuntedUrl(args: {
   const updated = await prisma.company.update({
     where: { id: companyId },
     data: {
-      sourceUrl: found.sourceUrl,
-      greenhouseSlug: extractGreenhouseSlugFromBoardUrl(found.sourceUrl),
+      sourceUrl,
+      greenhouseSlug: extractGreenhouseSlugFromBoardUrl(sourceUrl),
       name: found.canonicalName,
       slug: nextSlug,
       description: found.shortDescription,
@@ -108,7 +114,7 @@ export async function commitHuntedUrl(args: {
   return {
     companyId,
     slug: nextSlug,
-    sourceUrl: found.sourceUrl,
+    sourceUrl,
     canonicalName: found.canonicalName,
     logoUrl: updated.logoUrl,
     logoVerifiedAt: updated.logoVerifiedAt,

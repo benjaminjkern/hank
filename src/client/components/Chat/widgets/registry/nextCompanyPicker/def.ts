@@ -33,12 +33,13 @@ export const nextCompanyPickerDef = defineWidget<NextCompanyPickerPayload>({
           : "");
     return (
       `[Hank is asking what to work on next:\n${body}\n` +
-      `  Or "add_companies" to add more companies to your watchlist]`
+      `  Or "add_companies" to add more companies to your watchlist` +
+      (p.empty ? `, or "find_roles" to look at roles across companies]` : "]")
     );
   },
   harness: {
     actionHint:
-      'widget_action with optionRef = a row number to work on it, or "add_companies". Or send_message.',
+      'widget_action with optionRef = a row number to work on it, "add_companies", or (when nothing is queued) "find_roles". Or send_message.',
     multiSelect: false,
     translate: (p, action) => {
       const rows = [...p.immediate, ...(p.deferred ?? []), ...p.backlog];
@@ -47,6 +48,12 @@ export const nextCompanyPickerDef = defineWidget<NextCompanyPickerPayload>({
         return widgetMarker(
           { kind: "next_company_picker", choice: "add_companies" },
           "[Add more companies]",
+        );
+      }
+      if (r.startsWith("find") && p.empty) {
+        return widgetMarker(
+          { kind: "next_company_picker", choice: "find_roles" },
+          "[Find roles]",
         );
       }
       const n = Number(action.optionRef);

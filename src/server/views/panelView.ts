@@ -13,6 +13,7 @@ import {
   resolveOpportunityBySlug,
 } from "@/server/entities/resolveBySlug";
 import type { PanelPath } from "@/shared/panelUrl";
+import { SEARCH_SCOPE, companyScope } from "@/shared/shortlistBoardScope";
 import type { PanelView } from "@/shared/views/panelView";
 
 import { loadApplicationView } from "./application";
@@ -94,7 +95,19 @@ export async function loadPanelView(
     case "shortlist": {
       const resolved = await resolveCompanyBySlug(userId, path.company);
       if (!resolved.ok) return DASHBOARD_PANEL_VIEW;
-      const board = await loadShortlistBoard(userId, resolved.value.id);
+      const board = await loadShortlistBoard(
+        userId,
+        companyScope(resolved.value.id),
+      );
+      return board
+        ? { panelMode: "shortlist-board", ...EMPTY, panelOpen: true, board }
+        : DASHBOARD_PANEL_VIEW;
+    }
+
+    // Gone once the search is settled, so a stale address lands on the
+    // dashboard like any other.
+    case "search": {
+      const board = await loadShortlistBoard(userId, SEARCH_SCOPE);
       return board
         ? { panelMode: "shortlist-board", ...EMPTY, panelOpen: true, board }
         : DASHBOARD_PANEL_VIEW;

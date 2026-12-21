@@ -2,6 +2,10 @@
 // + short answers, then wait for the user to submit. Entered by `work_on_job` —
 // Hank's tool or a next-job-picker pick.
 //
+// Drafting needs the user's background, which profile intake doesn't ask for:
+// the profile gate's APPLY bar runs first, and when it fails nothing is drafted —
+// Hank takes the turn to ask for it, and the next entry drafts once it's there.
+//
 // Focus is ephemeral, so there's no sticky co-write / paused-drafting marker:
 // re-entering a job just re-runs the draft procedure, which re-derives what's
 // already drafted and which ask_user items remain from JobInteraction.draftDecision.
@@ -17,6 +21,7 @@ import {
 } from "@/server/panels/showEvents";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runDraftApplication } from "@/server/procedures/registry/draftApplication";
+import { runProfileEnrichmentGate } from "@/server/procedures/registry/profileEnrichmentGate";
 
 import { narrateApplicationReady } from "../companyWalkthrough/narration";
 
@@ -44,7 +49,15 @@ export const runWorkOnJob = procedure(
       where: { userId: args.userId, jobId },
       select: {
         status: true,
-        job: { select: { companyId: true } },
+        job: {
+          select: {
+            companyId: true,
+            slug: true,
+            title: true,
+            companyName: true,
+            company: { select: { name: true } },
+          },
+        },
       },
     });
     if (!ji || !WORKABLE_STATUSES.includes(ji.status)) {
@@ -72,6 +85,27 @@ export const runWorkOnJob = procedure(
         };
       }
       return { next: { kind: "show_whats_next" } };
+    }
+
+    // The apply bar: every draft is written from the user's background, so
+    // nothing is drafted without one. Re-derived from memory on every entry —
+    // once Hank has written it down, the next work_on_job passes and drafts.
+    const readiness = await runProfileEnrichmentGate({ ...args, bar: "apply" });
+    if (!readiness.ready) {
+      await sayUiEvents(
+        args.say,
+        (await buildShowEvents(args.userId, { jobId })).events,
+      );
+      return {
+        next: {
+          kind: "hank",
+          nudge: backgroundNudge(ji.job),
+          profileGaps: {
+            missing: readiness.missing,
+            suggestedProbes: readiness.suggestedProbes,
+          },
+        },
+      };
     }
 
     // Steps 4–5.25: fetch the form, decide, draft, and run the critique/revise
@@ -165,6 +199,20 @@ export const runWorkOnJob = procedure(
     return {};
   },
 );
+
+// Hank's opening when an application can't start because the user's
+// background isn't written down yet. There's no user row for him to answer.
+function backgroundNudge(job: {
+  slug: string | null;
+  title: string;
+  companyName: string | null;
+  company: { name: string } | null;
+}): string {
+  const company = job.company?.name ?? job.companyName;
+  const role = company ? `${job.title} at ${company}` : job.title;
+  const slug = job.slug ? ` (slug: ${job.slug})` : "";
+  return `(They want to apply to ${role}${slug}, but you don't have their background yet, and every application is written from it. Ask for it — a résumé, or their last two or three roles in a few lines — then call work_on_job on this role again.)`;
+}
 
 // Enter chat co-writing: emit the opening once and wait. Focus is ephemeral, so
 // there's no marker — the user's replies drive it (Hank saves each via

@@ -27,6 +27,7 @@ import { buildShowEvents } from "@/server/panels/showEvents";
 import { runCommitShortlist } from "@/server/procedures/registry/commitShortlist";
 import { loadDiscoveryList } from "@/server/views/discoveryList";
 import { loadShortlistBoard } from "@/server/views/shortlistBoard";
+import { SEARCH_SCOPE, companyScope } from "@/shared/shortlistBoardScope";
 import type { NegotiationState } from "@/shared/views/negotiationPanel";
 
 import {
@@ -68,12 +69,19 @@ async function settle(
     return { kind: "commit_discovery" };
   }
 
-  const board = await loadShortlistBoard(ctx.userId, submission.companyId);
+  const scope =
+    "companyId" in submission
+      ? companyScope(submission.companyId)
+      : SEARCH_SCOPE;
+  const board = await loadShortlistBoard(ctx.userId, scope);
   if (!board || !settled(board)) return null;
+  // The search's commit owns its write, exactly as when Hank queues it — the
+  // watchlist adds and their lookups belong to the settle, not to this press.
+  if (board.scope.kind === "search") return { kind: "commit_job_search" };
   const result = await runCommitShortlist({
     ...ctx,
-    companyId: board.companyId,
-    companyName: board.companySlug ?? board.companyName,
+    scope,
+    boardName: board.scope.companySlug ?? board.scope.companyName,
   });
   if (!result.ok) return null;
   // The board closes with the commit. A continuation: the commit's tail
@@ -81,7 +89,7 @@ async function settle(
   // company (no re-scrape).
   return {
     kind: "company_walkthrough",
-    companyId: board.companyId,
+    companyId: board.scope.companyId,
     continuation: true,
   };
 }

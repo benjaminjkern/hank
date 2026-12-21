@@ -24,9 +24,10 @@ import type {
   AtsHandler,
   AtsProviderModule,
   FetchAllOpts,
+  PostingRead,
   QuestionsHints,
 } from "./shared";
-import type { ScrapeResult } from "../types";
+import type { AtsProvider, ScrapeResult, ScrapedJob } from "../types";
 
 // Public re-exports: the scrape helpers used outside this module keep their
 // existing "@/server/platform/scrape/ats" import path (this file resolves that specifier).
@@ -65,6 +66,115 @@ export function detectAts(url: string): AtsHandler | null {
     if (handler) return handler;
   }
   return null;
+}
+
+// One posting a link points at, on a board a wired provider reads.
+export type PostingRef = {
+  url: string;
+  provider: AtsProvider;
+  // The board in its canonical form (see AtsHandler.boardUrl).
+  boardUrl: string;
+  // The board's own id for the posting (see AtsProviderModule.postingId).
+  postingId: string;
+};
+
+// Null when the URL isn't one posting on a provider that can address postings.
+export function resolvePostingUrl(url: string): PostingRef | null {
+  for (const p of REGISTRY) {
+    const handler = p.detect(url);
+    if (!handler) continue;
+    const postingId = p.postingId?.(url) ?? null;
+    return postingId
+      ? { url, provider: p.provider, boardUrl: handler.boardUrl, postingId }
+      : null;
+  }
+  return null;
+}
+
+// Boards read at once, and postings looked up at once on one board.
+const BOARD_CONCURRENCY = 8;
+const POSTING_CONCURRENCY = 4;
+
+// Read the postings a set of links points at, and only those. A provider that
+// can look one posting up does so; for the rest the posting's board is read
+// once and searched for it, however many of the links land there.
+export async function readAtsPostings(
+  refs: PostingRef[],
+): Promise<Array<{ ref: PostingRef; read: PostingRead }>> {
+  const boards = new Map<string, PostingRef[]>();
+  for (const ref of refs) {
+    // Workday links spell one board's site in either case.
+    const key = ref.boardUrl.toLowerCase();
+    boards.set(key, [...(boards.get(key) ?? []), ref]);
+  }
+  const groups = [...boards.values()];
+  const out: Array<{ ref: PostingRef; read: PostingRead }> = [];
+  for (let i = 0; i < groups.length; i += BOARD_CONCURRENCY) {
+    const settled = await Promise.all(
+      groups.slice(i, i + BOARD_CONCURRENCY).map(readBoardPostings),
+    );
+    out.push(...settled.flat());
+  }
+  return out;
+}
+
+async function readBoardPostings(
+  refs: PostingRef[],
+): Promise<Array<{ ref: PostingRef; read: PostingRead }>> {
+  const provider = REGISTRY.find((p) => p.provider === refs[0].provider);
+  const handler = provider?.detect(refs[0].url);
+  if (!provider?.postingId || !handler) {
+    return refs.map((ref) => ({
+      ref,
+      read: { status: "unreachable", error: `${ref.url}: no reader` },
+    }));
+  }
+  const { fetchPosting, postingId } = provider;
+  if (fetchPosting) {
+    const out: Array<{ ref: PostingRef; read: PostingRead }> = [];
+    for (let i = 0; i < refs.length; i += POSTING_CONCURRENCY) {
+      const chunk = refs.slice(i, i + POSTING_CONCURRENCY);
+      const reads = await Promise.all(
+        chunk.map((ref) => fetchPosting(ref.url)),
+      );
+      chunk.forEach((ref, j) => out.push({ ref, read: reads[j] }));
+    }
+    return out;
+  }
+  const board = await scrapeViaAts(handler);
+  if (!board.ok) {
+    // A board that answered no — it doesn't exist any more — has no postings.
+    const read: PostingRead =
+      board.kind === "transient"
+        ? { status: "unreachable", error: board.error }
+        : { status: "gone" };
+    return refs.map((ref) => ({ ref, read }));
+  }
+  const byId = new Map<string, ScrapedJob>();
+  for (const job of board.data.jobs) {
+    const id = postingId(job.sourceUrl);
+    if (id) byId.set(id, job);
+  }
+  // A read that stopped short of the whole board can't say a posting is gone.
+  const partial = board.data.diagnostics?.truncatedAt != null;
+  return refs.map((ref) => {
+    const job = byId.get(ref.postingId);
+    if (job) {
+      return {
+        ref,
+        read: { status: "live", job, companyName: board.data.companyName },
+      };
+    }
+    return {
+      ref,
+      read: partial
+        ? {
+            status: "unreachable",
+            error: `${ref.boardUrl}: read stopped at ${board.data.jobs.length} postings`,
+          }
+        : { status: "gone" },
+    };
+  });
 }
 
 // Every tenant board a page links to or embeds, as the canonical board URL and

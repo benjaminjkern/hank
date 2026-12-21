@@ -1,6 +1,7 @@
-// The SCAN procedure's fan-out: for every unjudged NEW role at one company
-// (scanPoolWhere — prescan's PASS-stanced rows are already judged and excluded),
-// run scanOneJob (enrich then per-user match) and fold the outcomes.
+// The SCAN procedure's fan-out: for every unjudged NEW role on one board — a
+// company's, or the job search's (BoardScope) — run scanOneJob (enrich then
+// per-user match) and fold the outcomes. scanPoolWhere excludes the roles an
+// earlier pass already stanced.
 //
 // Fan-out discipline:
 //   - Concurrency capped so we don't slam the rate limit.
@@ -18,9 +19,11 @@
 //     rawContent) still sees it — no job gets stranded in NEW limbo.
 
 import { prisma } from "@/server/db/prisma";
+import { boardScopeWhere } from "@/server/entities/jobs/shortlistPool";
 import { JobInteractionStatus } from "@/server/generated/prisma/client";
 import type { RunContext } from "@/server/platform/runContext";
 import { procedure } from "@/server/procedures/lib/procedure";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import { isUserAbortError } from "@/shared/utils/abort";
 import { nowMs } from "@/shared/utils/now";
 
@@ -48,9 +51,12 @@ export type RunScanResult = {
 };
 
 type ScanArgs = RunContext & {
-  companyId: string;
+  scope: BoardScope;
   sessionId: string;
   dryRun?: boolean;
+  // Read at most this many roles, oldest first; the rest stay in the pool for
+  // the next pass. A job search caps what one run spends on full reads.
+  limit?: number;
 };
 
 export const runScan = procedure(
@@ -71,10 +77,12 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
   const pool = await prisma.jobInteraction.findMany({
     where: {
       userId: args.userId,
-      job: { companyId: args.companyId },
+      ...boardScopeWhere(args.scope),
       ...scanPoolWhere(),
     },
-    select: { jobId: true },
+    orderBy: { createdAt: "asc" },
+    ...(args.limit !== undefined ? { take: args.limit } : {}),
+    select: { jobId: true, job: { select: { companyId: true } } },
   });
   const jobIds = pool.map((s) => s.jobId);
 
@@ -91,7 +99,10 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
   };
   if (jobIds.length === 0) return result;
 
-  const context = await loadScanContext(args.userId, args.companyId);
+  const context = await loadScanContext(
+    args.userId,
+    pool.flatMap((p) => (p.job.companyId ? [p.job.companyId] : [])),
+  );
 
   // Internal controller chained to the caller's Stop signal so a rate-limit wall
   // (or a user Stop) tears down in-flight sub-agent calls promptly.
@@ -180,13 +191,15 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
     // rollup considers it instead of leaving it stranded. Eventless bump. A
     // partial exit (rate-limit wall, run budget, Stop) must NOT sweep: the
     // leftovers were never read, and SCANNED would tell the shortlist they were.
+    // Only the jobs this pass claimed: a capped pass leaves the rest of the
+    // pool unread, and they must stay readable.
     const drained =
       !result.rateLimited && !result.timedOut && !controller.signal.aborted;
     if (drained) {
       await prisma.jobInteraction.updateMany({
         where: {
           userId: args.userId,
-          job: { companyId: args.companyId },
+          jobId: { in: jobIds },
           ...scanPoolWhere(),
         },
         data: { status: JobInteractionStatus.SCANNED },

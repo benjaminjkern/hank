@@ -183,7 +183,9 @@ export async function pauseCompany(args: {
 //
 // Returns the status that actually landed, which is not always CAUGHT_UP: with
 // `derive`, a round that ended with applications out lands IN_FLIGHT /
-// IN_PROCESS. The caller needs it to phrase the outcome honestly.
+// IN_PROCESS, and a company whose board nobody has read yet (one a role search
+// added for the roles it picked) lands READY — "caught up" would say its board
+// had been looked through. The caller needs it to phrase the outcome honestly.
 export async function caughtUpCompany(args: {
   userId: string;
   companyId: string;
@@ -195,7 +197,7 @@ export async function caughtUpCompany(args: {
 }): Promise<{ status: CompanyStatus }> {
   const status =
     args.derive === true
-      ? await computeCompanyEngagement(args.userId, args.companyId)
+      ? await derivedSettleStatus(args.userId, args.companyId)
       : CompanyStatus.CAUGHT_UP;
   await prisma.companyInteraction.update({
     where: {
@@ -216,6 +218,27 @@ export async function caughtUpCompany(args: {
     });
   }
   return { status };
+}
+
+async function derivedSettleStatus(
+  userId: string,
+  companyId: string,
+): Promise<CompanyStatus> {
+  const [engagement, ci] = await Promise.all([
+    computeCompanyEngagement(userId, companyId),
+    prisma.companyInteraction.findUnique({
+      where: { userId_companyId: { userId, companyId } },
+      select: {
+        lastScrapedJobsAt: true,
+        company: { select: { sourceUrl: true } },
+      },
+    }),
+  ]);
+  const boardUnread =
+    ci?.lastScrapedJobsAt === null && Boolean(ci.company.sourceUrl);
+  return engagement === CompanyStatus.CAUGHT_UP && boardUnread
+    ? CompanyStatus.READY
+    : engagement;
 }
 
 async function getCompanyName(companyId: string): Promise<string | null> {

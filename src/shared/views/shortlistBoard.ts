@@ -1,11 +1,14 @@
-// The shortlist board's payload — every role a round is still deciding at one
-// company, grouped by stance, each row carrying the rationale its deciding pass
-// wrote. Built by loadShortlistBoard (server/views/shortlistBoard.ts).
+// The shortlist board's payload — every role a round is still deciding on one
+// board, grouped by stance, each row carrying the rationale its deciding pass
+// wrote. A board is one company's, or the role search's: roles from many
+// companies, each row naming its own, until the user settles it. Built by
+// loadShortlistBoard (server/views/shortlistBoard.ts).
 
 import type {
   JobInteractionStatus,
   ProposedVerdict,
 } from "@/shared/generated/enums";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import type { ShortlistBoardTier } from "@/shared/shortlistBoardTiers";
 import type {
   NegotiationRow,
@@ -16,6 +19,15 @@ export type ShortlistBoardRow = NegotiationRow & {
   jobId: string;
   jobSlug: string | null;
   title: string;
+  // The hiring company, on a search's board. Null on a company's board, whose
+  // header names its one company. `logoUrl` is resolved through
+  // companyLogoUrl, whose "" means "nothing to try".
+  company: {
+    id: string;
+    name: string;
+    slug: string | null;
+    logoUrl: string;
+  } | null;
   location: string | null;
   compensation: string | null;
   employmentType: string | null;
@@ -48,9 +60,16 @@ export type ShortlistBoardTierRows = {
 // placed). `openThreadCount` is always 0 — every row arrives with a mark
 // already selected, so there is no row waiting on an answer, only rows waiting
 // on agreement.
+export type ShortlistBoardScope =
+  | (Extract<BoardScope, { kind: "company" }> & {
+      companyName: string;
+      companySlug: string | null;
+    })
+  // `directions` are what the user asked for, one per search still on the
+  // board — a second search adds to the open board rather than replacing it.
+  | (Extract<BoardScope, { kind: "search" }> & { directions: string[] });
+
 export type ShortlistBoardView = NegotiationState & {
-  companyId: string;
-  companyName: string;
-  companySlug: string | null;
+  scope: ShortlistBoardScope;
   tiers: ShortlistBoardTierRows[];
 };

@@ -1,10 +1,37 @@
-import { detectAts, scrapeViaAts } from "./ats";
+import { detectAts, readAtsPostings, scrapeViaAts } from "./ats";
 import { probeGenericBoard } from "./generic/genericProbe";
 import { runBoardRecipe } from "./recipe/runRecipe";
 import { withScrapeSignal } from "./scrapeSignal";
 
+import type { PostingRef } from "./ats";
+import type { PostingRead } from "./ats/shared";
 import type { BoardRecipe } from "./recipe/types";
 import type { AtsProvider, ScrapeResult } from "./types";
+
+export { resolvePostingUrl, type PostingRef } from "./ats";
+export type { PostingRead } from "./ats/shared";
+
+// The one form a board's address is stored in: a wired provider's canonical
+// board URL (AtsHandler.boardUrl), or the URL as given when no provider reads
+// it. Two links to one board — a posting, an embed, another host or locale —
+// come out the same, which is what lets a board name its company.
+export function canonicalBoardUrl(url: string): string {
+  return detectAts(url)?.boardUrl ?? url;
+}
+
+// Read the postings a set of links points at, without reading every board in
+// full. See readAtsPostings. Stop throws, as in scrapeUrl.
+export async function readPostings(
+  refs: PostingRef[],
+  opts?: { signal?: AbortSignal },
+): Promise<Array<{ ref: PostingRef; read: PostingRead }>> {
+  opts?.signal?.throwIfAborted();
+  const reads = await withScrapeSignal(opts?.signal, () =>
+    readAtsPostings(refs),
+  );
+  opts?.signal?.throwIfAborted();
+  return reads;
+}
 
 type ScrapeOpts = {
   // Forwarded from the chat loop. Tears down the in-flight board fetch when the

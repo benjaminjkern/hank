@@ -1,6 +1,7 @@
 // Assembles everything the shortlist ranker judges against: the detail-candidate
-// pool at one company, what the company does, the user's profile + resume
-// summary, and the notes attached to this company and to the individual roles.
+// pool on one board (a company's, or the role search's), what each company
+// does, the user's profile + resume summary, and the notes attached to those
+// companies and to the individual roles.
 // The sub-agent has no tools — this is the ONLY place the shortlist round
 // touches the DB before the LLM call, so anything missing here is unreachable.
 //
@@ -21,10 +22,11 @@ import {
   toRoleAttrs,
 } from "@/server/entities/jobs/roleAttrs";
 import {
+  boardScopeWhere,
   onBoardWhere,
   shortlistPoolStatusWhere,
 } from "@/server/entities/jobs/shortlistPool";
-import { readMemory } from "@/server/entities/memory/store";
+import { readMemories, readMemory } from "@/server/entities/memory/store";
 import { readResumeBackground } from "@/server/entities/profile/resume";
 import { JobInteractionStatus } from "@/server/generated/prisma/client";
 import type {
@@ -32,14 +34,16 @@ import type {
   ShortlistCandidate,
   ShortlistStance,
 } from "@/server/subagents/registry/shortlistJobs";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
+
+import { shortlistPickCeiling } from "./seedBoardStances";
 
 export type ShortlistJobsInputLoad =
-  | { ok: true; companyName: string; input: ShortlistJobsInput }
-  | { ok: false; error: string };
+  { ok: true; input: ShortlistJobsInput } | { ok: false; error: string };
 
 export async function loadShortlistJobsInput(args: {
   userId: string;
-  companyId: string;
+  scope: BoardScope;
   // Free-form steer for this round, forwarded to the sub-agent verbatim.
   extraContext?: string;
   // Override the status-based pool with an explicit job list. Used by
@@ -47,15 +51,20 @@ export async function loadShortlistJobsInput(args: {
   // pool; production callers want the status filter.
   jobIds?: string[];
 }): Promise<ShortlistJobsInputLoad> {
-  const company = await prisma.company.findUnique({
-    where: { id: args.companyId },
-    select: { id: true, name: true, slug: true, description: true },
-  });
-  if (!company) {
-    return { ok: false, error: `no company found for id ${args.companyId}` };
+  const { scope } = args;
+  const company =
+    scope.kind === "company"
+      ? await prisma.company.findUnique({
+          where: { id: scope.companyId },
+          select: { id: true, name: true, slug: true, description: true },
+        })
+      : null;
+  if (scope.kind === "company" && !company) {
+    return { ok: false, error: `no company found for id ${scope.companyId}` };
   }
+  const boardName = company?.name ?? "the role search";
 
-  // Detail-candidate pool: every Job at this company whose JobInteraction is in
+  // Detail-candidate pool: every Job on this board whose JobInteraction is in
   // the shortlist pool — SCANNED (survived the scan step's match pass),
   // SHORTLISTED (committed picks, re-ranked so a fresh round can demote them),
   // and the committed passovers (DEFERRED + OUTRANKED, whose deferNote arrives
@@ -63,15 +72,18 @@ export async function loadShortlistJobsInput(args: {
   // NEW into SCANNED/CLOSED first, so a still-NEW row means scan hasn't reached
   // it yet (e.g. a rate-limit straggler) and it shouldn't be ranked until it
   // has. No `take` limit: the sub-agent reads summaries, not bodies, so every
-  // survivor at the company is considered in one pass.
+  // survivor on the board is considered in one pass.
   const rows = await prisma.job.findMany({
     where: args.jobIds
-      ? { id: { in: args.jobIds }, companyId: args.companyId }
+      ? {
+          id: { in: args.jobIds },
+          ...(company ? { companyId: company.id } : {}),
+        }
       : {
-          companyId: args.companyId,
           jobInteractions: {
             some: {
               userId: args.userId,
+              ...boardScopeWhere(scope),
               ...shortlistPoolStatusWhere(),
             },
           },
@@ -84,6 +96,9 @@ export async function loadShortlistJobsInput(args: {
       enrichedSummary: true,
       enrichedAttributes: true,
       rawContent: true,
+      company: {
+        select: { id: true, name: true, slug: true, description: true },
+      },
       jobInteractions: {
         where: { userId: args.userId },
         select: {
@@ -106,16 +121,26 @@ export async function loadShortlistJobsInput(args: {
     return {
       ok: false,
       error: args.jobIds
-        ? `(none of the ${args.jobIds.length} jobIds matched a Job at ${company.name})`
-        : `(no SCANNED jobs at ${company.name} — every job is already terminal for this round)`,
+        ? `(none of the ${args.jobIds.length} jobIds matched a Job on ${boardName})`
+        : `(no SCANNED jobs on ${boardName} — every job is already terminal for this round)`,
     };
   }
 
-  const [profile, resume, companyNote, jobNotes, boardRows] = await Promise.all(
-    [
+  // The notes on every company in the pool: one on a company's board, one per
+  // hiring company on a search's.
+  const companyNotePaths = new Map(
+    rows.flatMap((j) =>
+      j.company
+        ? [[j.company.id, `companies/${j.company.slug}.md`] as const]
+        : [],
+    ),
+  );
+
+  const [profile, resume, companyNotes, jobNotes, boardRows] =
+    await Promise.all([
       readMemory(args.userId, "profile.md"),
       readResumeBackground(args.userId),
-      readMemory(args.userId, `companies/${company.slug}.md`),
+      readMemories(args.userId, [...companyNotePaths.values()]),
       // The candidates' own jobs/{slug}.md notes, in one query. Keyed on the
       // denormalized jobId rather than built from slugs: only 43% of Job rows
       // carry a slug, and this way a note on a slug-less job is still found.
@@ -134,7 +159,7 @@ export async function loadShortlistJobsInput(args: {
       prisma.jobInteraction.findMany({
         where: {
           userId: args.userId,
-          job: { companyId: args.companyId },
+          ...boardScopeWhere(scope),
           ...onBoardWhere(),
         },
         select: {
@@ -147,15 +172,29 @@ export async function loadShortlistJobsInput(args: {
           job: { select: { title: true } },
         },
       }),
-    ],
-  );
+    ]);
   const jobNoteByJobId = new Map(
     jobNotes.flatMap((n) => (n.jobId ? [[n.jobId, n.content] as const] : [])),
   );
+  const companyNote = (companyId: string): string | null => {
+    const path = companyNotePaths.get(companyId);
+    return path ? (companyNotes.get(path) ?? null) : null;
+  };
 
   const candidates: ShortlistCandidate[] = rows.map((j) => ({
     id: j.id,
     title: j.title,
+    // A search's pool spans companies, so each role names its own; a
+    // company's board names its one company above the pool instead.
+    ...(scope.kind === "search" && j.company
+      ? {
+          company: {
+            name: j.company.name,
+            description: j.company.description,
+            note: companyNote(j.company.id),
+          },
+        }
+      : {}),
     enrichedSummary: j.enrichedSummary,
     rawContent: j.rawContent,
     ...toRoleAttrs(j),
@@ -184,18 +223,24 @@ export async function loadShortlistJobsInput(args: {
       : [];
   });
 
+  const common = {
+    candidates,
+    profile: (profile ?? "").trim() || "(no profile.md yet)",
+    resume,
+    pickCeiling: shortlistPickCeiling(scope),
+    ...(args.extraContext ? { extraContext: args.extraContext } : {}),
+    ...(openBoard.length > 0 ? { openBoard } : {}),
+  };
   return {
     ok: true,
-    companyName: company.name,
-    input: {
-      companyName: company.name,
-      companyDescription: company.description,
-      candidates,
-      profile: (profile ?? "").trim() || "(no profile.md yet)",
-      resume,
-      companyNote,
-      ...(args.extraContext ? { extraContext: args.extraContext } : {}),
-      ...(openBoard.length > 0 ? { openBoard } : {}),
-    },
+    input: company
+      ? {
+          scope: "company",
+          companyName: company.name,
+          companyDescription: company.description,
+          companyNote: companyNote(company.id),
+          ...common,
+        }
+      : { scope: "search", ...common },
   };
 }

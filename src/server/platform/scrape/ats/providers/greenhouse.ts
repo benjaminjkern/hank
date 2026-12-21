@@ -330,4 +330,13 @@ export const greenhouse: AtsProviderModule = {
   fetchQuestions(url, hints) {
     return fetchGreenhouseQuestions(url, hints);
   },
+  // The job's numeric id: `token=` on an embed, `gh_jid=` on a company's own
+  // domain (where a board's `absolute_url` usually points), else the path.
+  postingId(url) {
+    return (
+      url.match(/[?&](?:gh_jid|token)=(\d+)/i)?.[1] ??
+      url.match(/\/jobs\/(\d+)/i)?.[1] ??
+      null
+    );
+  },
 };

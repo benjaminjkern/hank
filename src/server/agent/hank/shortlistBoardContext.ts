@@ -20,7 +20,7 @@ export async function loadHankShortlistBoardContext(
   if (open.length === 0) return undefined;
   const shown = open.slice(0, MAX_BOARDS_IN_CONTEXT);
   const boards = await Promise.all(
-    shown.map((o) => loadShortlistBoard(userId, o.companyId)),
+    shown.map((o) => loadShortlistBoard(userId, o.scope)),
   );
   const sections = boards
     .filter((b) => b !== null)
@@ -28,7 +28,7 @@ export async function loadHankShortlistBoardContext(
   if (sections.length === 0) return undefined;
   if (open.length > shown.length) {
     sections.push(
-      `(${open.length - shown.length} more compan${open.length - shown.length === 1 ? "y has" : "ies have"} an open board — show_shortlist_board reads any of them.)`,
+      `(${open.length - shown.length} more open board${open.length - shown.length === 1 ? "" : "s"} — show_shortlist_board reads a company's, show_job_search the role search's.)`,
     );
   }
   return sections.join("\n\n");

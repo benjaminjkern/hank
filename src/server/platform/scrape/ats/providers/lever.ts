@@ -215,4 +215,7 @@ export const lever: AtsProviderModule = {
   fetchQuestions(url) {
     return fetchLeverQuestions(url);
   },
+  postingId(url) {
+    return url.match(LEVER_JOB_RE)?.[2]?.toLowerCase() ?? null;
+  },
 };

@@ -68,6 +68,7 @@ export function Breadcrumbs({
   documentsSubPage,
   analytics,
   discovery,
+  roleSearch,
   shortlistBoard,
   jobId,
   application,
@@ -90,6 +91,8 @@ export function Breadcrumbs({
   analytics?: boolean;
   // True for the discovery view: `Dashboard / Companies to add`.
   discovery?: boolean;
+  // True for the role search's board: `Dashboard / Role search`.
+  roleSearch?: boolean;
   // Company whose shortlist board is showing: `Dashboard / <Company> / Shortlist`.
   shortlistBoard?: CompanyCrumb;
   // The job an application page belongs to, so its crumb links back to the role.
@@ -173,6 +176,18 @@ export function Breadcrumbs({
         <Crumb onClick={() => viewDashboard()}>Dashboard</Crumb>
         <Sep>/</Sep>
         <Current>Companies to add</Current>
+      </Nav>
+    );
+  }
+
+  // The role search's board, like discovery, hangs off no one entity: roles
+  // from many companies until the user settles it.
+  if (roleSearch) {
+    return (
+      <Nav aria-label="Breadcrumb">
+        <Crumb onClick={() => viewDashboard()}>Dashboard</Crumb>
+        <Sep>/</Sep>
+        <Current>Role search</Current>
       </Nav>
     );
   }

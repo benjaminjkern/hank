@@ -8,14 +8,18 @@ import { prisma } from "@/server/db/prisma";
 import { shortlistPoolStatusWhere } from "@/server/entities/jobs/shortlistPool";
 import { ProposedVerdict } from "@/server/generated/prisma/client";
 import type { ShortlistJobsOutput } from "@/server/subagents/registry/shortlistJobs";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 
-// Hard ceiling on picks. The shortlist is meant to be the 3-5 STRONGEST fits,
-// not every job that survived the absolute scan filter. The prompt asks for ≤5,
-// but a big board of mostly-on-thesis roles drifts up. This is the
-// deterministic backstop: if the model picks more than this, keep the strongest
-// CAP by (scan bucket, scan score) and demote the rest to borderline — they
-// stay on the board with their reasons, just not picked.
-const SHORTLIST_CAP = 5;
+// Hard ceiling on picks. A company's shortlist is meant to be its 3-5 STRONGEST
+// fits, not every job that survived the absolute scan filter; a role search
+// spans many companies, so its board holds more. The prompt states the ceiling,
+// but a big board of mostly-on-thesis roles drifts up. The cap is the
+// deterministic backstop: if the model picks more, keep the strongest by (scan
+// bucket, scan score) and demote the rest to borderline — they stay on the
+// board with their reasons, just not picked.
+export function shortlistPickCeiling(scope: BoardScope): number {
+  return scope.kind === "company" ? 5 : 10;
+}
 
 export type ShortlistRankable = {
   id: string;
@@ -40,16 +44,16 @@ function bucketPriority(bucket: string | null): number {
   }
 }
 
-// Trim `pickedJobIds` to the strongest SHORTLIST_CAP. Returns the kept ids
-// plus the raw count, so callers can report "model wanted N, shipped M".
+// Trim `pickedJobIds` to the strongest `ceiling`. Returns the kept ids plus the
+// raw count, so callers can report "model wanted N, shipped M".
 // `existingPickCount` is picks already standing on an open board when this
 // call ranks late arrivals into it — they share the one ceiling.
 export function capShortlistPicks(
   pickedJobIds: string[],
   candidates: ShortlistRankable[],
-  existingPickCount = 0,
+  opts: { ceiling: number; existingPickCount?: number },
 ): { kept: string[]; rawCount: number; capped: boolean } {
-  const cap = Math.max(0, SHORTLIST_CAP - existingPickCount);
+  const cap = Math.max(0, opts.ceiling - (opts.existingPickCount ?? 0));
   const rawCount = pickedJobIds.length;
   if (rawCount <= cap) {
     return { kept: pickedJobIds, rawCount, capped: false };
@@ -75,7 +79,7 @@ export function capShortlistPicks(
       if (byScore !== 0) return byScore;
       return A.pos - B.pos;
     })
-    .slice(0, SHORTLIST_CAP);
+    .slice(0, cap);
   return { kept, rawCount, capped: true };
 }
 
@@ -85,18 +89,18 @@ export function capShortlistPicks(
 // showing the rest is what made the seed message contradict the panel.
 export async function seedBoardStances(args: {
   userId: string;
-  companyId: string;
   candidates: ShortlistRankable[];
+  // The ceiling the ranker was told — `shortlistPickCeiling` for the board.
+  pickCeiling: number;
   picks: ShortlistJobsOutput;
   // Picks already standing on an open board, when this seed merges late
   // arrivals into a round in progress. They count against the pick ceiling.
   existingPickCount?: number;
 }): Promise<void> {
-  const { kept } = capShortlistPicks(
-    args.picks.pickedJobIds,
-    args.candidates,
-    args.existingPickCount ?? 0,
-  );
+  const { kept } = capShortlistPicks(args.picks.pickedJobIds, args.candidates, {
+    ceiling: args.pickCeiling,
+    existingPickCount: args.existingPickCount,
+  });
   const keptSet = new Set(kept);
   const passedSet = new Set(args.picks.passedJobIds);
   const now = new Date();

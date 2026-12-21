@@ -5,8 +5,9 @@
 //
 // `subject` names what just ended, and it is the ONLY thing that varies: a
 // company the user finished, a round of adding companies they said they were
-// done with, or simply a stretch of conversation long enough that the replay
-// needs condensing. All three are the same event — a boundary, after which the
+// done with, a role search they settled, or simply a stretch of conversation
+// long enough that the replay needs condensing. All are the same event — a
+// boundary, after which the
 // transcript ahead of it is worth summarizing and what it revealed is worth
 // keeping.
 //
@@ -42,6 +43,7 @@ export const runWrapSegment = procedure(
 const WHAT_ENDED: Record<WrapSubject, string> = {
   company: "the company just finished",
   discovery: "the round of adding companies the user just finished",
+  job_search: "the role search the user just settled",
   long_stretch: "a long stretch of conversation",
 };
 

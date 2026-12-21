@@ -24,7 +24,7 @@ import { nowMs } from "@/shared/utils/now";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
 
 import { Section, SectionHeader } from "./shared/applicationArtifacts";
-import { CompanyLogoChip } from "./shared/CompanyLogoChip";
+import { CompanyLink } from "./shared/CompanyLink";
 import {
   RecentActivity,
   type RecentActivityItem,
@@ -120,30 +120,6 @@ const CompanyLine = styled.div`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.space.sm};
-`;
-
-// Clickable variant of CompanyLine. Renders when the job is linked to a real
-// Company (job.company != null) so the user can drill into the company page
-// from the job header. Negative left margin offsets the padding so the
-// content sits flush with the title above.
-const CompanyLineButton = styled.button.attrs({ type: "button" })`
-  font-size: 13px;
-  color: ${({ theme }) => theme.colors.textMuted};
-  display: inline-flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.space.sm};
-  background: transparent;
-  padding: 3px 10px 3px 4px;
-  margin-left: -4px;
-  border-radius: 999px;
-  cursor: pointer;
-  text-align: left;
-  ${eased}
-
-  &:hover {
-    color: ${({ theme }) => theme.colors.text};
-    background: ${({ theme }) => theme.colors.bgHover};
-  }
 `;
 
 // Bullet-separated metadata line under the company name: location ·
@@ -265,7 +241,6 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
   const send = useChatStore((s) => s.send);
   const streaming = useChatStore((s) => s.streaming);
   const viewOpportunity = useChatStore((s) => s.viewOpportunity);
-  const viewCompany = useChatStore((s) => s.viewCompany);
   const viewShortlistBoard = useChatStore((s) => s.viewShortlistBoard);
   const editShortlistBoard = useChatStore((s) => s.editShortlistBoard);
   const readOnly = useChatStore((s) => s.impersonateSessionId !== null);
@@ -279,10 +254,10 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
   // Same write the board row makes, so a mark from either surface is the same
   // proposal and neither can drift into its own semantics.
   async function mark(next: StanceValue) {
-    if (marking || !job.company) return;
+    if (marking || !job.board) return;
     setMarking(true);
     try {
-      await editShortlistBoard(job.company.id, job.id, next);
+      await editShortlistBoard(job.board.scope, job.id, next);
     } finally {
       setMarking(false);
     }
@@ -312,25 +287,17 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
                 ← Pitched via {lead.label}
               </BackLink>
             )}
-            {job.board && job.company && (
+            {job.board && (
               <BackLink
-                onClick={() => void viewShortlistBoard(job.company!.id)}
+                onClick={() => void viewShortlistBoard(job.board!.scope)}
               >
-                ← Back to the {job.company.name} shortlist
+                {job.board.scope.kind === "search" || !job.company
+                  ? "← Back to your role search"
+                  : `← Back to the ${job.company.name} shortlist`}
               </BackLink>
             )}
             {job.company ? (
-              <CompanyLineButton
-                onClick={() => void viewCompany(job.company!.id)}
-                aria-label={`View ${job.company.name}`}
-              >
-                <CompanyLogoChip
-                  logoUrl={job.company.logoUrl}
-                  name={job.company.name}
-                  size={18}
-                />
-                {companyLabel}
-              </CompanyLineButton>
+              <CompanyLink company={job.company} />
             ) : (
               <CompanyLine>{companyLabel}</CompanyLine>
             )}
@@ -377,7 +344,7 @@ export function JobDetailView({ job }: { job: NonNullable<FocusedJobView> }) {
             ))}
           </MetaLine>
         )}
-        {job.board?.markable && job.company && !readOnly && (
+        {job.board?.markable && !readOnly && (
           <StanceBar>
             <StanceLabel>Your call</StanceLabel>
             <StanceMarks

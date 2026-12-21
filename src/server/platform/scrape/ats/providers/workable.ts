@@ -224,4 +224,15 @@ export const workable: AtsProviderModule = {
   fetchQuestions(url) {
     return fetchWorkableQuestions(url);
   },
+  // The shortcode, which a posting's link carries with or without the account:
+  // apply.workable.com/{account}/j/{shortcode} and apply.workable.com/j/{shortcode}.
+  postingId(url) {
+    return (
+      url
+        .match(
+          /^https?:\/\/[a-z0-9.-]*workable\.com\/(?:[^/?#]+\/)?j\/([a-z0-9]+)/i,
+        )?.[1]
+        ?.toLowerCase() ?? null
+    );
+  },
 };

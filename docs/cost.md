@@ -21,7 +21,7 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 | Operation                  | Model             | Call site / notes |
 | -------------------------- | ----------------- | ----------------- |
 | `chat`                     | deepseek-v4-pro   | 1 per agent turn in a chat message |
-| `profile_enrichment_check` | deepseek-flash    | 0–1 per `runWhatsNext` — rung-0 verdict gate; pre-gate skips most calls |
+| `profile_enrichment_check` | deepseek-flash    | 0–1 per gate run — what's-next rung 0, `commit_profile` and `find_jobs` (search bar), `work_on_job` (apply bar); the length rule skips most calls |
 | `compact_summary`          | deepseek-flash    | 1 per compaction (summary pass) |
 | `memory_consolidation`     | deepseek-v4-pro   | 1 per wrap — runs BEFORE compaction, from `runConsolidateSessionMemory` |
 | `read_pdf`                 | claude-sonnet-5-5 | 1 per PDF read: each PDF résumé upload, each `read_attachment` on a PDF (vision → Anthropic) |
@@ -32,6 +32,8 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 | `application_decider`      | deepseek-flash    | 1 per job — draft/skip/ask_user verdict; cached on `JobInteraction.draftDecision`; gates `application_drafting`. Transform (no tools): it decides whether a usable prior EXISTS, so it's shown a catalog of past work rather than the bodies — reading those is `application_drafting`'s job |
 | `application_drafting`     | deepseek-flash    | 1–4 per draft — judgement; only fires for the decider's `draft`-verdict items. The extra turns are `read_reusable_application` fetching a comparable prior letter/answer, which is the whole reason it's a loop |
 | `application_critic`       | deepseek-v4-pro   | 1 per draft — post-draft recruiter-lens critic; feeds revisions back to the drafter |
+| `job_search_terms`         | deepseek-flash    | 1 per role-search round that needs titles (usually 1–2 per `find_jobs`) — transform, no tools |
+| `search_job_postings`      | deepseek-flash    | 1 per 5 search queries, run in parallel (~2 per round) — relays prebuilt `site:` queries to the hosted `web_search`; the hits are read from the search results, which bill as input tokens. A `find_jobs` run also pays `enrich_job` + `scan_job` per posting it reads in full (capped at 150) and one `shortlist_jobs` |
 | `find_companies`           | deepseek-flash    | 1–12 per call — grow-the-watchlist judgement; `web_search` (10-use budget) + `fetch_url` available (decides). Merges the former `discovery_search` + `company_suggestions` |
 | `company_basic_info`       | deepseek-flash    | 1–20 per call — judgement + web_search/scrape probe tools (free); high `maxTurns` (giving up early is costly) |
 | `enrich_job`               | deepseek-v4-pro   | scan pass 1 — user-independent enrichment (body → summary + scalars), cached on `Job` |

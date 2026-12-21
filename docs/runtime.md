@@ -10,8 +10,8 @@ Two words are load-bearing and mean different things: a **procedure** is a reusa
 
 Everything about routing is two types in [contracts/entry.ts](../src/server/contracts/entry.ts):
 
-- **`Entry`** names a procedure to run and its arguments. Each kind is named for the procedure it enters — which, where Hank can queue it, is also his tool's name: `company_walkthrough`, `work_on_job`, `opportunity`, `find_companies`, `commit_discovery`, `show_whats_next`, and `hank` (Hank takes the next turn, optionally opening on a synthetic `nudge` and `profileGaps`).
-- **`StepOutcome`** is how every step ends: `{ next?: Entry, ended?: Segment, stopped?: true }`. A `next` means "run this now"; no `next` means "the user has something to answer" and the message is over. `ended` is a **fact** about a write the step made (a company or a discovery round finished) — it never routes anything. `stopped` means the user hit Stop.
+- **`Entry`** names a procedure to run and its arguments. Each kind is named for the procedure it enters — which, where Hank can queue it, is also his tool's name: `company_walkthrough`, `work_on_job`, `opportunity`, `find_companies`, `commit_discovery`, `find_jobs`, `commit_job_search`, `show_whats_next`, and `hank` (Hank takes the next turn, optionally opening on a synthetic `nudge` and `profileGaps`).
+- **`StepOutcome`** is how every step ends: `{ next?: Entry, ended?: Segment, stopped?: true }`. A `next` means "run this now"; no `next` means "the user has something to answer" and the message is over. `ended` is a **fact** about a write the step made (a company, a discovery round, or a role search finished — `Segment`) — it never routes anything. `stopped` means the user hit Stop.
 
 An Entry is **never persisted**. A procedure that needs the user ends the message; their answer arrives as a new message and re-enters through an Entry, and every procedure re-derives its position from the database rather than from a step number. That's what keeps a queue from outliving its message: a queue that survives into the next one is a persisted state machine by another name.
 
@@ -39,7 +39,7 @@ Every user message enters through [`runUserMessage`](../src/server/agent/runtime
 
 ## The `hank` step
 
-[`runHankTurns`](../src/server/procedures/registry/chat/hankTurns.ts) loops Hank turns up to `MAX_AGENT_LOOPS` (20) so a multi-tool sequence finishes in one message (`create_jobs`, read the ids off the result, then `log_job_events`). The loop ends when Hank stops calling tools **or** a turn queued an Entry — which becomes the step's `next`. One derived read picks his prompt body: `profileIntake = !(await isProfileObviouslyEnriched(userId))`, three memory slots via Postgres, no LLM. Finishing setup brings up the chooser only through `commit_profile`, a handoff that queues `show_whats_next` when its verdict passes — the slots filling up is not a signal (Hank's own `write_memory` does that mid-conversation).
+[`runHankTurns`](../src/server/procedures/registry/chat/hankTurns.ts) loops Hank turns up to `MAX_AGENT_LOOPS` (20) so a multi-tool sequence finishes in one message (`create_jobs`, read the ids off the result, then `log_job_events`). The loop ends when Hank stops calling tools **or** a turn queued an Entry — which becomes the step's `next`. One derived read picks his prompt body: `profileIntake = !(await isProfileObviouslyReadyToSearch(userId))`, the search bar's length rule over two memory slots via Postgres, no LLM. Finishing setup brings up the chooser only through `commit_profile`, a handoff that queues `show_whats_next` when its verdict passes — the slots filling up is not a signal (Hank's own `write_memory` does that mid-conversation).
 
 Under it sit two runtime helpers that know none of this: [`runHankTurn`](../src/server/agent/runtime/runHankTurn.ts) runs ONE Hank turn (resolve the key → load the transcript → stream → persist → meter) and [`runAgentTurn`](../src/server/platform/agent/runAgentTurn.ts) streams the completion and dispatches its tools. They stay domain-free by inversion: the prompt arrives as a **builder**, and what comes back is every dispatched tool's raw result plus `queued` — the one Entry a handoff tool queued, carried but never read.
 
@@ -59,6 +59,9 @@ Deterministic work runs only when something explicitly names it: a click, a hand
 | [`work_on_job`](../src/server/tools/registry/workOnJob.ts) | `work_on_job`, for a role the user **named** — the prose counterpart to a `next_job_picker` pick. Both go through [`promoteJobForWork`](../src/server/entities/jobs/setJobAside.ts). |
 | [`find_companies`](../src/server/tools/registry/findCompanies.ts) | `find_companies`, which searches and opens the discovery panel. |
 | [`commit_discovery`](../src/server/tools/registry/commitDiscovery.ts) | `commit_discovery` — adds every still-checked company, records the unchecked ones. |
+| [`find_jobs`](../src/server/tools/registry/findJobs.ts) | `find_jobs`, which searches company job boards for roles and opens the role search's board. |
+| [`commit_job_search`](../src/server/tools/registry/commitJobSearch.ts) | `commit_job_search` — settles the role search's board and adds the companies behind the kept roles; then `show_whats_next`. |
+| [`commit_profile`](../src/server/tools/registry/commitProfile.ts) | `show_whats_next` when the profile check passes — or `find_jobs` when Hank passed a `direction` (a user who came asking for roles). Nothing when it fails. |
 | [`scrape_jobs_for_company`](../src/server/tools/registry/scrapeJobsForCompany.ts) | `company_walkthrough` after the scrape, which scans + shortlists the new survivors. |
 | [`show_whats_next`](../src/server/tools/registry/showWhatsNext.ts) | `show_whats_next` — it emits no widget itself, so the chooser has one renderer. |
 | [`commit_shortlist`](../src/server/tools/registry/commitShortlist.ts) | `company_walkthrough` with `continuation: true`, after applying the board's stances — the continuation never re-scrapes; settling a round must not start a new one. |
@@ -71,7 +74,7 @@ Deterministic work runs only when something explicitly names it: a click, a hand
 
 ## What's next (between things)
 
-[`runWhatsNext`](../src/server/procedures/registry/whatsNext/index.ts) is the rung walker deciding what happens between pieces of work. Only rung 0 — the profile prerequisite — fires an LLM ([`profileEnrichmentCheckSubAgent`](../src/server/subagents/registry/profileEnrichmentCheck.ts), gated by a deterministic pre-check, so an enriched user pays one Postgres round-trip and zero LLM). Full rung semantics + option tiers: [flows.md → What's next](flows.md#whats-next--the-between-things-picker).
+[`runWhatsNext`](../src/server/procedures/registry/whatsNext/index.ts) is the rung walker deciding what happens between pieces of work. Only rung 0 — the profile gate at the **search** bar — fires an LLM ([`profileEnrichmentCheckSubAgent`](../src/server/subagents/registry/profileEnrichmentCheck.ts), gated by a deterministic pre-check, so a user whose profile obviously says what they're looking for pays one Postgres round-trip and zero LLM). Full rung semantics + option tiers: [flows.md → What's next](flows.md#whats-next--the-between-things-picker).
 
 The `show_whats_next` entry, [`runShowWhatsNext`](../src/server/procedures/registry/whatsNext/index.ts), is the chooser's **one renderer**, reached from Hank's tool, a finished walkthrough, a declined revive, and an empty send. Rung 0 open → it hands to Hank with the gaps (`next: {kind: "hank", nudge, profileGaps}`), so he opens on the specifics; otherwise it emits the `next_company_picker` and waits. `computeWhatsNextOptions` is the options-only half.
 
@@ -174,22 +177,25 @@ A **procedure** ([procedures/registry/](../src/server/procedures/registry/), one
 | --- | --- | --- | --- |
 | `chat/` | The loop itself: `runChat` (the message) → `runEntry` (the one router) → each step; `runHankTurns` is the `hank` step | — | `runUserMessage` |
 | `companyWalkthrough/` | The company ladder: revive → enrich (`ensureEnriched`) → board refresh (`refreshBoard`) → prescan + scan → shortlist board → role picker → caught up | `company_walkthrough`, `scrape_jobs_for_company`, `commit_shortlist` (queue it) | picker picks, revive answers, commits, submitted applications |
-| `workOnJob/` | One role: `runDraftApplication` → co-write hand-off or wait-for-submit | `work_on_job` (queues it) | `next_job_picker` picks |
-| `scan/` | per NEW job (`scanOneJob`): `enrichJob` → `scanJob` (→ SCANNED/CLOSED), bounded fan-out in `runScan`; `runEnrichJobBody` is the enrich-only second entry the reconsider path uses | — | company walkthrough |
+| `workOnJob/` | One role: profile gate at the **apply** bar (unmet → show the role, hand to Hank to ask for their background) → `runDraftApplication` → co-write hand-off or wait-for-submit | `work_on_job` (queues it) | `next_job_picker` picks |
+| `scan/` | per NEW job (`scanOneJob`): `enrichJob` → `scanJob` (→ SCANNED/CLOSED), bounded fan-out in `runScan` over one board's scope; `runEnrichJobBody` is the enrich-only second entry the reconsider path uses | — | company walkthrough, role search |
 | `preScan/` | metadata-only bucketing of NEW jobs, chunked | — | company walkthrough; batch add |
-| `shortlist/` | rank-the-pool (`runShortlist`): `loadShortlistJobsInput` → `shortlistJobs` → `seedBoardStances` → board on screen — a fresh seed, or a merge of late-arriving pool rows into an open board; re-show only when the pool is empty. The negotiation is chat + panel edits, ended by `commit_shortlist` ([flows.md](flows.md)) | — | company walkthrough (`direction` steers a fresh ranking) |
+| `shortlist/` | rank-the-pool (`runShortlist`, given a `BoardScope` — a company's board or the role search's): `loadShortlistJobsInput` → `shortlistJobs` → `seedBoardStances` → board on screen — a fresh seed, or a merge of late-arriving pool rows into an open board; re-show only when the pool is empty. The negotiation is chat + panel edits, ended by `commit_shortlist` / `commit_job_search` ([flows.md](flows.md)) | — | company walkthrough (`direction` steers a fresh ranking), role search |
 | `reconsiderJob.ts` | revive an off-board role with a stance (enrich the body first if never read) | `update_shortlist_proposal` | board edit route |
 | `draftApplication/` | `ensureApplicationForm` → `applicationDecider` → `applicationDrafting` → `critiqueAndRevise`; also flips the row SHORTLISTED → APPLYING as the pass starts. `runReviewApplication` is the second entry — the critique loop alone, for writing that changed after a pass | the drafting tools; `review_application` | `work_on_job` |
 | `enrichCompanies/` | worker pool over the per-company chain (`enrichOne`: hunt `companyBasicInfo` → `commitHuntedUrl` → `runVerifyCompanyLogo`). Identity only — no scrape, no prescan, no company status. `runChecklistAdd` = create stubs → this batch | `enrich_companies` | the discovery commit, company-walkthrough step 0a |
 | `scrapeJobsForCompany.ts` | gate → scrape + upsert + closure detection → prescan the delta → status | `scrape_jobs_for_company` | company-walkthrough stale-board refresh |
 | `findCompanies/` | load profile + résumé + watchlist → `findCompanies` sub-agent → candidates on the discovery panel | `find_companies` (queues it) | — |
+| `findJobs/` | profile gate (search bar) → `JobSearch` row → rounds of `jobSearchTerms` → `searchJobPostings` → resolve + confirm postings (`runSearchRound`) → `runScan` on the search's scope, until enough survive → `runShortlist` on the search's scope ([flows.md → Role search](flows.md#role-search--find_jobs)) | `find_jobs`, `commit_profile` with a `direction` (queue it) | — |
+| `commitJobSearch.ts` | `runCommitShortlist` on the search's scope (settle the board, add the kept companies, enrich them) → dashboard → `show_whats_next`, reporting `ended: "job_search"` | `commit_job_search` (queues it) | the search board's settle button |
 | `commitDiscovery.ts` | add the checked companies (`runChecklistAdd`), record the passes, ask add-more | `commit_discovery` (queues it) | the panel's "Looks good" |
-| `whatsNext.ts` | rung-0 profile gate (`runProfileEnrichmentGate`) → the pure section loads; `runShowWhatsNext` renders it | `show_whats_next` (queues it) | finished walkthroughs, empty sends |
+| `whatsNext.ts` | rung-0 profile gate (`runProfileEnrichmentGate`, search bar) → the pure section loads; `runShowWhatsNext` renders it | `show_whats_next` (queues it) | finished walkthroughs, empty sends |
 | `attachResumeToProfile.ts` | load attachment → `readPdf` (a PDF; a .docx is already text) → `parseResume` → `saveResume`. `mergeResumeIntoBackground` is the second entry, from the file instead of an attachment | `attach_resume_to_profile` | the Documents page's résumé upload |
 | `readAttachment.ts` | load attachment → its text (`readPdf` for a PDF; images have no reader) | `read_attachment` | — |
 | `consolidateSessionMemory.ts` + `compactSession.ts` | `memoryConsolidation` → memory writes; then `compactSummary` → persist summary + advance the cutoff | — | `runWrapSegment`, `runCommitProfile` |
 | `wrapSegment.ts` | the two above, in order | — | `runChat`, after the last step, on `ended` or a long stretch |
 | `commitProfile.ts` | consolidate → verdict gate → compact | `commit_profile` | — |
+| `commitShortlist.ts` | `commitShortlist` on one board's scope → relay where the user overruled Hank (a Hank-only note the next wrap consolidates); on the role search's, also enrich the companies it added | `commit_shortlist` | the company board's settle button, `runCommitJobSearch` |
 
 **Naming.** A procedure's folder/file and its entry export are one name — `preScan/` → `runPreScan`, `wrapSegment.ts` → `runWrapSegment` — so a folder has exactly one `run<FolderName>`. A second entry into the same procedure is named for what it does (`runChecklistAdd`).
 
@@ -203,7 +209,7 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 
 | Sub-agent | Model | Called by | Role |
 | --- | --- | --- | --- |
-| `profileEnrichmentCheckSubAgent` | `deepseek-flash` | `runWhatsNext` rung 0 + `runCommitProfile` | Verdict gate: profile complete enough to leave? |
+| `profileEnrichmentCheckSubAgent` | `deepseek-flash` | `runProfileEnrichmentGate`, from `runWhatsNext` rung 0 + `runCommitProfile` (search bar) and `runWorkOnJob` (apply bar) | Verdict gate: does the profile clear the bar the caller named? |
 | `preScanJobBatchSubAgent` | `deepseek-flash` | `runPreScan` | Metadata-only NEW-job bucketing, per chunk |
 | `enrichJobSubAgent` | `deepseek-v4-pro` | `runScan` | Body → terse summary + scalars; cached on `Job` |
 | `scanJobSubAgent` | `deepseek-flash` | `runScan` | Summary + thesis → SCANNED / CLOSED (per-user) |
@@ -213,6 +219,8 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 | `applicationCriticSubAgent` | `deepseek-v4-pro` | `draftApplication/critiqueAndRevise` | Post-draft recruiter-lens review. See [flows.md](flows.md#post-draft-review-critique-and-revise-loop) |
 | `companyBasicInfoSubAgent` | `deepseek-flash` | `enrichCompanies/` | Find canonical careers URL + name + description |
 | `findCompaniesSubAgent` | `deepseek-flash` | `find_companies` | Grow-the-watchlist candidates from thesis + resume + watchlist signal + optional `direction` |
+| `jobSearchTermsSubAgent` | `deepseek-flash` | `runFindJobs` | Profile + direction → job titles and location phrases to search, past the titles this run already tried |
+| `searchJobPostingsSubAgent` | `deepseek-flash` | `runSearchRound` | Relays prebuilt `site:` queries to the hosted web search; the postings are read from the search results, never from its reply |
 | `memoryConsolidationSubAgent` | `deepseek-v4-pro` | `runConsolidateSessionMemory` | Push transcript facts into memory paths (returns writes; the caller applies them) |
 | `compactSummarySubAgent` | `deepseek-flash` | `runCompactSession` | Condense the about-to-be-truncated slice into the running summary |
 | `logoVerifierSubAgent` | `deepseek-flash` | `runVerifyCompanyLogo` | **Vision** — is this logo actually this company's? |
@@ -221,11 +229,13 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 
 ## Profile intake + `runCommitProfile`
 
-Intake is not a runner and not a stored mode — it's the prompt body `runHankTurns` selects when `isProfileObviouslyEnriched` comes back false. Hank writes memory as facts emerge, probes one or two dimensions a turn, recaps in prose, then calls `commit_profile` (no args — it gates the exit) → [`runCommitProfile`](../src/server/procedures/registry/commitProfile.ts):
+Intake is not a runner and not a stored mode — it's the prompt body `runHankTurns` selects when `isProfileObviouslyReadyToSearch` comes back false. It asks for three things only — the role (with its level), where they can work, a pay floor — and Hank writes each to memory as it surfaces, then calls `commit_profile` (no args — it gates the exit) as soon as the three are in, recapping in one line in the same reply → [`runCommitProfile`](../src/server/procedures/registry/commitProfile.ts):
 
 1. [`runConsolidateSessionMemory`](../src/server/procedures/registry/consolidateSessionMemory.ts) over the recent transcript, pushing in-chat facts into `profile.md`.
-2. [`profileEnrichmentCheckSubAgent`](../src/server/subagents/registry/profileEnrichmentCheck.ts) as the verdict gate (the pre-gate short-circuits when memory is obviously full).
+2. [`runProfileEnrichmentGate`](../src/server/procedures/registry/profileEnrichmentGate/index.ts) at the **search** bar as the verdict gate — its length rule short-circuits when `profile.md` obviously says enough, else [`profileEnrichmentCheckSubAgent`](../src/server/subagents/registry/profileEnrichmentCheck.ts) judges it.
 3. **Pass** → [`runCompactSession`](../src/server/procedures/registry/compactSession.ts) (step 1 already consolidated). Nothing is cleared — there's no column to clear; the tool queues `show_whats_next`, which ends Hank's turn and brings up the chooser.
 4. **Fail** → return the `missing` list + `suggestedProbes`. The result also instructs Hank to tell the user first — in one natural sentence, framed as **his own** judgment about getting good matches — that he's almost there and what he still needs, *then* re-elicit. Never "the system/a checkpoint is holding you back": hide the mechanism, not the intent.
 
 Consolidation is deliberately **not** inside `runCompactSession` — it has to run even when the session is too short to compact, and `runCommitProfile` needs post-write memory for the verdict gate that sits between the two.
+
+**The background is the apply bar's, not intake's.** [`runWorkOnJob`](../src/server/procedures/registry/workOnJob/index.ts) runs the same gate at the **apply** bar (the search bar plus a real `resume.md`) before it drafts. Unmet, it shows the role, drafts nothing, and returns `next: {kind: "hank", nudge, profileGaps}` — Hank asks for a résumé or their last few roles, files it, and calls `work_on_job` on the same role again. Nothing is persisted: the next `work_on_job` re-derives the verdict.

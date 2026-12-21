@@ -205,7 +205,9 @@ function ShortlistSettleFooter({ board }: { board: ShortlistBoardView }) {
       ? "Looks good to me"
       : kept > 0
         ? `Lock it in — keep ${kept} for later`
-        : `Close these out — mark ${board.companyName} caught up`;
+        : board.scope.kind === "company"
+          ? `Close these out — mark ${board.scope.companyName} caught up`
+          : "None of these — close them out";
 
   return (
     <Footer>
@@ -222,11 +224,17 @@ function ShortlistSettleFooter({ board }: { board: ShortlistBoardView }) {
           setBoardSettling(true);
           void send(
             buildWidgetSubmissionMessage(
-              {
-                kind: "commit_negotiation",
-                panel: "shortlist-board",
-                companyId: board.companyId,
-              },
+              board.scope.kind === "company"
+                ? {
+                    kind: "commit_negotiation",
+                    panel: "shortlist-board",
+                    companyId: board.scope.companyId,
+                  }
+                : {
+                    kind: "commit_negotiation",
+                    panel: "shortlist-board",
+                    search: true,
+                  },
               "[The board looks right — lock it in]",
             ),
           );

@@ -42,6 +42,13 @@ export type Entry =
   | { kind: "find_companies"; direction?: string; append?: boolean }
   // Settle the discovery list the user has been marking up.
   | { kind: "commit_discovery" }
+  // Search for open roles across companies and put what fits on the role
+  // search's shortlist board. `direction` is what the user asked for, in their
+  // words or Hank's summary of them.
+  | { kind: "find_jobs"; direction: string }
+  // Settle the role search's board: decide its roles, and add the companies
+  // behind the ones the user kept to their watchlist.
+  | { kind: "commit_job_search" }
   // The between-things chooser — or, when the profile is still too thin to
   // match against, Hank asking for what's missing. Named for Hank's tool.
   | { kind: "show_whats_next" }
@@ -57,7 +64,7 @@ export type ProfileGaps = { missing: string[]; suggestedProbes: string[] };
 
 // A stretch of work that ended this message, so the chat loop files away what it
 // revealed once the message is done.
-export type Segment = "company" | "discovery";
+export type Segment = "company" | "discovery" | "job_search";
 
 // How every step of a message ends: by naming what runs next, or by leaving the
 // user something to answer (no `next`). `ended` is a FACT about a write the step

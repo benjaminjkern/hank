@@ -90,6 +90,12 @@ const AUDIT_SCRIPTS: Array<{
     subAgent: "compactSummarySubAgent",
     class: "transform",
   },
+  {
+    name: "job-search-terms",
+    script: "job-search-terms.ts",
+    subAgent: "jobSearchTermsSubAgent",
+    class: "transform",
+  },
   // --- judgement (tool loop; graded for defensible calls + grounded reasoning) ---
   {
     name: "parse-resume",
@@ -159,6 +165,10 @@ const AUDIT_SCRIPTS: Array<{
 // LLM callsites intentionally WITHOUT an audit here, with the reason:
 //   - validateAnthropicKey (src/app/settings/actions.ts) — a 1-token auth ping,
 //     no task output to grade.
+//   - searchJobPostingsSubAgent — runs queries the caller built, verbatim, through
+//     web search; its findings ARE the search results, so there is no task
+//     output to grade. The terms it searches are jobSearchTermsSubAgent's, which
+//     is audited above.
 //   - the four pipeline agents (default/walkthrough/enrichProfile/watchlistAdd
 //     run.ts → agentRunner) — the streaming main agent; behavioral coverage
 //     lives in scripts/scenarios/, not the judge harness.

@@ -41,6 +41,16 @@ export type SubAgentOutputSchema = {
   inputSchema: Record<string, unknown>;
 };
 
+// One result a hosted web search returned, read off the API's own result
+// blocks — never off the model's text, which can misquote or invent a URL.
+export type WebSearchResult = {
+  url: string;
+  title: string;
+  // The search engine's estimate of the page's age ("3 days ago"), when it has
+  // one.
+  pageAge: string | null;
+};
+
 // What the loop knows about the emission, handed to `parse` for the cases that
 // need it.
 export type SubAgentOutputMeta = {
@@ -49,6 +59,9 @@ export type SubAgentOutputMeta = {
   // the audit harness can tell a committed run from a prose/failed one.
   outputSchemaName: string | null;
   turns: number;
+  // Every result the def's hosted web search returned across the run, in order.
+  // Empty for a def with no `serverTools`.
+  webSearchResults: WebSearchResult[];
 };
 
 export type SubAgentDef<TInput, TOutput, TResult = TOutput> = {
@@ -68,8 +81,9 @@ export type SubAgentDef<TInput, TOutput, TResult = TOutput> = {
   // supplies only the guidance — what to walk through — and never re-writes the
   // shared "fill this first, then match it" framing. `{mode:"thinking"}` needs
   // an UNFORCED call (prose mode). `{mode:"none", why}` is for a pure extraction
-  // with nothing to weigh, and has to say so.
-  reasoning: Reasoning;
+  // with nothing to weigh, and has to say so. A function of the input only when
+  // the input changes what there is to weigh (shortlistJobs' pick ceiling).
+  reasoning: Reasoning | ((input: TInput) => Reasoning);
   // Safety cap on conversation turns; each turn is one API call, and a read-tool
   // dispatch is one turn. DEFAULT 1 — i.e. a one-shot. Raise it to opt into the
   // read-tool loop.
@@ -121,7 +135,12 @@ export type SubAgentDef<TInput, TOutput, TResult = TOutput> = {
   // could contradict it when it didn't. Before adding it back, check that the
   // branch is genuinely a different SHAPE and not a conclusion derivable from
   // the one you already return.
-  outputSchema?: SubAgentOutputSchema;
+  //
+  // A function of the input only when the input changes what the schema SAYS,
+  // never its shape: shortlistJobs states a different pick ceiling for a search
+  // than for one company.
+  outputSchema?:
+    SubAgentOutputSchema | ((input: TInput) => SubAgentOutputSchema);
   // One-line caption surfaced as a trace_text before the sub-agent starts, so
   // the user can see what's happening inside the parent tool's chip.
   caption?: string | ((input: TInput) => string);
@@ -151,6 +170,8 @@ export type SubAgentResult<T> =
       // Which schema ended the loop — the branch key in multi-output mode. Null
       // in prose mode.
       outputSchemaName?: string | null;
+      // See SubAgentOutputMeta.webSearchResults.
+      webSearchResults: WebSearchResult[];
       usage?: Anthropic.Usage[];
     }
   | {

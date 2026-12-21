@@ -4,7 +4,12 @@ import { randRange } from "@/shared/utils/random";
 
 import { currentScrapeSignal, scrapeFetchSignal } from "../scrapeSignal";
 
-import type { AtsProvider, ScrapeResult, ScrapedCompany } from "../types";
+import type {
+  AtsProvider,
+  ScrapeResult,
+  ScrapedCompany,
+  ScrapedJob,
+} from "../types";
 
 // Deterministic per-ATS scraping, decomposed one file per provider under
 // providers/. Zero LLM cost — we hit the well-known endpoints (JSON, GraphQL,
@@ -81,7 +86,38 @@ export type AtsProviderModule = {
     url: string,
     hints: QuestionsHints,
   ) => Promise<ApplicationQuestionsEnvelope>;
+  // The board's own id for the posting a URL points at, in one form: the same
+  // for a link found anywhere (tracking params, any letter case) and for the
+  // `sourceUrl` this provider's reader gives that posting. Null when the URL
+  // names a board but no posting. Absent → postings on this provider can't be
+  // addressed one at a time.
+  postingId?: (url: string) => string | null;
+  // Read one posting without reading its board. Only where a board read is
+  // slow — paged, a request per posting — and the posting's own endpoint says
+  // whether it is still up.
+  fetchPosting?: (url: string) => Promise<PostingRead>;
 };
+
+// What reading one posting found.
+export type PostingRead =
+  | { status: "live"; job: ScrapedJob; companyName: string }
+  // The board answered, and the posting isn't on it.
+  | { status: "gone" }
+  // Nothing answered for it: a rate limit, a failed board read, or a read that
+  // stopped short of the whole board. Says nothing about the posting.
+  | { status: "unreachable"; error: string };
+
+// The statuses a posting's own endpoint answers once it has been taken down.
+// Workday answers 403 rather than 404 for a posting it has taken down.
+export const POSTING_GONE_STATUSES = new Set([403, 404, 410]);
+
+// One posting's endpoint failed: gone if it said so, otherwise unknown.
+export function postingFetchFailed(failure: FetchFailure): PostingRead {
+  return failure.status !== undefined &&
+    POSTING_GONE_STATUSES.has(failure.status)
+    ? { status: "gone" }
+    : { status: "unreachable", error: failure.error };
+}
 
 // How many real postings a URL must yield before it counts as a working board.
 // One entry is almost always an "Open Application" / "Don't see your role?"

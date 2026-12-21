@@ -142,6 +142,9 @@ export function WidgetResponseCard({
           />
         );
       }
+      if (obj.choice === "find_roles") {
+        return <Chip icon="→" tone="accent" title="Finding roles" />;
+      }
       return (
         <Chip icon="+" tone="accent" title="Adding companies to watchlist" />
       );

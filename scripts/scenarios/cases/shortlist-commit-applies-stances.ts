@@ -7,6 +7,7 @@ import {
   JobInteractionStatus,
   ProposedVerdict,
 } from "@/server/generated/prisma/client";
+import { companyScope } from "@/shared/shortlistBoardScope";
 
 import { USER_ID } from "../lib";
 
@@ -99,7 +100,10 @@ const scenario: Scenario = {
         ),
       );
 
-      const r = await commitShortlist({ userId: USER_ID, companyId });
+      const r = await commitShortlist({
+        userId: USER_ID,
+        scope: companyScope(companyId),
+      });
       if (!r.ok) {
         notes.push(`commit refused: ${r.code}`);
         return { ok: false, notes };

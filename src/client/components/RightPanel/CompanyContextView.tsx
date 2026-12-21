@@ -12,6 +12,7 @@ import { Card as BaseCard } from "@/client/components/ui/Card";
 import { eased } from "@/client/components/ui/interaction";
 import { Pill, StatusPill } from "@/client/components/ui/Pill";
 import { SectionLabel } from "@/client/components/ui/SectionLabel";
+import { companyScope } from "@/shared/shortlistBoardScope";
 import {
   statusTone,
   statusLabel,
@@ -414,7 +415,9 @@ export function CompanyContextView({
                 <>
                   <Dot>·</Dot>
                   <BoardLink
-                    onClick={() => void viewShortlistBoard(company.id)}
+                    onClick={() =>
+                      void viewShortlistBoard(companyScope(company.id))
+                    }
                   >
                     Shortlist to review
                   </BoardLink>

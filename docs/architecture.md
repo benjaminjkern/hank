@@ -26,7 +26,7 @@
 
 ### Flow is gone too — there is no persisted per-session pipeline state
 
-`ChatSession.currentFlow` (physical column `currentMode`) has been **removed** along with the three flow runners it selected between. Nothing persists "which flow am I in" across turns: [`runHankTurns`](../src/server/procedures/registry/chat/hankTurns.ts) derives Hank's prompt per turn — profile-intake body when [`isProfileObviouslyEnriched`](../src/server/entities/profile/profileInventory.ts) says the memory slots are thin, walkthrough body otherwise — and the walkthrough state machine is entered by an explicit handoff, widget submission, or silent continuation rather than by a flow flag. So focus and flow are no longer siblings: **neither is persisted.** See [AGENTS.md → Chat entry point](../AGENTS.md).
+`ChatSession.currentFlow` (physical column `currentMode`) has been **removed** along with the three flow runners it selected between. Nothing persists "which flow am I in" across turns: [`runHankTurns`](../src/server/procedures/registry/chat/hankTurns.ts) derives Hank's prompt per turn — profile-intake body when [`isProfileObviouslyReadyToSearch`](../src/server/entities/profile/profileInventory.ts) says the profile doesn't yet say what they're looking for, walkthrough body otherwise — and the walkthrough state machine is entered by an explicit handoff, widget submission, or silent continuation rather than by a flow flag. So focus and flow are no longer siblings: **neither is persisted.** See [AGENTS.md → Chat entry point](../AGENTS.md).
 
 **The three companion markers are GONE** (`pausedWalkthroughCompanyId` / `draftingPausedJobId` / `coWriteJobId`) — they existed only because focus was sticky-across-turns, and focus is ephemeral now:
 

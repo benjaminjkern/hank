@@ -10,6 +10,7 @@
 //   /dashboard/documents[/<sub-page>]        documents
 //   /dashboard/analytics                     analytics
 //   /dashboard/discovery                     discovery
+//   /dashboard/search                        the role search's shortlist board
 //   /dashboard/<company>                     company page
 //   /dashboard/<company>/shortlist           shortlist board
 //   /dashboard/<company>/<job>               job page
@@ -46,6 +47,7 @@ export type PanelPath =
   | { kind: "documents"; subPage: DocumentsSubPage }
   | { kind: "analytics" }
   | { kind: "discovery" }
+  | { kind: "search" }
   | { kind: "entity"; entity: string }
   | { kind: "shortlist"; company: string }
   | { kind: "job"; company: string; job: string }
@@ -78,6 +80,9 @@ export function parsePanelUrl(pathname: string): PanelPath {
   if (first === "discovery") {
     return second === undefined ? { kind: "discovery" } : dashboard;
   }
+  if (first === "search") {
+    return second === undefined ? { kind: "search" } : dashboard;
+  }
 
   if (second === undefined) return { kind: "entity", entity: first };
   if (second === "shortlist") {
@@ -103,7 +108,9 @@ export type PanelUrlState = {
     company: { slug: string } | null;
   } | null;
   viewedOpportunity: { id: string; slug: string | null } | null;
-  viewedBoard: { companySlug: string | null } | null;
+  viewedBoard: {
+    scope: { kind: "company"; companySlug: string | null } | { kind: "search" };
+  } | null;
   viewedApplication: {
     jobId: string;
     jobSlug: string | null;
@@ -136,10 +143,11 @@ export function panelUrl(panel: PanelUrlState): string | null {
       return path("discovery");
     case "company-context":
       return panel.viewedCompany && path(panel.viewedCompany.slug);
-    case "shortlist-board":
-      return panel.viewedBoard?.companySlug
-        ? path(panel.viewedBoard.companySlug, "shortlist")
-        : null;
+    case "shortlist-board": {
+      const scope = panel.viewedBoard?.scope;
+      if (scope?.kind === "search") return path("search");
+      return scope?.companySlug ? path(scope.companySlug, "shortlist") : null;
+    }
     case "opportunity-detail":
       return (
         panel.viewedOpportunity &&

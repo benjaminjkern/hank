@@ -1,8 +1,9 @@
-// The shortlist board view's loader — every role a round is still deciding at
-// one company, grouped by stance, each row carrying the rationale its deciding
-// pass wrote. Feeds the panel's board screen
-// (GET /api/companies/[id]/shortlist-board), Hank's board context block, and
-// the show_shortlist_board tool. The payload types are
+// The shortlist board view's loader — every role a round is still deciding on
+// one board (a company's, or the role search's), grouped by stance, each row
+// carrying the rationale its deciding pass wrote. Feeds the panel's board
+// screen (GET /api/companies/[id]/shortlist-board and
+// GET /api/job-search/board), Hank's board context block, and the
+// show_shortlist_board / show_job_search tools. The payload types are
 // shared/views/shortlistBoard.ts.
 //
 // The stance columns this reads are written elsewhere: the seed
@@ -20,6 +21,7 @@ import {
   type PlaceableRow,
 } from "@/server/entities/jobs/boardStance";
 import {
+  boardScopeWhere,
   isStanceable,
   CONSIDERED_STATUSES,
 } from "@/server/entities/jobs/shortlistPool";
@@ -27,6 +29,8 @@ import {
   JobInteractionStatus,
   ProposedVerdict,
 } from "@/server/generated/prisma/client";
+import { companyLogoUrl } from "@/shared/companyLogo";
+import type { BoardScope } from "@/shared/shortlistBoardScope";
 import {
   BOARD_GROUP_OF_TIER,
   SHORTLIST_BOARD_TIERS,
@@ -34,6 +38,7 @@ import {
 } from "@/shared/shortlistBoardTiers";
 import type {
   ShortlistBoardRow,
+  ShortlistBoardScope,
   ShortlistBoardView,
 } from "@/shared/views/shortlistBoard";
 
@@ -77,15 +82,20 @@ function tierFor(row: PlaceableRow): ShortlistBoardTier {
   return "undecided";
 }
 
+// Null when there is no such board: the company doesn't exist, or no search
+// has roles waiting to be settled.
 export async function loadShortlistBoard(
   userId: string,
-  companyId: string,
+  scope: BoardScope,
 ): Promise<ShortlistBoardView | null> {
-  const company = await prisma.company.findUnique({
-    where: { id: companyId },
-    select: { id: true, name: true, slug: true },
-  });
-  if (!company) return null;
+  const company =
+    scope.kind === "company"
+      ? await prisma.company.findUnique({
+          where: { id: scope.companyId },
+          select: { id: true, name: true, slug: true },
+        })
+      : null;
+  if (scope.kind === "company" && !company) return null;
 
   const rows = await prisma.jobInteraction.findMany({
     // Considered roles, plus this round's closes. Skipping the decided tail in
@@ -93,10 +103,11 @@ export async function loadShortlistBoard(
     // live roles shouldn't read 220 rows to find them).
     where: {
       userId,
-      job: { companyId },
+      ...boardScopeWhere(scope),
       status: { in: CONSIDERED_STATUSES },
     },
     select: {
+      jobSearchId: true,
       status: true,
       agentVerdict: true,
       agentReason: true,
@@ -115,6 +126,15 @@ export async function loadShortlistBoard(
           compensation: true,
           employmentType: true,
           sourceUrl: true,
+          company: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              sourceUrl: true,
+              logoUrl: true,
+            },
+          },
         },
       },
     },
@@ -172,6 +192,18 @@ export async function loadShortlistBoard(
       jobId: r.job.id,
       jobSlug: r.job.slug,
       title: r.job.title,
+      company:
+        scope.kind === "search" && r.job.company
+          ? {
+              id: r.job.company.id,
+              name: r.job.company.name,
+              slug: r.job.company.slug,
+              logoUrl: companyLogoUrl(
+                r.job.company.sourceUrl,
+                r.job.company.logoUrl,
+              ),
+            }
+          : null,
       location: r.job.locationAndArrangement,
       compensation: r.job.compensation,
       employmentType: r.job.employmentType,
@@ -194,10 +226,31 @@ export async function loadShortlistBoard(
     byTier.set(tier, list);
   }
 
+  let boardScope: ShortlistBoardScope;
+  if (company) {
+    boardScope = {
+      kind: "company",
+      companyId: company.id,
+      companyName: company.name,
+      companySlug: company.slug,
+    };
+  } else {
+    if (rows.length === 0) return null;
+    const searches = await prisma.jobSearch.findMany({
+      where: {
+        id: { in: [...new Set(rows.flatMap((r) => r.jobSearchId ?? []))] },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { direction: true },
+    });
+    boardScope = {
+      kind: "search",
+      directions: searches.map((s) => s.direction),
+    };
+  }
+
   return {
-    companyId: company.id,
-    companyName: company.name,
-    companySlug: company.slug,
+    scope: boardScope,
     open,
     pendingCount,
     openThreadCount: 0,
@@ -233,7 +286,7 @@ export function renderShortlistBoardText(
     "undecided",
   ];
   const lines: string[] = [
-    `Shortlist board — ${board.companyName}${board.open ? " (negotiation open)" : ""}:`,
+    `Shortlist board — ${boardTitle(board)}${board.open ? " (negotiation open)" : ""}:`,
   ];
   for (const { tier, rows } of board.tiers) {
     const label = TIER_LABELS[tier];
@@ -247,6 +300,7 @@ export function renderShortlistBoardText(
     for (const row of rows) {
       const bits = [
         row.jobSlug ? `slug ${row.jobSlug}` : null,
+        row.company ? `at ${row.company.name}` : null,
         row.location,
         // A pending row is drawn under its OLD group, so name the new mark
         // rather than letting the grouping imply a stance the user changed.
@@ -262,4 +316,11 @@ export function renderShortlistBoardText(
     }
   }
   return lines.join("\n");
+}
+
+// What the board is about, as Hank names it.
+function boardTitle(board: ShortlistBoardView): string {
+  return board.scope.kind === "company"
+    ? board.scope.companyName
+    : `role search${board.scope.directions.length ? ` (${board.scope.directions.join("; ")})` : ""}`;
 }

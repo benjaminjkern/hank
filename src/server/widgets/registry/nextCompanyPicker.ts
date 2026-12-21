@@ -6,8 +6,10 @@
 //   - "job" → a DEFERRED pick revives to SHORTLISTED, then work the role.
 //   - "add_companies" → Hank asks what they're after; he grows the watchlist via
 //     find_companies / create_companies once they say.
+//   - "find_roles" → Hank starts a role search (find_jobs), asking first only
+//     when the profile doesn't say what role they want.
 //
-// Typed equivalents: company_walkthrough, work_on_job, find_companies.
+// Typed equivalents: company_walkthrough, work_on_job, find_companies, find_jobs.
 
 import { sayUiEvents, statusEvent } from "@/server/contracts";
 import type { Entry } from "@/server/contracts";
@@ -31,6 +33,12 @@ import type { WidgetAnswerDef } from "./types";
 // adjacent to what they already track, and correcting it costs a whole round.
 const ADD_COMPANIES_NUDGE =
   "(They want to add companies to their watchlist but haven't said what kind. Ask what they're after — sector, stage, the shape of the role — or whether they already have names in mind. Don't search yet.)";
+
+// The profile already holds the role, the place and the floor (the search bar
+// gates the chooser), so a search can run off it — Hank says in one line what
+// he'll look for, which is the user's chance to steer.
+const FIND_ROLES_NUDGE =
+  "(They want to look at roles rather than pick companies. If their profile says what role they're after, say in one line what you'll look for and call find_jobs with that as the direction — they can steer once the roles are up. If it doesn't, ask what roles they want first.)";
 
 export const nextCompanyPickerAnswer: WidgetAnswerDef<NextCompanyPickerSubmission> =
   {
@@ -170,6 +178,10 @@ async function resolvePick(
       statusText,
       next: { kind: "work_on_job", jobId: submission.jobId },
     };
+  }
+
+  if (submission.choice === "find_roles") {
+    return { kind: "ask", next: { kind: "hank", nudge: FIND_ROLES_NUDGE } };
   }
 
   // add_companies — nothing to dispatch on. Hank opens instead of a canned

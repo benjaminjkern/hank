@@ -4,20 +4,35 @@ import { runCommitProfile } from "@/server/procedures/registry/commitProfile";
 
 import type { ToolDef } from "../lib/types";
 
-export const commitProfileTool: ToolDef<Record<string, never>> = {
+export const commitProfileTool: ToolDef<{ direction?: string }> = {
   name: "commit_profile",
   affectsViewedState: true,
   // A handoff only when the verdict passes: finishing setup is what brings up
-  // the chooser. A failing verdict queues nothing, so Hank reads what's missing
-  // and keeps eliciting.
+  // the chooser, or the role search when the user came asking for roles. A
+  // failing verdict queues nothing, so Hank reads what's missing and keeps
+  // eliciting.
   handoff: true,
   description:
-    "Close out profile setup. Call this when you judge the profile complete enough for downstream sub-agents (PRE_SCAN / shortlist / drafting) to work well. The user should have just confirmed the synthesis in chat (\"let me make sure I got this correct…\"). It consolidates the conversation into memory, runs a verdict check, and either wraps up — your turn ends and the what's-next chooser comes up, so say anything you want to say BEFORE the call and don't also call show_whats_next — or comes back with a list of what's still missing so you can re-elicit.",
-  parser: z.object({}).strict(),
-  async handle(_input, ctx) {
+    "Close out profile setup. Call it as soon as you have what they're looking for — the role, where they can work, and a pay floor (or that they have none) — in the same reply where you say back what you'll look for; there's no separate confirmation round. It files the conversation into memory and checks the profile, then either wraps up — your turn ends, so say anything you want to say BEFORE the call and don't also call show_whats_next or find_jobs — or comes back with what's still missing so you can ask for it. Wrapping up brings up what to do next, unless you pass `direction`: when they came asking to see ROLES (\"show me data analyst jobs\", \"I just want to see jobs\"), pass what they asked for and the role search starts straight away instead.",
+  parser: z
+    .object({
+      direction: z
+        .string()
+        .optional()
+        .describe(
+          "Only when they came asking for roles: what they want, in their words (role, level, place). Starts the role search once setup wraps. Leave it out otherwise.",
+        ),
+    })
+    .strict(),
+  async handle(input, ctx) {
     const r = await runCommitProfile(ctx);
     if (r.committed) {
-      ctx.queue({ kind: "show_whats_next" });
+      const direction = input.direction?.trim();
+      ctx.queue(
+        direction
+          ? { kind: "find_jobs", direction }
+          : { kind: "show_whats_next" },
+      );
       return { content: r.summary };
     }
     const missing = r.missing.length

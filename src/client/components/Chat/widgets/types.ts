@@ -170,6 +170,7 @@ export type WidgetSubmission =
   // the server re-checks that nothing is outstanding before acting.
   | { kind: "commit_negotiation"; panel: "discovery" }
   | { kind: "commit_negotiation"; panel: "shortlist-board"; companyId: string }
+  | { kind: "commit_negotiation"; panel: "shortlist-board"; search: true }
   // Three branches for the next-company picker:
   //   - pick a company → walkthrough on that company (auto-bumps to ACTIVE
   //     if it was READY/NEW; both stay ACTIVE if there was already one).
@@ -186,6 +187,8 @@ export type WidgetSubmission =
   // pick a job → focus it + default flow (interview debrief / offer / un-pause)
   | { kind: "next_company_picker"; choice: "job"; jobId: string }
   | { kind: "next_company_picker"; choice: "add_companies" }
+  // find_roles → Hank starts a role search across companies (find_jobs).
+  | { kind: "next_company_picker"; choice: "find_roles" }
   // Two branches for the next-job picker:
   //   - pick a job → enter work_on_job; DEFERRED rows are auto-revived to
   //     SHORTLISTED in the same transaction (deferReason/Note/Until cleared).

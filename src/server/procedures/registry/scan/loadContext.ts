@@ -1,40 +1,56 @@
 import { prisma } from "@/server/db/prisma";
-import { readMemory } from "@/server/entities/memory/store";
+import { readMemories, readMemory } from "@/server/entities/memory/store";
 import { readResumeBackground } from "@/server/entities/profile/resume";
 
-// What the match pass weighs every role against. Identical for every job at one
-// company, so the fan-out loads it once rather than once per sub-agent call.
+// What the match pass weighs every role against: the user, once, and each
+// company in the pool. A company's board has one company; a job search's has
+// many, so the fan-out loads them all here in one query rather than once per
+// sub-agent call.
 export type ScanContext = {
   profile: string;
   resume: string;
-  companyDescription: string | null;
-  companyNote: string | null;
-  companyNotePath: string | null;
+  companies: Map<string, CompanyScanContext>;
+};
+
+export type CompanyScanContext = {
+  description: string | null;
+  note: string | null;
+  notePath: string | null;
 };
 
 export async function loadScanContext(
   userId: string,
-  companyId: string,
+  companyIds: string[],
 ): Promise<ScanContext> {
-  const company = await prisma.company.findUnique({
-    where: { id: companyId },
-    select: { slug: true, description: true },
+  const companies = await prisma.company.findMany({
+    where: { id: { in: [...new Set(companyIds)] } },
+    select: { id: true, slug: true, description: true },
   });
-  const companyNotePath = company?.slug ? `companies/${company.slug}.md` : null;
+  const notePathById = new Map(
+    companies.map((c) => [c.id, `companies/${c.slug}.md`]),
+  );
 
-  const [profile, resume, companyNote] = await Promise.all([
+  const [profile, resume, notes] = await Promise.all([
     readMemory(userId, "profile.md"),
     readResumeBackground(userId),
-    companyNotePath
-      ? readMemory(userId, companyNotePath)
-      : Promise.resolve(null),
+    readMemories(userId, [...notePathById.values()]),
   ]);
 
   return {
     profile: (profile ?? "").trim(),
     resume,
-    companyDescription: company?.description ?? null,
-    companyNote,
-    companyNotePath,
+    companies: new Map(
+      companies.map((c) => {
+        const notePath = notePathById.get(c.id) ?? null;
+        return [
+          c.id,
+          {
+            description: c.description,
+            note: notePath ? (notes.get(notePath) ?? null) : null,
+            notePath,
+          },
+        ];
+      }),
+    ),
   };
 }

@@ -9,6 +9,7 @@ import {
   toRoleAttrs,
 } from "@/server/entities/jobs/roleAttrs";
 import {
+  boardScopeWhere,
   isStanceable,
   onBoardWhere,
 } from "@/server/entities/jobs/shortlistPool";
@@ -19,6 +20,7 @@ import type {
   ApplicationQuestionsEnvelope,
 } from "@/shared/applicationQuestions";
 import { companyLogoUrl } from "@/shared/companyLogo";
+import { boardScopeOf } from "@/shared/shortlistBoardScope";
 import type { FocusedJobView } from "@/shared/views/getFocusedJob";
 
 // Shared loader for a single job + the current user's JobInteraction. Used by
@@ -66,6 +68,7 @@ export async function getFocusedJobView(
           agentReason: true,
           userVerdict: true,
           placementVerdict: true,
+          jobSearchId: true,
           applyChannel: true,
           coverLetter: true,
           shortAnswers: true,
@@ -84,21 +87,24 @@ export async function getFocusedJobView(
   if (!job?.jobInteractions[0]) return null;
   const i = job.jobInteractions[0];
 
-  // Is a round open at this company? Same predicate the board uses, so a role
-  // opened from the board is markable here for exactly as long as it is there.
-  // An unaffiliated role (no company) can't be in a round at all.
-  const boardOpenCount = job.company
+  // Is a round open on the role's board? A role a search found is on the
+  // search's board until that search is settled; any other is on its company's.
+  // Same predicate the board uses, so a role opened from the board is markable
+  // here for exactly as long as it is there. An unaffiliated role (no company)
+  // can't be in a round at all.
+  const scope = boardScopeOf({
+    jobSearchId: i.jobSearchId,
+    companyId: job.company?.id ?? null,
+  });
+  const boardOpenCount = scope
     ? await prisma.jobInteraction.count({
-        where: {
-          userId,
-          job: { companyId: job.company.id },
-          ...onBoardWhere(),
-        },
+        where: { userId, ...boardScopeWhere(scope), ...onBoardWhere() },
       })
     : 0;
   const board =
-    boardOpenCount > 0
+    scope && boardOpenCount > 0
       ? {
+          scope,
           // What the board would show selected: the live stance, or the group
           // the row's own status places it in.
           verdict: liveVerdict(i) ?? placedVerdict(i),
