@@ -36,7 +36,7 @@ All instrumented via `recordUsage` in [src/server/platform/runs/usage.ts](../src
 | `search_job_postings`      | deepseek-flash    | 1 per 5 search queries, run in parallel (~2 per round) — relays prebuilt `site:` queries to the hosted `web_search`; the hits are read from the search results, which bill as input tokens. A `find_jobs` run also pays `enrich_job` + `scan_job` per posting it reads in full (capped at 150) and one `shortlist_jobs` |
 | `find_companies`           | deepseek-flash    | 1–12 per call — grow-the-watchlist judgement; `web_search` (10-use budget) + `fetch_url` available (decides). Merges the former `discovery_search` + `company_suggestions` |
 | `company_basic_info`       | deepseek-flash    | 1–20 per call — judgement + web_search/scrape probe tools (free); high `maxTurns` (giving up early is costly) |
-| `enrich_job`               | deepseek-v4-pro   | scan pass 1 — user-independent enrichment (body → summary + scalars), cached on `Job` |
+| `enrich_job`               | deepseek-flash    | scan pass 1 — user-independent enrichment (body → summary + scalars), cached on `Job` |
 | `scan_job`                 | deepseek-flash    | scan pass 2 — per-user match verdict (summary + thesis → SCANNED / CLOSED) |
 | `pre_scan_job_batch`       | deepseek-flash    | 1–15 per call — PRE_SCAN pt1 (metadata-only bucketing); skipped on cold-start |
 

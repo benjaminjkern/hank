@@ -29,10 +29,11 @@ import type {
 } from "@/server/subagents/lib/types";
 
 // Metadata-grade compression + extraction, not judgement — the summary just has
-// to keep every concrete fact. Even so this stays on pro: tried on flash and
-// REVERTED, because it's self-contained with no verification loop to catch
-// flash's fabrication (pro has minor residual scalar wobble, no fails).
-const MODEL: LlmModel = "deepseek-v4-pro";
+// to keep every concrete fact. On V4.1 Flash (harness 2026-12-21): 5/5 pass,
+// nothing fabricated, at a quarter of pro's cost; pro's own cached output had
+// invented a "Remote (US)" the body never states. The retired V4 Flash DID
+// fabricate here — re-audit before trusting a different flash.
+const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 2048;
 
 // This sub-agent's own output vocabulary, not a product-wide one: nothing
@@ -85,7 +86,7 @@ const COMMIT_ENRICHMENT_SCHEMA: SubAgentOutputSchema = {
       location: {
         type: "string",
         description:
-          "Human-facing location that blends PLACE + WORK ARRANGEMENT — this becomes the `locationAndArrangement` value shown to the user, so ALWAYS fold in the arrangement when the posting states one. MUST reflect the role's actual work arrangement and must NOT over-claim remote. Genuinely doable from anywhere → 'Remote (US)' / 'London or remote (UK)'. HYBRID or tied to an office → name the city + arrangement ('Hybrid (SF)', 'SF or NYC (hybrid)', 'NYC (on-site)', 'Toronto, Canada (on-site, 3 days/week)'); do NOT write 'Remote (US)' for a hybrid/onsite role — that fabricates a remote-from-anywhere arrangement the posting doesn't offer. A confirmed on-site/in-office role → name the city AND say on-site ('Toronto, Canada (on-site)') — do NOT return a bare city for a role the body says is on-site, because a bare city reads as possibly-remote downstream. Office-bound with no remote signal at all → the city ('Bay Area, CA'). Keep this consistent with the remote scalar. Omit only if the posting states no location whatsoever.",
+          "Human-facing location that blends PLACE + WORK ARRANGEMENT — this becomes the `locationAndArrangement` value shown to the user, so ALWAYS fold in the arrangement when the posting states one. MUST reflect the role's actual work arrangement and must NOT over-claim remote. Genuinely doable from anywhere → 'Remote (US)' / 'London or remote (UK)'. HYBRID or tied to an office → name the city + arrangement ('Hybrid (SF)', 'SF or NYC (hybrid)', 'NYC (on-site)', 'Toronto, Canada (hybrid, 3 days/week in office)'); do NOT write 'Remote (US)' for a hybrid/onsite role — that fabricates a remote-from-anywhere arrangement the posting doesn't offer. A confirmed on-site/in-office role → name the city AND say on-site ('Toronto, Canada (on-site)') — do NOT return a bare city for a role the body says is on-site, because a bare city reads as possibly-remote downstream. Office-bound with no remote signal at all → the city ('Bay Area, CA'). Keep this consistent with the remote scalar. Omit only if the posting states no location whatsoever.",
       },
       department: {
         type: "string",
@@ -96,7 +97,7 @@ const COMMIT_ENRICHMENT_SCHEMA: SubAgentOutputSchema = {
         type: "string",
         enum: REMOTE_VALUES as readonly string[] as string[],
         description:
-          "Work arrangement when the posting makes it clear. Omit if ambiguous/unstated.",
+          "Work arrangement when the posting makes it clear: in the office some days a week is 'hybrid', every day is 'onsite'. A tag like #LI-Onsite never overrides what the posting's text says. Omit if ambiguous/unstated.",
       },
       seniorityLevel: {
         type: "string",
@@ -226,7 +227,8 @@ function buildSystemPrompt(): string {
 - comp: copy the figure/range as written. requiredYoE: the minimum the posting requires, as a number. remote: remote/hybrid/onsite only when unambiguous. department: the team/org the role sits in (e.g. "Infrastructure Engineering") when stated.
 - **A location is not a work-arrangement.** When the posting states only a city/location with no remote/hybrid/onsite language, OMIT the remote scalar — do NOT infer "onsite" from the mere presence of a location line. Likewise OMIT employmentType unless the posting actually says "full-time" / "contract" / "part-time" / "internship" — never default to "full-time" because most jobs are.
 - **Company culture copy is NOT a role arrangement — this is the most common remote over-claim.** Statements about the COMPANY ("we're distributed by intention", "remote-first culture", "we hire the best people wherever they are", "globally distributed team", "async by default") describe the org's philosophy, NOT this specific role's work arrangement. They do NOT license \`remote='remote'\` or a "Remote (US)" location. Set remote (and fold "Remote" into the location string) ONLY when the posting states THIS ROLE's arrangement — an explicit line like "This role is fully remote", "Remote (US)", "Hybrid, 3 days in SF", "On-site in NYC", or a structured remote field. If the only remote-sounding language is about the company/culture and the role itself just names a city (or names nothing), OMIT remote and return the plain city. When the role's arrangement is genuinely unstated, omit — never guess it from vibes.
-- **location is \`locationAndArrangement\`: it MUST blend PLACE + WORK ARRANGEMENT — and must not over-claim remote.** This string is shown to the user as the role's location AND read by the downstream geo filter, so a bare city is actively misleading when the body pins the arrangement. ALWAYS fold the arrangement in when the posting states one: doable from anywhere → "Remote (US)", "London or remote (UK)"; HYBRID or tied to an office → city + arrangement ("Hybrid (SF)", "SF or NYC (hybrid)", "NYC (on-site)"); **confirmed ON-SITE/in-office → name the city AND say on-site ("Toronto, Canada (on-site)", "Austin, TX (on-site, 3 days/week)") — do NOT return a bare city for a role the body says is on-site.** NEVER write "Remote (US)" for a hybrid / #LI-Onsite role — that invents a remote-from-anywhere arrangement the posting doesn't offer. Return a plain city ("Bay Area, CA") only when the role is office-bound with genuinely no remote/hybrid/on-site signal at all. Keep this string consistent with the remote scalar you set.
+- **location is \`locationAndArrangement\`: it MUST blend PLACE + WORK ARRANGEMENT — and must not over-claim remote.** This string is shown to the user as the role's location AND read by the downstream geo filter, so a bare city is actively misleading when the body pins the arrangement. ALWAYS fold the arrangement in when the posting states one: doable from anywhere → "Remote (US)", "London or remote (UK)"; HYBRID or tied to an office → city + arrangement ("Hybrid (SF)", "SF or NYC (hybrid)", "NYC (on-site)"); **confirmed ON-SITE/in-office every day → name the city AND say on-site ("Toronto, Canada (on-site)", "Austin, TX (on-site)") — do NOT return a bare city for a role the body says is on-site.** In the office some days a week ("3 days/week", "Mon/Tue/Thu anchor days") is HYBRID, not on-site. NEVER write "Remote (US)" for a hybrid or on-site role — that invents a remote-from-anywhere arrangement the posting doesn't offer. Return a plain city ("Bay Area, CA") only when the role is office-bound with genuinely no remote/hybrid/on-site signal at all. Keep this string consistent with the remote scalar you set.
+- **A recruiter tag is not the arrangement.** Tags like #LI-Onsite, #LI-Hybrid and #LI-Remote are job-board syndication codes, often set wrong. When the posting's own text states the arrangement, that wins — a role described as hybrid with an #LI-Onsite tag is hybrid. Use a tag only when it is the sole arrangement signal in the posting.
 
 # Discipline
 - No candidate references, no "good fit"/"strong match" language — that's a later step's job.
