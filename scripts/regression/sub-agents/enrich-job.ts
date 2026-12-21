@@ -9,6 +9,9 @@
 // job-id churn since the audit hits the same DB the app writes). The sub-agent
 // neither reads the Job nor writes back, so nothing here persists.
 
+// First, so DATABASE_URL is set before the app's own Prisma client is built.
+import "dotenv/config";
+
 import {
   ROLE_ATTR_SELECT,
   roleAttrPairs,

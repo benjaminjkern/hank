@@ -1,4 +1,4 @@
-// Markdown reporting: a per-persona report (thought logs + overall perspective
+// Markdown reporting: a per-persona report (reactions + overall perspective
 // + terse lossless summary + halt callout) and a combined run index.
 
 import { writeFileSync, mkdirSync } from "fs";
@@ -8,6 +8,7 @@ import type { AssertionResult } from "./assertions";
 import type { PersonaRunResult } from "../agent/personaAgent";
 import type {
   CapturedAdminNote,
+  CapturedUsage,
   CompanyScanOutcome,
 } from "../isolation/teardown";
 import type { Persona } from "../personas/types";
@@ -20,7 +21,21 @@ export type PersonaExtras = {
   adminNotes: CapturedAdminNote[];
   assertions: AssertionResult[];
   scanOutcomes: CompanyScanOutcome[];
+  usage: CapturedUsage[];
 };
+
+function usageTable(usage: CapturedUsage[]): string[] {
+  if (usage.length === 0) return ["_no model calls recorded_"];
+  const n = (x: number) => x.toLocaleString("en-US");
+  return [
+    `| Operation | Model | Calls | Input (uncached) | Input (cached) | Output | Cost |`,
+    `|---|---|---:|---:|---:|---:|---:|`,
+    ...usage.map(
+      (u) =>
+        `| ${u.operation} | ${u.model} | ${u.calls} | ${n(u.inputTokens)} | ${n(u.cacheReadInputTokens)} | ${n(u.outputTokens)} | $${u.costUsd.toFixed(4)} |`,
+    ),
+  ];
+}
 
 export function writePersonaReport(
   dir: string,
@@ -54,6 +69,12 @@ export function writePersonaReport(
   for (const a of extras.assertions) {
     lines.push(`- ${a.passed ? "✅" : "❌"} **${a.name}** — ${a.detail}`);
   }
+  lines.push("");
+
+  // What Hank's side of the conversation spent, by operation and model.
+  lines.push(`## Token use (Hank's side)`);
+  lines.push("");
+  lines.push(...usageTable(extras.usage));
   lines.push("");
 
   // Per-company scan triage (prescan-aggressiveness data).
@@ -121,7 +142,7 @@ export function writePersonaReport(
     lines.push(t.perceived);
     lines.push("```");
     lines.push("");
-    lines.push(`**Thoughts:** ${t.thoughts}`);
+    lines.push(`**Reaction:** ${t.reaction}`);
     lines.push("");
     lines.push(`**Action:** ${t.actionResolved}`);
     lines.push("");
@@ -136,6 +157,20 @@ export function writePersonaReport(
   }
 
   writeFileSync(path, lines.join("\n"));
+  // The same numbers as data, for comparing two runs.
+  writeFileSync(
+    join(dir, `${persona.id}.usage.json`),
+    JSON.stringify(
+      {
+        personaId: persona.id,
+        endReason: result.endReason,
+        turns: result.turns.length,
+        usage: extras.usage,
+      },
+      null,
+      2,
+    ),
+  );
   return path;
 }
 

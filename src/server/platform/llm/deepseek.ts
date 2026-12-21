@@ -42,6 +42,14 @@ export function createDeepseekClient(apiKey: string): Anthropic {
 // Monkey-patching `messages` is deliberate: the SDK has no request-body hook,
 // and every call site already goes through the client this factory returns, so
 // patching here fixes them all at one point.
+//
+// Both entry points are patched, and the SDK's `stream` sends its request
+// through `create` on this same object — so a streamed body arrives here twice.
+// The marker is what keeps the defaults from being applied to it a second time;
+// it rides the SDK's own copy of the body (a spread keeps symbol keys) and never
+// reaches the wire (JSON drops them).
+const DEFAULTS_APPLIED = Symbol("deepseekRequestDefaultsApplied");
+
 function withRequestDefaults(client: Anthropic): Anthropic {
   const messages = client.messages as unknown as {
     create: (body: Record<string, unknown>, options?: unknown) => unknown;
@@ -50,9 +58,11 @@ function withRequestDefaults(client: Anthropic): Anthropic {
   const create = messages.create.bind(messages);
   const stream = messages.stream.bind(messages);
 
-  const applyDefaults = (body: Record<string, unknown>) => {
-    const out: Record<string, unknown> = {
+  const applyDefaults = (body: Record<string | symbol, unknown>) => {
+    if (body[DEFAULTS_APPLIED] === true) return body;
+    const out: Record<string | symbol, unknown> = {
       ...body,
+      [DEFAULTS_APPLIED]: true,
       // Forced-schema sub-agents leave it unset → disabled; the main agent sets
       // enabled → kept.
       thinking: body.thinking ?? { type: "disabled" as const },

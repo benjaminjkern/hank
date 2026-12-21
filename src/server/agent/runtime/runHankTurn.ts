@@ -6,7 +6,7 @@
 // rule) and nothing about what he's talking about. The caller supplies the
 // prompt as a BUILDER rather than a string, because what belongs in it can
 // depend on the loaded transcript: this hands back the transcript fact
-// (hasPriorAssistantTurn) and the caller decides what it means. Deciding whether
+// (assistantHasSpoken) and the caller decides what it means. Deciding whether
 // this turn runs the profile-intake body, which companies are switchable, or
 // what gaps to open on is domain work and lives with the domain
 // (procedures/registry/chat/hankTurns.ts). Same for the outcome — this returns
@@ -44,9 +44,10 @@ import type Anthropic from "@anthropic-ai/sdk";
 // transcript fact, not a product one — what to DO with it (Hank's "continuing"
 // banner) is the caller's call.
 export type TranscriptInfo = {
-  // The loaded history already contains at least one assistant turn, i.e. this
-  // isn't the first thing said in the session.
-  hasPriorAssistantTurn: boolean;
+  // Some assistant turn in the loaded history carries text, i.e. the user has
+  // already been said something to. A turn that only called tools hasn't
+  // spoken, so the reply it leads to can still be the first one.
+  assistantHasSpoken: boolean;
 };
 
 export type HankTurnArgs = RunContext & {
@@ -60,13 +61,14 @@ export type HankTurnArgs = RunContext & {
   ) => HankSystemPrompt | Promise<HankSystemPrompt>;
   // Which agent turn this is within the message, for the persisted rows.
   turnIndex: number;
-  // A synthetic user turn to append when the loaded history doesn't already end
-  // with one. Set it ONLY when the turn is supposed to open the conversation
-  // rather than answer something: the API rejects a message list that's empty or
-  // ends on an assistant turn ("the conversation must end with a user message"),
-  // and a cold start is exactly that. Never persisted, so it never shows up in
-  // chat history. Supplying it also bypasses the endsAwaitingUser bail below —
-  // there IS nothing for the user to have answered, which is the point.
+  // The instruction this step opens on, placed at the end of the history as
+  // the user turn Hank answers. Set it ONLY when the turn is supposed to open on
+  // something other than the user's own words: a cold start (the API rejects a
+  // message list that's empty or ends on an assistant turn), a click whose
+  // label alone doesn't say what to do, a procedure handing back to him. Never
+  // persisted, so it never shows up in chat history. Supplying it also bypasses
+  // the endsAwaitingUser bail below — there IS nothing for the user to have
+  // answered, which is the point.
   openingNudge?: string;
   // That same nudge on the step's LATER turns, where there is nothing to append:
   // the history already ends on the tool results Hank is answering. It matters
@@ -99,12 +101,10 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
     unstoredOpening: args.unstoredOpening,
   });
 
-  // A prior loop iteration that emitted a status line leaves the
-  // reloaded history ending on a completed assistant/UI turn with nothing new to
-  // respond to. That's a wait-for-user terminal (and re-invoking on a trailing
-  // assistant is an invalid prefill — DeepSeek v4-pro 400s it, as does
-  // claude-sonnet-4-6 under the provider override), so there's nothing more to
-  // do this turn: stop instead of making the doomed call. loadSessionMessages
+  // A history that ends on a finished reply, or on something the screen showed
+  // and is waiting to have answered, holds nothing new to respond to — and
+  // calling the model on a trailing assistant turn is an invalid prefill, which
+  // DeepSeek 400s. Stop instead of making the doomed call. loadSessionMessages
   // computes this from the RAW rows, because provenance re-roling can move the
   // terminal off the assistant channel — see endsAwaitingUser.
   if (loaded.endsAwaitingUser && !args.openingNudge) {
@@ -112,11 +112,17 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
   }
   const history = applyHistoryCacheMarker(
     args.openingNudge
-      ? ensureEndsWithUser(loaded.messages, args.openingNudge)
+      ? withOpeningNudge(loaded.messages, args.openingNudge)
       : loaded.messages,
   );
   const system = await args.buildSystem({
-    hasPriorAssistantTurn: history.some((m) => m.role === "assistant"),
+    assistantHasSpoken: history.some(
+      (m) =>
+        m.role === "assistant" &&
+        (typeof m.content === "string"
+          ? m.content.trim() !== ""
+          : m.content.some((b) => b.type === "text" && b.text.trim() !== "")),
+    ),
   });
 
   const turn = await runAgentTurn<UiEvent, WidgetKind, ToolResult, Entry>({
@@ -208,14 +214,26 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
   };
 }
 
-// Append a synthetic, NON-persisted user turn so the agent has something to
-// answer. Parenthesized by convention at the call site so the model reads it as
-// a system nudge rather than literal user words to echo.
-function ensureEndsWithUser(
+// End the history on the step's opening instruction: a synthetic, NON-persisted
+// user turn. It joins a user turn that is already last — a click's label, the
+// results of the hand-off that led here — because that turn alone doesn't say
+// what the step is for. Parenthesized by convention at the call site so the
+// model reads it as a system nudge rather than literal user words to echo.
+function withOpeningNudge(
   history: Anthropic.MessageParam[],
   nudge: string,
 ): Anthropic.MessageParam[] {
+  const nudgeBlock: Anthropic.TextBlockParam = { type: "text", text: nudge };
   const last = history[history.length - 1];
-  if (last && last.role === "user") return history;
-  return [...history, { role: "user", content: nudge }];
+  if (last?.role !== "user") {
+    return [...history, { role: "user", content: [nudgeBlock] }];
+  }
+  const said: Anthropic.ContentBlockParam[] =
+    typeof last.content === "string"
+      ? [{ type: "text", text: last.content }]
+      : last.content;
+  return [
+    ...history.slice(0, -1),
+    { role: "user", content: [...said, nudgeBlock] },
+  ];
 }

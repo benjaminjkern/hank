@@ -7,8 +7,10 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { resolveAnthropicApiKey } from "@/server/platform/llm/resolveAnthropicKey";
 import { recordUsage } from "@/server/platform/runs/usage";
+import { truncate } from "@/shared/utils/text";
 
 import { getGraderClient, graderBackend } from "../../../lib/graderLlm";
+import { UNOPENED_PANEL } from "../driver/panelState";
 import { driveTurn, type VisibleTurn } from "../driver/turnDriver";
 
 import { perceive } from "./perception";
@@ -25,7 +27,7 @@ import type { SpendAccountant } from "../lib/spend";
 import type { Persona } from "../personas/types";
 
 export const PERSONA_MODEL = "claude-opus-5-5";
-// Generous so a verbose 'thoughts' field plus the action/assessment/halt
+// Generous so a verbose 'reaction' field plus the action/assessment/halt
 // fields never truncate mid-JSON (which would drop required fields). Opus 5.5
 // always thinks, and that thinking counts against this cap too.
 const MAX_TOKENS = 16000;
@@ -34,7 +36,7 @@ export type TurnRecord = {
   turn: number;
   perceived: string;
   harnessFlags: string[];
-  thoughts: string;
+  reaction: string;
   action: {
     type: string;
     message?: string;
@@ -76,7 +78,8 @@ function buildSystem(persona: Persona): string {
     persona.constraints.map((c) => `- ${c}`).join("\n"),
     ``,
     `# Ground rules`,
-    `- You can only see what's on screen: the assistant's chat replies, any on-screen control/form (shown to you as text), and a one-line hint about what's in the side panel. React only to what you actually see.`,
+    `- You can only see what's on screen: the assistant's chat replies, any on-screen control/form (shown to you as text), and the side panel next to the chat (also shown as text: sometimes one line naming the page that's open, sometimes a list you can read). React only to what you actually see.`,
+    `- A list in the side panel — companies with checkboxes, roles sorted into groups, an application's answers — is part of the screen. Read it like a user would. You respond to it by typing in the chat (which ones you want, which you don't, a question about one, or that it looks good); that is a normal send_message.`,
     `- Behave like a real person, NOT a patient power user. Don't do the assistant's job for it, don't smooth over problems, and don't invent workarounds it didn't offer. If it's slow, repetitive, confusing, or won't let you do the simple thing you asked, get annoyed and push back — and if it's bad enough, give up (halt).`,
     `- NORMAL on-screen furniture (NOT bugs): a small "(Hank worked on: …)" line and short "· …" status lines — every user sees these; largely ignore them.`,
     `- A genuine problem worth flagging is developer jargon inside the assistant's actual CHAT SENTENCES to you — status codes, internal feature/mode names, file paths, or made-up implementation phrases like "enrichment cycle". The tool/status furniture above does NOT count.`,
@@ -85,7 +88,7 @@ function buildSystem(persona: Persona): string {
     `    2. Type into its text field if it has one — set widgetNote along with your selection.`,
     `    3. Ignore it and just type a normal message — actionType="send_message" (this dismisses the control, like typing instead of clicking).`,
     `   When there's no control on screen, send_message is your only action. Use whichever a real person would — usually the on-screen control when it does what you want.`,
-    `- Think out loud every turn in 'thoughts': what you see, how it lands, what you'll do next.`,
+    `- Every turn, give your reaction in 'reaction', in character: what you see, how it lands, what you'll do next.`,
     `- Set goalProgress honestly. "achieved" once you've actually gotten what you came for (that ends the session). "blocked" when you're stuck and can't make progress.`,
     ``,
     `# When to HALT (stops the whole test so the issue gets fixed)`,
@@ -145,7 +148,13 @@ export async function runPersona(args: {
   // Drive Hank's real cold-start (empty first message) so the persona sees
   // Hank's actual opening — its greeting and, once onboarding completes, the
   // real widgets it can press — rather than a synthetic stand-in.
-  let visible = await driveTurn({ userId, sessionId, userMessage: "", signal });
+  let visible = await driveTurn({
+    userId,
+    sessionId,
+    userMessage: "",
+    panel: UNOPENED_PANEL,
+    signal,
+  });
   let perceived = perceive(visible, 0);
   let lastRendered: RenderedWidget | null = visible.widget?.rendered ?? null;
 
@@ -224,8 +233,12 @@ export async function runPersona(args: {
     );
     const toolUseId = lastToolUseId(turnMsg, "persona_turn");
     if (!rawInput || !toolUseId) {
+      const replied = turnMsg.content
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join(" ")
+        .trim();
       result.endReason = "error";
-      result.error = `persona model did not emit a usable persona_turn tool call (stop_reason=${turnMsg.stop_reason})`;
+      result.error = `persona model did not emit a usable persona_turn tool call (stop_reason=${turnMsg.stop_reason}); it replied: ${replied ? truncate(replied, 600) : "(nothing)"}`;
       break;
     }
     // Defensive coercion: if the model truncated (stop_reason=max_tokens) the
@@ -233,7 +246,7 @@ export async function runPersona(args: {
     // crash the run; note it so it shows up in the report.
     const truncated = turnMsg.stop_reason === "max_tokens";
     const input: PersonaTurnInput = {
-      thoughts: rawInput.thoughts ?? "(no thoughts recorded)",
+      reaction: rawInput.reaction ?? "(no reaction recorded)",
       actionType: rawInput.actionType ?? "send_message",
       message: rawInput.message,
       optionRef: rawInput.optionRef,
@@ -287,7 +300,7 @@ export async function runPersona(args: {
       turn: turnNo,
       perceived: perceived.text,
       harnessFlags: perceived.harnessFlags,
-      thoughts: input.thoughts,
+      reaction: input.reaction,
       action: {
         type: input.actionType,
         message: input.message,
@@ -358,6 +371,7 @@ export async function runPersona(args: {
       userId,
       sessionId,
       userMessage: userMessage as string,
+      panel: visible.panel,
       signal,
     });
     await spend.syncHankCost([userId]);

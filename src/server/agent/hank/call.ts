@@ -8,21 +8,24 @@ import type { Reasoning } from "@/server/platform/llm/reasoning";
 
 // The model the main chat agent runs on.
 //
-// Core Hank stays on pro. qa-audit (2026-06-19) showed flash restarts the
-// conversation from scratch (re-greets + re-asks already-answered onboarding)
-// ~1/3 of the time when runWhatsNext re-enters profile intake mid-session — a
-// severe contradiction-class halt on the central chat surface. Two prompt fixes
-// (the "Continue the conversation" preamble rule + the mid-conversation banner
-// in hank/system.ts) cut it from ~100% to ~33% but couldn't eliminate it: flash
-// has no self-verification loop to catch "I just restarted." Pro is clean 1/1
-// and never exhibits the failure. The prompt fixes are KEPT (correct regardless
-// of model, and they help pro too). This is the one call where flash's
-// coherence gap is unfixable by prompt.
+// Audited against `deepseek-flash` on the persona harness (2026-12-21, seven
+// personas, one conversation each per model): pro finished 6 of 7 without a
+// halt and had 1 stalled turn; flash finished 4 of 7 and had 12. Flash's own
+// calls cost under a quarter of pro's per turn, but it starts role searches
+// nobody asked for, and the sub-agent work behind them leaves the whole
+// conversation at a little over half pro's cost — about the same per
+// conversation that worked. Flash's misses are judgement, not coherence: it
+// searches across companies when the user named theirs, and it says it is
+// opening something and ends the turn without calling the tool. Neither model
+// restarted a conversation.
 export const HANK_MODEL: LlmModel = "deepseek-v4-pro";
 
-// Cap on assistant response tokens per turn. Must stay above the thinking budget
-// below — the API requires max_tokens > budget_tokens, strictly.
-export const HANK_MAX_TOKENS = 8192;
+// Cap on assistant response tokens per turn, before the doubling DeepSeek's
+// client applies (platform/llm/deepseek.ts). Sized for the turn that writes
+// several long tool calls at once, which runs past 20k output tokens; a cap
+// hit mid-tool-call loses the call. Must stay above the thinking budget below —
+// the API requires max_tokens > budget_tokens, strictly.
+export const HANK_MAX_TOKENS = 16384;
 
 // Hank is the ONE agent that gets real extended thinking, because he's the one
 // call that never forces a tool_choice — thinking is incompatible with forcing,

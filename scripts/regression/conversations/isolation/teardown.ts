@@ -32,6 +32,48 @@ export type CapturedAdminNote = {
   occurrenceCount: number;
 };
 
+// What one operation spent on one model across a persona's whole conversation.
+// `inputTokens` are the uncached ones; cache reads are counted apart, as they
+// are priced apart.
+export type CapturedUsage = {
+  operation: string;
+  model: string;
+  calls: number;
+  inputTokens: number;
+  cacheReadInputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+};
+
+// Snapshot the persona's token use BEFORE teardown deletes the rows — it is the
+// only record of what the conversation cost. Tokens are kept beside the stamped
+// dollars because dollars depend on the hour a call ran (DeepSeek's peak
+// pricing), so two runs compare on tokens.
+export async function captureUsage(userId: string): Promise<CapturedUsage[]> {
+  const groups = await prisma.tokenUsage.groupBy({
+    by: ["operation", "model"],
+    where: { userId, operation: { not: "qa_audit_persona" } },
+    _count: { _all: true },
+    _sum: {
+      inputTokens: true,
+      cacheReadInputTokens: true,
+      outputTokens: true,
+      costUsd: true,
+    },
+  });
+  return groups
+    .map((g) => ({
+      operation: g.operation,
+      model: g.model,
+      calls: g._count._all,
+      inputTokens: g._sum.inputTokens ?? 0,
+      cacheReadInputTokens: g._sum.cacheReadInputTokens ?? 0,
+      outputTokens: g._sum.outputTokens ?? 0,
+      costUsd: g._sum.costUsd ?? 0,
+    }))
+    .sort((a, b) => b.costUsd - a.costUsd);
+}
+
 // Snapshot any AdminNote rows raised for this persona BEFORE teardown deletes
 // them, so the persona report can surface them.
 export async function captureAdminNotes(
