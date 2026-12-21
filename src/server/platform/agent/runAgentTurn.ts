@@ -363,7 +363,7 @@ export async function runAgentTurn<
         }
         if (queued !== undefined || queuedHere !== undefined) {
           throw new HandoffConflictError(
-            "something was already handed off this turn — one hand-off per turn. Tell the user what's happening; they can ask for the rest next.",
+            "something was already handed off this turn, and a turn hands off once — this one did not run. When you next speak, say so and do it then if they still want it.",
           );
         }
         queuedHere = { next };

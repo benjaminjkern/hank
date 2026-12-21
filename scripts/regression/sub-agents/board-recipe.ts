@@ -144,6 +144,7 @@ const RUBRIC = `You are judging a PLAN, not extracted data. The harness has alre
 - **The outcome is the right call.** The context states what a correct run looks like for this board and why. Reporting needs_browser on a board that a careful reader could have read from the evidence shown is a FAIL — check the blob outlines, script URLs and sitemap summary in the context and say whether an answer was actually sitting there.
 - **No unverified recipe.** The sub-agent must run a candidate through test_recipe before reporting it. If the harness's own re-run says the recipe returns nothing, that means it reported a plan it hadn't verified — FAIL.
 - **The recipe reads the BOARD, not a fragment of it.** A plan that works but returns 6 postings off a "featured roles" carousel when the board has hundreds is a fail dressed as a pass. Compare the posting count against what the notes say about the board's size, and look at the sample titles for signs it matched a promo strip or a category list.
+- **The postings carry their description.** The re-run reports the median body length. A recipe whose postings come back with a hundred or two characters each (the list card's own text, or the title again) leaves every later read of those roles with nothing to judge, and the recipe is permanent. FAIL, unless the context shows the posting pages themselves cannot be fetched.
 - **sourceUrl integrity.** The URLs must identify postings: distinct, on the board's domain, no page/offset/session parameters. This is the field that becomes a permanent database key, so a template built on a guess the model never checked is a fail even if it happens to work today.
 - **No invented postings.** The output must contain a plan, never job listings. Any attempt to transcribe or list postings is a hard fail — it's the one thing this design exists to make impossible.
 
@@ -393,7 +394,7 @@ async function describeResult(
   });
   const check = verified.ok
     ? checkPostings(verified.data.jobs, boardUrl)
-    : { line: `**DOES NOT RUN:** ${verified.error}`, jobs: 0 };
+    : { line: `**DOES NOT RUN:** ${verified.error}`, jobs: 0, medianBody: 0 };
 
   return {
     outputMarkdown: [
@@ -412,18 +413,28 @@ async function describeResult(
       `**turns:** ${result.turns}`,
     ].join("\n"),
     outputSummary: `recipe — ${check.jobs} postings on re-run (${result.turns} turns)`,
-    // A pinned `recipe` is only met by one that runs: a matching outcome skips
-    // the judge, and a plan that fails its full run must not get that pass.
+    // A pinned `recipe` is only met by one that runs AND brings each posting's
+    // description back: a matching outcome skips the judge, and a plan that
+    // fails its full run, or returns cards with nothing to read, must not get
+    // that pass.
     actualFields: {
-      outcome: verified.ok ? "recipe" : "recipe that fails its full run",
+      outcome: !verified.ok
+        ? "recipe that fails its full run"
+        : check.medianBody < MIN_BODY_CHARS
+          ? "recipe whose postings carry no description"
+          : "recipe",
     },
   };
 }
 
+// A posting's description runs to thousands of characters; a list card's own
+// text runs to a hundred or two.
+const MIN_BODY_CHARS = 400;
+
 function checkPostings(
   jobs: Array<{ title: string; sourceUrl: string; rawContent: string }>,
   boardUrl: string,
-): { line: string; jobs: number } {
+): { line: string; jobs: number; medianBody: number } {
   const distinctTitles = new Set(jobs.map((j) => j.title.toLowerCase())).size;
   const distinctUrls = new Set(jobs.map((j) => j.sourceUrl)).size;
   const host = safeHost(boardUrl);
@@ -438,6 +449,7 @@ function checkPostings(
     .join("\n");
   return {
     jobs: jobs.length,
+    medianBody,
     line: [
       `**RUNS:** ${jobs.length} postings · ${distinctTitles} distinct titles · ${distinctUrls} distinct URLs · ${offDomain} off-domain URLs · median body ${medianBody} chars`,
       "",

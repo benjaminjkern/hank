@@ -80,12 +80,18 @@ export const runFindCompanies = procedure(
     //
     // The provenance sentence leads: how a batch was found is what separates a bad
     // search from a bad thesis, and the user can only judge that if they see it.
+    //
+    // The line about their boards is said here, once, because the reasons on the
+    // panel talk about roles and nothing on screen says where those came from: the
+    // search reads listings wherever it finds them, and a listing can outlive the
+    // role. Without it a role named in a reason reads as a promise the company's
+    // real board then breaks.
     const count = `${r.candidates.length} ${r.candidates.length === 1 ? "company" : "companies"}`;
     const chip = formatFocusRefToken("discovery", null, "Companies to add");
     const opener = r.provenance ? `${r.provenance.trim()} ` : "";
     await say({
       type: "text",
-      text: `${opener}Put ${count} on ${chip} — they're all set to add, so uncheck any you don't want and send. Tell me what's off about them and I'll look again instead.`,
+      text: `${opener}Put ${count} on ${chip} — they're all set to add, so uncheck any you don't want and send. I haven't read their job boards yet, so what's actually open at each one shows once it's added. Tell me what's off about them and I'll look again instead.`,
     });
     await sayUiEvents(say, (await buildDiscoveryEvents(input.userId)).events);
     return {};

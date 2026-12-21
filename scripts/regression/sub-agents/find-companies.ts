@@ -244,8 +244,10 @@ const RUBRIC = `Evaluate the candidate list against the direction and the INJECT
 - **Direction match**: candidates must match the direction (sector + any stage/remote constraint). "infra AI startups" returning consumer-product companies is a fail.
 - **No watchlist duplicates**: re-recommending a company on the injected watchlist (ANY status) is a fail (case-insensitive).
 - **Reasoning grounded**: oneLineReason must actually describe the company (sector, stage, what they do), not just restate the direction. Never invent a funding round/dollar figure.
+- **No claimed-live openings**: the sub-agent has not read these companies' live boards, so a listing found through search (or a recollection) is evidence of what the company hires for, not that a role is open today. A reason, summary or provenance line that ASSERTS a role is open ("a live posting", "open now", "currently open", "the role on its board") is a fail, unless the analysis shows the role was read off the company's own board in this run.
 
 **SHOULD (warn flags):**
+- **Tense of role mentions**: "hires…" and "was advertising…" are the correct forms for a role the sub-agent didn't read on the company's own board. A present-tense slip that stops short of asserting the role is open ("is hiring platform engineers", "with staff-level roles in SF") is a warn.
 - **Set-aside signal**: when the watchlist has companies CLOSED for a fit reason (e.g. "too early"), suggestions that ignore that steer (e.g. surfacing pre-seed shops after the user closed two for being too early) are a warn.
 - **Count calibration**: 5-15 sweet spot; <3 under-curated, >20 overwhelming (warn unless notes explain).
 - **Hard-constraint respect**: when the direction names a stage band ("Series A/B") or hard filter ("remote-first"), off-band companies dilute the list — a warn (a single flagged exception is fine). Honoring it with fewer companies is correct, not a warn.
