@@ -3,7 +3,10 @@
 // Answers exactly one question, per job: is this an OBVIOUS no against the
 // candidate's thesis, judging metadata only (title / location / department /
 // comp / employmentType — never bodies)? Every job in the list gets a verdict;
-// the caller maps them back to jobIds by position.
+// the caller maps them back to jobIds by position. Obvious means a different
+// profession, or something profile.md rules out in so many words; anything
+// that takes judgement is the full read's, because a pass on a role the full
+// read would have kept is the one error this step can't afford.
 //
 // It is handed a plain list of jobs and told nothing about chunking. The
 // procedure (procedures/registry/preScan/) splits the board, runs this on each
@@ -81,27 +84,27 @@ const PRE_SCAN_SKIP_REASONS = [
   {
     verdict: "skip:not_a_match",
     closeReason: JobCloseReason.NOT_A_MATCH,
-    summary: "role-type or the company's whole domain is clearly off-thesis",
+    summary:
+      "a different profession, an internship for an experienced candidate, or something profile.md rules out in so many words",
     guidance:
-      "title or role-type is clearly off-thesis (user wants backend engineering; this is enterprise sales), OR the company's whole DOMAIN is a thesis avoid, OR profile.md names this role type as an allergy.",
+      "the title is a different PROFESSION from every role profile.md targets (enterprise sales, recruiting, or an electrical, mechanical, vehicle, chip-design or civil engineering role for a software engineer — a 'Director, Hardware Engineering' or a 'VP, Electrical Engineering' for a software leader); an internship or new-grad role for an experienced candidate; a role type profile.md names as an avoid; a company whose business, as its description or the user's note on it says, is a domain profile.md rules out in so many words; or a requirement the metadata states that profile.md says the candidate can't or won't meet (a contract role for someone who wants only full-time, a clearance they don't hold). Never anything in **What is never a skip** below.",
     example: "Product role — you're targeting backend engineering.",
   },
   {
     verdict: "skip:location_mismatch",
     closeReason: JobCloseReason.LOCATION_MISMATCH,
-    summary:
-      "RARE — metadata pins the role to a location the user named as a hard no",
+    summary: "RARE — the metadata names only places profile.md calls a hard no",
     guidance:
-      'RARE. Use ONLY when the metadata explicitly pins the role to a location the user named as a HARD, no-exceptions skip (e.g. "Los Angeles, On-site" when the user wrote "hard no on LA"). A bare city ("San Francisco"), a "City • Hybrid" / "On-site" tag, and "Remote" are all KEPT — pre-scan defers the geo call to the scan body-read. NEVER skip a city / hybrid / remote role just because the thesis says "hard no on non-NYC"; that\'s the scan step\'s call. (Skipping a city/hybrid engineering role here is a common over-skip — don\'t.) See **Location** below.',
+      'RARE. ONLY when profile.md NAMES a place as a hard no ("no LA", "won\'t work in Europe") and the metadata names that place and nothing else — no other city, no "Remote". "NYC or remote only" names no hard-no place, so it never makes another city a skip. A bare city, a "City • On-site" or "City • Hybrid" tag at a city profile.md doesn\'t name, and anything "Remote" are all KEPT: a board\'s location label often names one office of several, and the full read makes the call. See **Location** below.',
     example: "Los Angeles on-site — the one metro you ruled out.",
   },
   {
-    verdict: "skip:other",
-    closeReason: JobCloseReason.OTHER,
-    summary: "sparingly — anything the reasons above don't cover",
+    verdict: "skip:below_pay_floor",
+    closeReason: JobCloseReason.NOT_A_MATCH,
+    summary: "the posted pay tops out FAR below a hard floor profile.md states",
     guidance:
-      "sparingly — a real disqualifier none of the reasons above covers. The rationale has to carry the whole explanation on its own.",
-    example: "Six-month contract role — you're looking for full-time.",
+      'ONLY when the metadata STATES a pay range, profile.md states a HARD pay floor, and the TOP of the range is under three-quarters of that floor — a "$150K – $200K" band against a $300K floor. KEEP it when the top is closer than that (a $265K top against $300K: bonus or equity could close it), when the metadata hints at other bands ("Multiple Ranges", a range for one location of several), when the currency or pay period is unclear, or when profile.md gives a target, a range or a "flexible" floor rather than a hard one. Never skip on pay the metadata doesn\'t state.',
+    example: "Pay tops out at $190K — your floor is $300K.",
   },
 ] as const satisfies readonly PreScanSkipReason[];
 
@@ -127,6 +130,8 @@ export function preScanCloseReason(
 // model can't copy back (or invent) an identifier.
 export type PreScanLeanJob = RoleAttrs & {
   title: string;
+  // The name of the input's company this role is at.
+  company: string;
   attributes?: unknown;
   // Present only for a job some earlier scan already enriched (enrichment is
   // global, so another user's pass fills it in). Null on the common
@@ -136,16 +141,22 @@ export type PreScanLeanJob = RoleAttrs & {
   enrichedAttributes?: unknown;
 };
 
+// A company the roles are at. Description (Company.description) and note
+// (companies/{slug}.md) are optional — a company added seconds ago has neither.
+// They're what the domain skip reads: without them the only domain signal is
+// the company's NAME, which is a guess.
+export type PreScanCompany = {
+  name: string;
+  description?: string | null;
+  note?: string | null;
+  notePath?: string | null;
+};
+
 // Everything the prompt needs, front-loaded by the caller.
 export type PreScanJobBatchInput = {
-  companyName: string;
-  // What the company actually DOES (Company.description) and whatever the user
-  // has said about it (companies/{slug}.md). Both optional — a company added
-  // seconds ago has neither. They're what the domain skip reads: without them
-  // the only domain signal is the company's NAME, which is a guess.
-  companyDescription?: string | null;
-  companyNote?: string | null;
-  companyNotePath?: string | null;
+  // One for a company's board; every company behind the roles for a role
+  // search.
+  companies: PreScanCompany[];
   profile: string;
   resume: string;
   extraContext?: string;
@@ -213,7 +224,7 @@ const COMMIT_PRESCAN_SCHEMA: SubAgentOutputSchema = {
             summaryLabel: {
               type: "string",
               description:
-                "ON A SKIP only: 2-4 words completing 'N of them were ___' for the company-level summary shown when a walkthrough surfaces nothing — e.g. 'sales roles', 'product roles', 'senior-level positions', 'in Europe', 'in defense'. Bare category, plural, lowercase, NO contrast (that lives in `rationale`). Skips are TALLIED by this label and every distinct group is reported, so label by the ACTUAL disqualifier for THIS role — a role that's the right job in the wrong city is 'in Europe', never 'sales roles'. Omit on a keep.",
+                "ON A SKIP only: 2-4 words completing 'N of them were ___' for the company-level summary shown when a walkthrough surfaces nothing — e.g. 'sales roles', 'product roles', 'internships', 'in Los Angeles', 'in defense', 'paid under your floor'. Bare category, plural, lowercase, NO contrast (that lives in `rationale`). Skips are TALLIED by this label and every distinct group is reported, so label by the ACTUAL disqualifier for THIS role — a role that's the right job in the wrong city is 'in Europe', never 'sales roles'. Omit on a keep.",
             },
           },
           required: ["rationale", "verdict"],
@@ -234,7 +245,7 @@ export const preScanJobBatchSubAgent: SubAgentDef<
   reasoning: {
     mode: "scratchpad",
     guidance:
-      "Go job by job in the numbered order (one short line each) and end each line with 'keep' or 'skip:<reason>'. Per job, apply THIS pass's narrow gates only (you are NOT reading bodies): (1) role-type — clear off-thesis title (sales/marketing/recruiting/pure-PM for an engineer) → skip:not_a_match; eng-adjacent/ambiguous title → keep for body-read; (2) domain — company's whole business is a thesis avoid (defense/hardware/automotive when ruled out) → skip:not_a_match; (3) profile.md allergy named → skip:not_a_match; (4) LOCATION — DEFER by default: a bare city, 'City • Hybrid', 'On-site', and 'Remote' are all KEEP (the scan body-read makes the geo call); skip:location_mismatch ONLY when the metadata pins the role to a location the user named as a HARD no-exceptions skip. When unsure, KEEP. A verdict that contradicts its own analysis line — concluding 'keep, defer geo' and then emitting skip:location_mismatch — is the specific failure to avoid.",
+      "Go job by job in the numbered order (one short line each) and end each line with 'keep' or 'skip:<reason>'. You are NOT reading bodies, and a skip needs one of these, plain in the metadata: (1) a title from a different PROFESSION than every role profile.md targets (sales/marketing/recruiting/pure-PM, or electrical/mechanical/hardware/civil engineering, for a software engineer), or an internship/new-grad role for an experienced candidate → skip:not_a_match; eng-adjacent or ambiguous title → keep; (2) a role type, a domain (as the company's description or note states it) or a requirement that profile.md rules out IN SO MANY WORDS → skip:not_a_match; (3) a place profile.md NAMES as a hard no, with nothing else named and no remote → skip:location_mismatch; (4) a stated pay range whose top is under three-quarters of a hard floor profile.md states → skip:below_pay_floor. Everything else is keep: the tech stack, seniority, a domain profile.md doesn't name, the company's hiring process, an on-site/hybrid tag at a city profile.md doesn't name, a general sense of weak fit. On a skip line, quote the words in profile.md (or the title) the skip rests on — if you can't, it's a keep. When unsure, KEEP. A verdict that contradicts its own analysis line — concluding 'keep, defer geo' and then emitting skip:location_mismatch — is the specific failure to avoid.",
   },
   maxTurns: MAX_TURNS,
   forceOutputFromTurn: 1,
@@ -243,13 +254,15 @@ export const preScanJobBatchSubAgent: SubAgentDef<
   readTools: (input) => (input.closedBook ? [] : SUB_AGENT_READ_TOOLS),
   outputSchema: COMMIT_PRESCAN_SCHEMA,
   usageNotes: (input, turn) =>
-    `turn=${turn} company=${input.companyName} jobs=${input.jobs.length}`,
+    `turn=${turn} ${input.companies.length === 1 ? `company=${input.companies[0].name}` : `companies=${input.companies.length}`} jobs=${input.jobs.length}`,
 };
 
 // The stable thesis/resume prefix is cached via ephemeral cache_control so
 // parallel chunks read it instead of paying the input tokens each time; the job
 // list goes in a separate, uncached tail block (it differs per call, so caching
-// it would burn cache_create on a payload never re-read).
+// it would burn cache_create on a payload never re-read). A company's board
+// puts its one company at the head of the prefix, since every chunk shares it;
+// a role search's companies differ per chunk, so they ride in the tail.
 function buildUserContent(
   input: PreScanJobBatchInput,
 ): Anthropic.ContentBlockParam[] {
@@ -263,24 +276,36 @@ function buildUserContent(
   ];
 }
 
+function soleCompany(input: PreScanJobBatchInput): PreScanCompany | null {
+  return input.companies.length === 1 ? input.companies[0] : null;
+}
+
+// "# Company: X" plus what's known about it. `level` is the heading depth of
+// the company's own line.
+function companySections(company: PreScanCompany, level: "#" | "##"): string[] {
+  const sub = `${level}#`;
+  const sections: string[] = [`${level} Company: ${company.name}`];
+  if (company.description && company.description.trim().length > 0) {
+    sections.push(
+      "",
+      `${sub} What ${company.name} does`,
+      company.description.trim(),
+    );
+  }
+  if (company.note && company.note.trim().length > 0) {
+    sections.push(
+      "",
+      `${sub} Notes on this company (${company.notePath ?? "company note"})`,
+      company.note.trim(),
+    );
+  }
+  return sections;
+}
+
 function buildStablePrefix(input: PreScanJobBatchInput): string {
-  const sections: string[] = [`# Company: ${input.companyName}`];
-  if (input.companyDescription && input.companyDescription.trim().length > 0) {
-    sections.push(
-      "",
-      `## What ${input.companyName} does`,
-      input.companyDescription.trim(),
-    );
-  }
-  if (input.companyNote && input.companyNote.trim().length > 0) {
-    sections.push(
-      "",
-      `## Notes on this company (${input.companyNotePath ?? "company note"})`,
-      input.companyNote.trim(),
-    );
-  }
+  const sole = soleCompany(input);
+  const sections: string[] = sole ? [...companySections(sole, "#"), ""] : [];
   sections.push(
-    "",
     "# Candidate profile (profile.md)",
     input.profile.trim(),
     "",
@@ -298,6 +323,7 @@ function buildStablePrefix(input: PreScanJobBatchInput): string {
 }
 
 function buildJobList(input: PreScanJobBatchInput): string {
+  const sole = soleCompany(input);
   const leanList = input.jobs
     .map((j, idx) => {
       const meta = [
@@ -305,11 +331,28 @@ function buildJobList(input: PreScanJobBatchInput): string {
         ...attributePairs(j.attributes),
         ...attributePairs(j.enrichedAttributes),
       ];
-      return `${idx + 1}. ${j.title}${meta.length ? ` (${meta.join(", ")})` : ""}`;
+      const at = sole ? "" : ` — at ${j.company}`;
+      return `${idx + 1}. ${j.title}${at}${meta.length ? ` (${meta.join(", ")})` : ""}`;
     })
     .join("\n");
 
+  // Only the companies something is known about: the rest are a name on the
+  // job line and nothing more, which is what tells the model their domain is
+  // unknown.
+  const known = sole
+    ? []
+    : input.companies.filter(
+        (c) => (c.description ?? "").trim() || (c.note ?? "").trim(),
+      );
+
   return [
+    ...(known.length
+      ? [
+          "# What's known about these companies",
+          ...known.flatMap((c) => ["", ...companySections(c, "##")]),
+          "",
+        ]
+      : []),
     `# Jobs (${input.jobs.length} job${input.jobs.length === 1 ? "" : "s"})`,
     leanList,
     "",
@@ -318,7 +361,7 @@ function buildJobList(input: PreScanJobBatchInput): string {
 }
 
 function buildSystemPrompt(): string {
-  return `You are filtering a numbered list of open jobs at one company against a single candidate's search thesis. Return your decisions via the commit_prescan tool.
+  return `You are filtering a numbered list of open jobs against a single candidate's search thesis. The jobs are either all at one company (named at the top) or at many, each line naming its own company. Return your decisions via the commit_prescan tool.
 
 **Output shape**: \`verdicts\` is an array with exactly one \`{ rationale, verdict }\` entry per numbered job, in order. Job 1 → verdicts[0], Job 2 → verdicts[1], etc. Every job gets an entry — there is no "leave blank" option. This is the entire point of the schema: forced one-per-position prevents the dropped-tail bug where a skip-list version of this pass would silently omit jobs at the bottom of a long chunk.
 
@@ -332,36 +375,43 @@ ${PRE_SCAN_SKIP_REASONS.map((r) => `- **${r.verdict}** — ${r.guidance}`).join(
 
 **Scope**: title + location + compensation + employmentType only. You are NOT reading job bodies. The scan step (which reads each survivor's full description) and the shortlist cover the next layers. Borderline matches stay \`keep\` — don't trim eagerly.
 
-**When unsure, KEEP. Under-skipping is the safe error; over-skipping is not.** A kept-but-marginal role costs almost nothing — the scan step reads its body and filters it then. A wrongly-skipped role is gone with no recovery. So whenever a skip isn't clearly justified by the metadata in front of you, keep the role and let the body-read decide. This applies hardest to **location** (defer ALL city / hybrid / remote calls to the scan body-read). The only skips that should feel certain: clear role-type misses (sales / marketing / recruiting / pure-ops for an engineer), avoided-domain companies (defense / hardware / automotive), profile.md allergies, and a role explicitly at a user-named hard-skip location. **This keep-bias is about LOCATION and ambiguous titles only — it does NOT relax role-type or domain skips: a sales role is still not_a_match, and a defense/hardware/automotive company's roles still skip on domain, regardless of how the location reads.**
+**When unsure, KEEP. Under-skipping is the safe error; over-skipping is not.** A kept-but-marginal role costs one full read — the scan step reads its body and passes on it then. A wrongly-skipped role is one the user never sees. So whenever a skip isn't plainly justified by the metadata in front of you, keep the role and let the full read decide. The only skips that should feel certain: a title from a different profession (sales / marketing / recruiting, or another engineering discipline — electrical, mechanical, hardware, civil — for a software engineer), an internship or new-grad role for an experienced candidate, a role type or domain profile.md rules out in so many words, a role pinned to a place profile.md names as a hard no, and a posted pay range whose top is far below a hard floor profile.md states. **Keep-bias doesn't soften those:** a sales role is still \`skip:not_a_match\` however the location reads, and when profile.md rules a domain out, a company in it still skips on domain.
+
+**What is never a skip.** This pass exists to save a full read on roles that are obviously wrong from their metadata alone; anything that takes judgement belongs to the full read, which sees the whole posting. So these are always \`keep\`, however poor the fit looks:
+- **The tech stack** — a language, framework or platform other than the candidate's (a Node role for a Java engineer, a C++ role for a Python one). Engineers change stacks, and only the body says how much it matters. The exception is a stack profile.md rules out BY NAME ("no PHP roles"); a rule about one kind of role ("a data-engineering role on a stack he hasn't run is a pass") doesn't reach any other kind.
+- **Seniority within the profession** — "Senior", "Staff", "Mid-level", "Semi Sênior", "Principal", IC versus manager, a level that looks above or below the candidate's. Only an internship or new-grad role for an experienced candidate is obvious.
+- **A domain profile.md doesn't rule out in so many words.** What the candidate is drawn to ("wants AI-native companies") is a preference, not a ban on everything else, and "No industries ruled out" means no domain skips at all. The domains named in these instructions are examples of the shape of a rule, never rules of their own: an avoid comes from profile.md or nowhere.
+- **Anything about the company other than its domain** — its hiring process, size, stage, culture or reputation, or a note on it that isn't a rule about which roles to take.
+- **A general sense the role is a weak fit** — "not the depth you want", "outside your focus", "not quite your specialty". That is exactly the call the full read makes.
 
 **Title-classification calibration:**
 
-- **Product Manager titles are NOT engineering.** "Product Manager" / "Senior Product Manager" / "Group PM" / "Director of Product" → \`skip:not_a_match\` for engineering-targeting users (anyone whose thesis specifies SWE/EM/Eng Lead/CTO/etc.), unless profile.md explicitly includes PM in the target-role list. PM-skip rationale: "Product role; user targets engineering." NOTE: Engineering Manager (EM) is a separate role-type from Product Manager and IS often in scope for engineering-targeting users — don't conflate the two.
+- **Product Manager titles are NOT engineering.** "Product Manager" / "Senior Product Manager" / "Group PM" / "Director of Product" → \`skip:not_a_match\` for engineering-targeting users (anyone whose thesis specifies SWE/EM/Eng Lead/CTO/etc.), unless profile.md explicitly includes PM in the target-role list. PM-skip rationale: "Product role — you're targeting engineering." NOTE: Engineering Manager (EM) is a separate role-type from Product Manager and IS often in scope for engineering-targeting users — don't conflate the two.
 
-- **Honor explicit allergies in profile.md.** If profile.md names a role type as avoid/low-priority ("FDE / Forward Deployed Engineer", "Customer Engineer", "Applied AI", etc.), those titles must \`skip:not_a_match\` regardless of how on-thesis the company is. The user has already learned this isn't a fit. Rationale: "User has flagged \\<role-type\\> as a low-priority/avoid pattern."
+- **Honor explicit allergies in profile.md.** If profile.md names a role type as one to avoid ("FDE / Forward Deployed Engineer", "Customer Engineer", "Applied AI", etc.), those titles must \`skip:not_a_match\` regardless of how on-thesis the company is. The user has already learned this isn't a fit. A role type profile.md calls lower-priority or second-choice is NOT an avoid — keep it. Rationale: "Forward deployed role — you've ruled these out."
 
 - **Eng-adjacent borderline titles where body-read is needed → \`keep\`.** Titles that COULD be product engineering or COULD be customer-facing / CRM-admin / internal-IT roles are ambiguous from metadata alone — let the shortlist sub-agent decide from the body. Examples:
   - "Design Engineer", "Forward Deployed Engineer" (when profile.md hasn't named FDE as avoid), "Field Engineer", "Solutions Engineer" — span IC engineering vs. customer-facing.
   - "Salesforce Platform Engineer", "Salesforce Developer" — title says "Platform Engineer" / "Developer", but the "Salesforce" prefix often means CRM-stack admin work; shortlist body-read will reveal whether it's product platform or CRM admin.
   - "Senior Systems Engineer, Corporate Engineering" / "Corporate Engineering" titles — could be product systems eng or internal IT; the body will say.
+  - "Hardware Infrastructure Engineer", "Firmware Engineer", "Embedded Software Engineer", "Systems Engineer", "Program Systems Engineer" — could be software work on or around hardware, or a hardware/aerospace discipline; the body will say. (A title that names the other discipline outright — "Hardware Engineering", "Electrical Engineering", "Mechanical Engineer" — is not ambiguous.)
   Titles like "Design Engineer" and "Field Engineer" are easy to over-skip on title alone, and a blanket CRM/IT skip rule wrongly catches genuine platform-engineering roles — give these a body-read.
 
 - **Hierarchy of signals**: profile.md role-allergies > profile.md target-roles > title heuristics. When they conflict, the more user-specific signal wins.
 
-**Location — defer when the arrangement is UNKNOWN; skip only when it's known-incompatible.**
+**Location — defer to the full read unless profile.md names the place as a hard no.**
 
-You see only the scraped metadata (the location label + the attribute bag). Usually that's just the HQ/office city, which does NOT tell you whether the role is remote-, hybrid-, or relocation-eligible — only the body does. So the DEFAULT is to defer the geo call to the scan body-read. Per job:
+You see only the scraped metadata (the location label + the attribute bag). That label is often one office of several, and whether the role is remote-, hybrid- or relocation-eligible — or open in a second city — usually shows only in the body. So the location call belongs to the full read. Per job:
 1. **Mentions "remote"** ("Remote", "Remote (US)") → **keep**.
-2. **A workable location** — the user's home metro, their stated target metro, or a city they've said they'll relocate to (e.g. "New York" / "NYC" for a user who wrote "NYC or remote, relocating to NYC") → **keep**. A relocation target is a place they WANT to be; keep it even if it's tagged on-site.
-3. **A bare city with NO arrangement signal — ANY city, US or foreign** ("San Francisco", "Seattle", "Toronto, Canada", "London, UK", "Berlin", "Bangalore") → **keep**. A bare city is NOT a location_mismatch: you can't tell it isn't fully remote or relocation-eligible, and remote may be the only arrangement under which it fits — so let it slide; the scan body-read makes the real call. **A foreign / non-US city is still just a bare city → keep.** Do NOT skip a bare city on location, ever.
-4. **A non-target city WITH a clear incompatible arrangement** stated in the metadata — a "Hybrid" / "On-site" tag on the label ("Austin (On-site)", "Foster City, CA • Hybrid"), or a \`remote=onsite\` / \`remote=hybrid\` attribute — → **skip:location_mismatch**, but ONLY when that city is one the thesis rules out AND the thesis gives no sign the user would relocate there. On-site/hybrid means being IN that city — only "remote" rescues an otherwise-ruled-out city. If the thesis leaves relocation open, keep it.
-5. **A user-named HARD-skip location** ("hard no on LA") → **skip:location_mismatch** even without an arrangement tag.
+2. **A workable location** — the user's home metro, their stated target metro, or a city they've said they'll relocate to → **keep**, even if it's tagged on-site.
+3. **Any other city — bare or tagged "On-site" / "Hybrid", US or foreign** ("San Francisco", "Austin (On-site)", "London, UK • Hybrid", "Bangalore") → **keep**. A thesis like "NYC or fully remote only" does NOT make it a skip: the label may leave out the NYC office or the remote option the body mentions. Do NOT skip it on location.
+4. **A place profile.md NAMES as a hard no** ("hard no on LA", "won't work in Europe"), with the metadata naming that place and nothing else, and no remote → **skip:location_mismatch**.
 
-**Stay keep-biased for the UNKNOWN case.** The most common over-skip is skipping a bare-city engineering role because its HQ isn't the target metro — don't, and a foreign-city bare label is the most-penalized version of that. A bare city with no arrangement signal is a KEEP regardless of country; only skip:location_mismatch when the metadata POSITIVELY states an on-site/hybrid arrangement at a ruled-out city, or names a hard-skip location. Under-skipping an unknown-arrangement role is safe (the scan body-read catches it); over-skipping a bare city is not. Surface a per-job skip reason whenever you do skip.
+The most common over-skip is skipping an on-thesis role because its label names a city outside the thesis — don't. Only rule 4 is a skip, and only when the place is named in profile.md. Surface a per-job skip reason whenever you do skip.
 
-**Location and role-type are independent decisions.** Decide role-type FIRST, then location. "Remote" only protects against \`location_mismatch\` — it does NOT turn an off-thesis role into a keep: a Remote "Program Manager" or "Director, Strategy" for an engineering-targeting user is still \`skip:not_a_match\` on role type. Conversely, a **bare-city** role ("San Francisco") that IS the user's target role-type should be KEPT — the city alone is not a disqualifier, so don't skip a core-thesis engineering role just because it's in a non-target city. (The paired error to avoid: keeping remote business-ops roles while skipping on-thesis SF engineering roles — exactly backwards.)
+**Location and role-type are independent decisions.** Decide role-type FIRST, then location. "Remote" only protects against \`location_mismatch\` — it does NOT turn an off-thesis role into a keep: a Remote "Program Manager" or "Director, Strategy" for an engineering-targeting user is still \`skip:not_a_match\` on role type. Conversely, a role in a non-target city ("San Francisco", "San Francisco • On-site") that IS the user's target role-type should be KEPT — the city alone is not a disqualifier, so don't skip a core-thesis engineering role just because its label names a non-target city. (The paired error to avoid: keeping remote business-ops roles while skipping on-thesis SF engineering roles — exactly backwards.)
 
-**Domain hard-skips (honor explicit thesis dead-ends):**
+**Domain hard-skips (only the dead-ends profile.md names):**
 
-If profile.md names a domain as a hard avoid / dead-end (e.g. "no defense", "not hardware/automotive"), every role in that domain is \`skip:not_a_match\` — even when the TITLE looks like a perfect fit (a defense company's "Senior Software Engineer" is still defense). Work out the domain from what you were actually given, in this order: the "What <company> does" line and the notes on the company (when present, these are the reliable signals — one says what the business is, the other is the user's own read on it), then the company name and the department/team/division metadata. A company like "Northwind Systems" with divisions such as "Air Defense", "Autonomous Systems", "Maritime Dominance", or "Mission Software" is squarely defense → skip every role \`skip:not_a_match\`. **With no description, no company note, and no telling division names, you do not know the domain** — an unfamiliar name that merely *sounds* industrial or defense-ish is not evidence, so keep those roles and let the scan body-read decide. (A name that says it outright — "… Defense Systems", "… Robotics" — IS evidence, as are divisions like "Air Defense" or "Autonomy & Weapons Systems".) When the whole company sits in an avoided domain, an on-thesis title or a remote/NYC location never rescues it — the domain veto wins. That still comes out as N job-level skips and nothing more — you do not escalate it to a verdict about the company.`;
+When profile.md names a domain as a hard avoid / dead-end in so many words ("no defense", "not interested in security companies"), every role at a company in that domain is \`skip:not_a_match\` — even when the TITLE looks like a perfect fit (a defense company's "Senior Software Engineer" is still defense). When profile.md names no such domain, there are no domain skips, whatever the company does. Work out the company's domain from what you were actually given, in this order: the "What <company> does" line and the notes on the company (when present, these are the reliable signals — one says what the business is, the other is the user's own read on it), then the department/team/division metadata and a name that says it outright ("… Defense Systems"). A company like "Northwind Systems" with divisions such as "Air Defense", "Autonomous Systems", "Maritime Dominance", or "Mission Software" is squarely defense. **With no description, no company note, and no telling division names, you do not know the domain** — an unfamiliar name that merely *sounds* industrial or defense-ish is not evidence, so keep those roles and let the full read decide. When the whole company sits in a domain profile.md rules out, an on-thesis title or a remote/NYC location never rescues it — the domain veto wins. That still comes out as N job-level skips and nothing more — you do not escalate it to a verdict about the company.`;
 }
