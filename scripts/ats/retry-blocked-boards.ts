@@ -120,7 +120,9 @@ async function main() {
     LIMIT > 0 ? LIMIT : undefined,
   );
   const urlless = blocked.filter((b) => !b.company.sourceUrl).length;
-  const sharedRows = rows.length - blocked.length;
+  const sharedRows =
+    blocked.reduce((count, entry) => count + entry.userIds.length, 0) -
+    blocked.length;
 
   console.log(
     `\n${blocked.length} blocked compan${blocked.length === 1 ? "y" : "ies"}` +
@@ -175,7 +177,7 @@ async function main() {
         ? ` ${unreachable} didn't answer — run again later for those.`
         : "") +
       (APPLY
-        ? " Companies a wired provider or a re-hunt reads are revived. A board the probe or recon learned keeps its set-aside with the reader saved, so reviving it re-scrapes through the new reader.\n"
+        ? " All of them are revived, and any board or reader found along the way is saved.\n"
         : " Nothing written. Re-run with --apply to revive and save the readers.\n"),
   );
   await prisma.$disconnect();
@@ -430,9 +432,9 @@ function describe(o: Outcome): string {
     case "unreachable":
       return `no answer right now — ${o.detail}`;
     case "probe":
-      return `READABLE (probe) — ${o.jobs} jobs via ${o.technique} [${o.family}]`;
+      return `READABLE (probe) — ${o.jobs} jobs via ${o.technique} [${o.family}]${APPLY ? "; reader saved, company revived" : ""}`;
     case "recon":
-      return `READABLE (recon) — ${o.jobs} jobs. ${o.note}`;
+      return `READABLE (recon) — ${o.jobs} jobs; reader saved, company revived. ${o.note}`;
     case "rehunt":
       return `READABLE (re-hunt) — board found at ${o.sourceUrl}; company revived`;
     case "needs_browser":
