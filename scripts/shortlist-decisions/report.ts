@@ -260,9 +260,15 @@ async function main() {
     console.log("(none)");
     return;
   }
+  // As wide as the longest address shown, so none runs into the count beside it.
+  const accountWidth =
+    Math.max(
+      "account".length,
+      ...searches.map((s) => (s.email ?? "-").length),
+    ) + 2;
   console.log(
     pad("when", 12) +
-      pad("account", 26) +
+      pad("account", accountWidth) +
       pad("open", 6) +
       pad("kept", 6) +
       pad("picked", 8) +
@@ -274,7 +280,7 @@ async function main() {
   for (const s of searches) {
     console.log(
       pad(s.created_at.toISOString().slice(0, 10), 12) +
-        pad(s.email ?? "-", 26) +
+        pad(s.email ?? "-", accountWidth) +
         pad(String(s.live), 6) +
         pad(String(s.kept), 6) +
         pad(s.settled ? n(s.picked) : "–", 8) +
