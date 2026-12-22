@@ -196,6 +196,11 @@ export function WidgetResponseCard({
       if (obj.choice === "find_more") {
         return <Chip icon="+" tone="accent" title="Finding more companies" />;
       }
+      if (obj.choice === "similar_companies") {
+        return (
+          <Chip icon="+" tone="accent" title="Finding similar companies" />
+        );
+      }
       return <Chip title="Done adding" />;
     }
 

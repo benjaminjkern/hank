@@ -9,7 +9,7 @@ export const justAddedPickerDef = defineWidget<JustAddedPickerPayload>({
   toText: (p) => {
     const lines = rowsOf(p).map((r, i) => `  ${i + 1}. ${r.label}`);
     if (p.source === "role_search") {
-      return `[The roles you picked — which do you want to start on?\n${lines.join("\n")}]`;
+      return `[The roles you picked — which do you want to start on?\n${lines.join("\n")}\n  Or "similar" to find more companies like these]`;
     }
     if (lines.length === 0) {
       return `[Nothing was added this round. "more" to find more companies, or "done"]`;
@@ -18,7 +18,7 @@ export const justAddedPickerDef = defineWidget<JustAddedPickerPayload>({
   },
   harness: {
     actionHint:
-      'widget_action with optionRef = a row number to start on it; on a company card, "more" to find more companies (or "done" when nothing was added). Or send_message.',
+      'widget_action with optionRef = a row number to start on it; on a company card, "more" to find more companies (or "done" when nothing was added); on a roles card, "similar" to find companies like the ones picked. Or send_message.',
     multiSelect: false,
     translate: (p, action) => {
       const r = normRef(action.optionRef);
@@ -36,6 +36,16 @@ export const justAddedPickerDef = defineWidget<JustAddedPickerPayload>({
         return widgetMarker(
           { kind: "just_added_picker", choice: "done", settled: p.passedCount },
           "[Done adding]",
+        );
+      }
+      if (p.source === "role_search" && r.startsWith("s")) {
+        return widgetMarker(
+          {
+            kind: "just_added_picker",
+            choice: "similar_companies",
+            companyIds: [...new Set(p.roles.map((role) => role.companyId))],
+          },
+          "[Find similar companies]",
         );
       }
       const rows = rowsOf(p);

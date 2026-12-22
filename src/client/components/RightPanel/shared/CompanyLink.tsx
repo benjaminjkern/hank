@@ -5,13 +5,17 @@ import { panelLink } from "@/client/panelLink";
 
 import { CompanyLogoChip } from "./CompanyLogoChip";
 
-// A company named under something it owns — a role's header, a row on the role
-// search's board — as a link to its page: logo chip, then the name. The
-// negative left margin offsets the hover padding so the chip sits flush with
-// the text above it.
-const LinkButton = styled.button.attrs({ type: "button" })`
-  font-size: 13px;
-  color: ${({ theme }) => theme.colors.textMuted};
+// A company as a link to its page: logo chip, then the name. Named quietly
+// under something it owns (a role's header), or as the `heading` over what it
+// owns (its roles on the role search's board). The negative left margin offsets
+// the hover padding so the chip sits flush with the text around it.
+const LinkButton = styled.button.attrs({ type: "button" })<{
+  $heading: boolean;
+}>`
+  font-size: ${({ $heading }) => ($heading ? "14px" : "13px")};
+  ${({ $heading }) => $heading && "font-weight: 600;"}
+  color: ${({ theme, $heading }) =>
+    $heading ? theme.colors.text : theme.colors.textMuted};
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
@@ -35,13 +39,16 @@ const LinkButton = styled.button.attrs({ type: "button" })`
 export function CompanyLink({
   company,
   chipSize = 18,
+  heading = false,
 }: {
   // `logoUrl` as companyLogoUrl resolves it: "" means "nothing to try".
   company: { id: string; name: string; logoUrl: string };
   chipSize?: number;
+  heading?: boolean;
 }) {
   return (
     <LinkButton
+      $heading={heading}
       {...panelLink({ mode: "company-context", companyId: company.id })}
       aria-label={`View ${company.name}`}
     >

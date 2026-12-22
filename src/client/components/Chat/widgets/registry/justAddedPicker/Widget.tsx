@@ -8,7 +8,8 @@
 // first row as the suggestion, "See all N" for the rest. Every row leads with
 // its company — a role search's titles repeat across companies, so the company
 // is what tells two picks apart. A discovery card also offers another round,
-// and when the round added nothing, the way out.
+// and when the round added nothing, the way out. A role search's card offers a
+// company search steered by the companies its picks are at.
 
 import { useState } from "react";
 
@@ -43,6 +44,7 @@ type Row =
   | {
       kind: "role";
       id: string;
+      companyId: string;
       company: string;
       detail: string;
       logo: string | null;
@@ -60,6 +62,7 @@ function rowsOf(payload: JustAddedPickerPayload): Row[] {
     return payload.roles.map((r) => ({
       kind: "role",
       id: r.jobId,
+      companyId: r.companyId,
       company: r.companyName,
       detail: r.title,
       logo: companyLogoUrl(r.sourceUrl, r.logoUrl) || null,
@@ -132,6 +135,24 @@ export function JustAddedPickerWidget({ payload }: Props) {
     );
   }
 
+  function findSimilar() {
+    const companyIds = [
+      ...new Set(rows.flatMap((r) => (r.kind === "role" ? [r.companyId] : []))),
+    ];
+    void submit(() =>
+      send(
+        buildWidgetSubmissionMessage(
+          {
+            kind: "just_added_picker",
+            choice: "similar_companies",
+            companyIds,
+          },
+          "[Find similar companies]",
+        ),
+      ),
+    );
+  }
+
   function done() {
     void submit(() =>
       send(
@@ -147,9 +168,15 @@ export function JustAddedPickerWidget({ payload }: Props) {
     );
   }
 
-  const findMoreButton = discovery && (
+  // The one way on from the card that isn't starting on a row: another round
+  // of discovery, or a company search steered by the picks' companies.
+  const findMoreButton = discovery ? (
     <Button onClick={findMore} disabled={disabled}>
       Find more
+    </Button>
+  ) : (
+    <Button onClick={findSimilar} disabled={disabled}>
+      Find similar companies
     </Button>
   );
 

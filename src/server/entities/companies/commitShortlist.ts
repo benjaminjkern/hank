@@ -21,6 +21,10 @@
 // search like picks do. Each company behind a pick gets its own SHORTLIST_RAN
 // event.
 //
+// Every stance the commit acts on is also kept as a ShortlistDecision — Hank's
+// proposal beside the mark that won — because clearing the stances is the last
+// moment the two can be told apart.
+//
 // A coherent set of writes in one transaction — a mutation, not a chain of
 // steps — which is why it lives in entities (same shape as closeCompany).
 
@@ -68,6 +72,9 @@ export type CommitShortlistResult =
         name: string;
         slug: string;
         sourceUrl: string | null;
+        // Who they are and whether their logo is theirs are both on file —
+        // a search looks its companies up before ranking, so most are.
+        lookedUp: boolean;
       }>;
     };
 
@@ -90,6 +97,7 @@ export async function commitShortlist(args: {
       agentVerdict: true,
       agentReason: true,
       userVerdict: true,
+      eliminatedBy: true,
       job: { select: { title: true, companyId: true } },
     },
   });
@@ -114,6 +122,8 @@ export async function commitShortlist(args: {
     eliminatedBy: null,
     stanceAt: null,
   };
+
+  const decisions: Prisma.ShortlistDecisionCreateManyInput[] = [];
 
   let picked = 0;
   let setAside = 0;
@@ -156,6 +166,20 @@ export async function commitShortlist(args: {
     // The user's override when they made one, otherwise Hank's proposal.
     const reason = row.agentReason;
     const stance = row.userVerdict ?? row.agentVerdict;
+    // The mark as it was made, even where a started application softens what
+    // the commit does with it below.
+    if (stance) {
+      decisions.push({
+        userId,
+        jobInteractionId: row.id,
+        jobSearchId: row.jobSearchId,
+        agentVerdict: row.agentVerdict,
+        eliminatedBy:
+          row.agentVerdict === ProposedVerdict.PASS ? row.eliminatedBy : null,
+        verdict: stance,
+        decidedAt: now,
+      });
+    }
     // A started application is the one thing on a board that re-marking a row
     // can't restore: closed, the role leaves every pool that would surface it.
     // Set aside, it stays revivable and the draft is untouched.
@@ -296,6 +320,7 @@ export async function commitShortlist(args: {
       })),
       tx,
     );
+    await tx.shortlistDecision.createMany({ data: decisions });
     if (scope.kind === "search") {
       // What the commit decided leaves the search for its company's board. The
       // rest — holds, undecided rows, and anything never read — stays, and the
@@ -385,7 +410,14 @@ export async function commitShortlist(args: {
     toAdd.length > 0
       ? await prisma.company.findMany({
           where: { id: { in: toAdd } },
-          select: { id: true, name: true, slug: true, sourceUrl: true },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            sourceUrl: true,
+            basicInfoHuntedAt: true,
+            logoVerifiedAt: true,
+          },
         })
       : [];
   return {
@@ -400,6 +432,7 @@ export async function commitShortlist(args: {
       name: c.name,
       slug: c.slug,
       sourceUrl: c.sourceUrl,
+      lookedUp: c.basicInfoHuntedAt !== null && c.logoVerifiedAt !== null,
     })),
   };
 }

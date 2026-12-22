@@ -48,3 +48,12 @@ export function titleCaseSlug(slug: string): string {
 export function looksLikeAcronym(s: string): boolean {
   return /^[A-Za-z]{2,6}$/.test(s.trim());
 }
+
+// A list as it reads in a sentence: "a", "a and b", "a, b and c".
+export function joinList(
+  items: string[],
+  conjunction: "and" | "or" = "and",
+): string {
+  if (items.length <= 2) return items.join(` ${conjunction} `);
+  return `${items.slice(0, -1).join(", ")} ${conjunction} ${items[items.length - 1]}`;
+}

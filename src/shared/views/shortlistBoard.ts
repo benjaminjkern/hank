@@ -1,7 +1,7 @@
 // The shortlist board's payload — every role a round is still deciding on one
 // board, grouped by stance, each row carrying the rationale its deciding pass
 // wrote. A board is one company's, or the role search's: roles from many
-// companies, each row naming its own, until the user settles it. Built by
+// companies, each row carrying its own, until the user settles it. Built by
 // loadShortlistBoard (server/views/shortlistBoard.ts).
 
 import type {
@@ -19,14 +19,16 @@ export type ShortlistBoardRow = NegotiationRow & {
   jobId: string;
   jobSlug: string | null;
   title: string;
-  // The hiring company, on a search's board. Null on a company's board, whose
-  // header names its one company. `logoUrl` is resolved through
-  // companyLogoUrl, whose "" means "nothing to try".
+  // The hiring company, on a search's board, which groups its rows under it.
+  // Null on a company's board, whose header names its one company. `logoUrl`
+  // is resolved through companyLogoUrl, whose "" means "nothing to try".
+  // `description` is what the company does in a line, once it's been looked up.
   company: {
     id: string;
     name: string;
     slug: string | null;
     logoUrl: string;
+    description: string | null;
   } | null;
   location: string | null;
   compensation: string | null;

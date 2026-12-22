@@ -38,7 +38,8 @@ export type EnrichCompaniesArgs = WatchlistAddArgs & {
 //
 // Which outcomes WRITE a status is the whole contract here: `cannot_scrape`
 // and `no_board` are findings about the company, so the chain lands BLOCKED
-// itself and no caller can forget to. `hunter_failed` is transient (an API
+// itself and no caller can forget to — on the user's watchlist entry, when
+// they have one; a role search looks up companies nobody is following yet. `hunter_failed` is transient (an API
 // error, a timeout, a board that was rate limiting us) and `ambiguous` needs a
 // human, so both leave the row untouched and hand the decision back — the batch
 // renders a picker for one and retries the other; the walkthrough has no picker

@@ -56,6 +56,48 @@ const CASES: Case[] = [
         : `bad just_added role: ${JSON.stringify(p)}`,
   },
   {
+    name: "just_added_picker:similar",
+    kind: "just_added_picker",
+    payload: {
+      source: "role_search",
+      roles: [
+        {
+          jobId: "job1",
+          title: "Engineering Manager",
+          companyId: "cmpP",
+          companyName: "Pearl",
+          logoUrl: null,
+          sourceUrl: null,
+        },
+        {
+          jobId: "job2",
+          title: "Staff Engineer",
+          companyId: "cmpP",
+          companyName: "Pearl",
+          logoUrl: null,
+          sourceUrl: null,
+        },
+        {
+          jobId: "job3",
+          title: "Engineering Manager",
+          companyId: "cmpQ",
+          companyName: "Quill",
+          logoUrl: null,
+          sourceUrl: null,
+        },
+      ],
+    },
+    action: { optionRef: "similar" },
+    parse: parseJustAddedPickerSubmission,
+    // Two roles at one company name it once.
+    assert: (p) =>
+      p &&
+      p.choice === "similar_companies" &&
+      JSON.stringify(p.companyIds) === JSON.stringify(["cmpP", "cmpQ"])
+        ? null
+        : `bad just_added similar: ${JSON.stringify(p)}`,
+  },
+  {
     name: "just_added_picker:company",
     kind: "just_added_picker",
     payload: {

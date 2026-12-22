@@ -135,6 +135,8 @@ export type JustAddedPickerSubmission =
   | { choice: "role"; jobId: string }
   | { choice: "company"; companyId: string }
   | { choice: "find_more" }
+  // The companies behind a role search's picks, strongest first.
+  | { choice: "similar_companies"; companyIds: string[] }
   | { choice: "done"; settled: number };
 
 export function parseJustAddedPickerSubmission(
@@ -149,6 +151,14 @@ export function parseJustAddedPickerSubmission(
     return { choice: "company", companyId: obj.companyId };
   }
   if (obj.choice === "find_more") return { choice: "find_more" };
+  if (obj.choice === "similar_companies" && Array.isArray(obj.companyIds)) {
+    const companyIds = obj.companyIds.filter(
+      (id): id is string => typeof id === "string" && id.length > 0,
+    );
+    return companyIds.length > 0
+      ? { choice: "similar_companies", companyIds }
+      : null;
+  }
   if (obj.choice === "done") {
     return {
       choice: "done",

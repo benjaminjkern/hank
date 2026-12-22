@@ -45,10 +45,11 @@ export async function markBlocked(args: {
   blockReason: CompanyBlockReason;
   blockNote: string;
 }): Promise<void> {
-  await prisma.companyInteraction.update({
-    where: {
-      userId_companyId: { userId: args.userId, companyId: args.companyId },
-    },
+  // updateMany, because the user may not be following the company: a role
+  // search looks up the companies behind its finds before any of them is on a
+  // watchlist, and there is no row of theirs to set aside.
+  await prisma.companyInteraction.updateMany({
+    where: { userId: args.userId, companyId: args.companyId },
     // Full clear-on-transition — never hand-null just closeReason/closeNote, or a
     // prior pauseReason strands on a re-blocked stub.
     data: companyStatusFields({

@@ -5,7 +5,8 @@
 //   terms → search the job boards → confirm each posting is still listed →
 //   save the new ones on the search's board → pass on the obvious no's from
 //   what the board says about them (the pre-scan) → read the rest in full (the
-//   scan) → repeat with further titles until enough survive → rank → the board
+//   scan) → repeat with further titles until enough survive → look up the
+//   companies behind the survivors → rank → the board
 //
 // It reuses the company path's stages rather than copying them: the same
 // metadata pass (runPreScan), the same full read (runScan) and the same ranker
@@ -45,8 +46,13 @@ import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
 import { jobSearchTermsSubAgent } from "@/server/subagents/registry/jobSearchTerms";
 import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
 import { nowMs } from "@/shared/utils/now";
+import { joinList } from "@/shared/utils/text";
 
 import { loadJobSearchTermsInput } from "./loadJobSearchTermsInput";
+import {
+  loadPoolCompaniesToLookUp,
+  lookUpPoolCompanies,
+} from "./lookUpPoolCompanies";
 import { recheckHeldRoles } from "./recheckHeldRoles";
 import { buildSearchQueries, runSearchRound } from "./searchRound";
 
@@ -136,7 +142,7 @@ export const runFindJobs = procedure(
 
       await args.say(
         statusEvent(
-          `Looking for ${quoteList(titles)}${locations.length ? ` in ${orList(locations)}` : ""}…`,
+          `Looking for ${quoteList(titles)}${locations.length ? ` in ${joinList(locations, "or")}` : ""}…`,
         ),
       );
       const result = await runSearchRound({
@@ -227,6 +233,20 @@ export const runFindJobs = procedure(
           ),
         );
       }
+      // After the recheck, so a company whose only role just came down isn't
+      // looked up for nothing.
+      const companies =
+        scanned > 0 ? await loadPoolCompaniesToLookUp(args.userId) : [];
+      if (companies.length > 0) {
+        await args.say(
+          statusEvent(
+            companies.length === 1
+              ? `Looking up ${companies[0].name}…`
+              : `Looking up the ${companies.length} companies behind the roles that fit…`,
+          ),
+        );
+        await lookUpPoolCompanies(args, companies);
+      }
       await runShortlist({
         ...args,
         scope: SEARCH_SCOPE,
@@ -296,12 +316,5 @@ function describeNothingFound(args: {
 }
 
 function quoteList(items: string[]): string {
-  const quoted = items.map((t) => `“${t}”`);
-  if (quoted.length <= 2) return quoted.join(" and ");
-  return `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
-}
-
-function orList(items: string[]): string {
-  if (items.length <= 2) return items.join(" or ");
-  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+  return joinList(items.map((t) => `“${t}”`));
 }
