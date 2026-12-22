@@ -166,6 +166,11 @@ export type WidgetSubmission =
   | { kind: "just_added_picker"; choice: "role"; jobId: string }
   | { kind: "just_added_picker"; choice: "company"; companyId: string }
   | { kind: "just_added_picker"; choice: "find_more" }
+  | {
+      kind: "just_added_picker";
+      choice: "similar_companies";
+      companyIds: string[];
+    }
   | { kind: "just_added_picker"; choice: "done"; settled: number }
   | { kind: "confirm_revive_company"; companyId: string; answer: "yes" | "no" }
   | { kind: "confirm_application_submit"; jobId: string }

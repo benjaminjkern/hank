@@ -133,6 +133,7 @@ export async function loadShortlistBoard(
               slug: true,
               sourceUrl: true,
               logoUrl: true,
+              description: true,
             },
           },
         },
@@ -202,6 +203,7 @@ export async function loadShortlistBoard(
                 r.job.company.sourceUrl,
                 r.job.company.logoUrl,
               ),
+              description: r.job.company.description,
             }
           : null,
       location: r.job.locationAndArrangement,

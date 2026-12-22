@@ -73,6 +73,7 @@ model User {
   companyEvents       CompanyEvent[]
   companySuggestions  CompanySuggestion[]
   jobSearches         JobSearch[]
+  shortlistDecisions  ShortlistDecision[]
   feedback            Feedback[]
 }
 
@@ -604,21 +605,23 @@ model JobInteraction {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  user                 User          @relation(fields: [userId], references: [id])
+  user                 User                @relation(fields: [userId], references: [id])
   // Cascade so an admin Job delete takes its interactions with it.
-  job                  Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job                  Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
   events               JobEvent[]
   // Inbound leads triggered by this row (e.g. applied direct, then a recruiter
   // spun off more roles). Set by create_opportunity({sourceJobInteractionId}).
-  sourcedOpportunities Opportunity[] @relation("OpportunitySource")
-  opportunity          Opportunity?  @relation("OpportunityJobs", fields: [opportunityId], references: [id])
+  sourcedOpportunities Opportunity[]       @relation("OpportunitySource")
+  opportunity          Opportunity?        @relation("OpportunityJobs", fields: [opportunityId], references: [id])
   // Set while the role is with a role search: on its board, or held there by a
   // commit for the next search to rank again. The commit clears it on what it
   // decides — picks and passes — which moves them onto their company's board. A
   // row carrying one is off its company's board, which is what keeps a role in
   // one open round at most.
   jobSearchId          String?
-  jobSearch            JobSearch?    @relation(fields: [jobSearchId], references: [id], onDelete: SetNull)
+  jobSearch            JobSearch?          @relation(fields: [jobSearchId], references: [id], onDelete: SetNull)
+  // What each settled board decided about this role.
+  shortlistDecisions   ShortlistDecision[]
 
   @@unique([userId, jobId])
   @@index([opportunityId])
@@ -648,10 +651,42 @@ model JobSearch {
   // When a commit settled the board its roles were on.
   settledAt    DateTime?
 
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  jobInteractions JobInteraction[]
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobInteractions    JobInteraction[]
+  shortlistDecisions ShortlistDecision[]
 
   @@index([userId, createdAt])
+}
+
+// What a settled shortlist board decided about one role: Hank's proposal beside
+// the mark the commit went by. Settling clears both off the JobInteraction, and
+// takes a picked or passed role's search marker with them, so this is the only
+// record of how a proposal fared and of which board a pick came off. One row
+// per role per settled board — a role a search holds is decided again by the
+// next one. Written by commitShortlist; read by `pnpm decisions`.
+model ShortlistDecision {
+  id               String           @id @default(cuid())
+  userId           String
+  jobInteractionId String
+  // The role search whose board decided it. Null = a company's board.
+  jobSearchId      String?
+  // Hank's side. Null when he proposed nothing and the mark was the user's
+  // own — and on every row rebuilt from the event log, which never kept it.
+  agentVerdict     ProposedVerdict?
+  // Which pass his PASS came from. Null on anything else.
+  eliminatedBy     EliminatedBy?
+  // The mark the board was settled with: the user's when they set one, else
+  // Hank's. Differs from agentVerdict exactly where the user overruled him.
+  verdict          ProposedVerdict
+  decidedAt        DateTime
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobInteraction JobInteraction @relation(fields: [jobInteractionId], references: [id], onDelete: Cascade)
+  jobSearch      JobSearch?     @relation(fields: [jobSearchId], references: [id], onDelete: Cascade)
+
+  @@index([userId, decidedAt])
+  @@index([jobInteractionId])
+  @@index([jobSearchId])
 }
 
 // Per-user job-interaction status. Meaning / tone / gates in docs/lifecycle.md.

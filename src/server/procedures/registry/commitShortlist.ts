@@ -1,6 +1,6 @@
 // Commit a shortlist board — a company's or the role search's — then record
-// where the user overruled Hank, and on a search, look up the companies the
-// commit just put on the watchlist.
+// where the user overruled Hank, and on a search, look up any company the
+// commit put on the watchlist that the search hadn't already.
 //
 // The write itself is one transaction in entities (`commitShortlist`). What
 // makes this a procedure is what follows it: every row the USER moved is a
@@ -40,6 +40,7 @@ import type { RunContext } from "@/server/platform/runContext";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runEnrichCompanies } from "@/server/procedures/registry/enrichCompanies";
 import type { BoardScope } from "@/shared/shortlistBoardScope";
+import { joinList } from "@/shared/utils/text";
 
 const STANCE_WORDS: Record<ProposedVerdict, string> = {
   [ProposedVerdict.PICK]: "pick",
@@ -192,31 +193,32 @@ export const runCommitShortlist = procedure(
       );
     }
 
-    // A company a search put on the watchlist arrives as a name and a board
-    // URL. Looking it up now is what gives it a description and a logo on the
-    // dashboard; its board is already known, so the hunt only confirms it.
+    // A search looks its companies up before it ranks them, so most of what a
+    // commit adds is already known. The rest arrive as a name and a board URL —
+    // a pick on a board an earlier search left open, a lookup the run ran out
+    // of time for — and looking them up now is what gives them a description
+    // and a logo on the dashboard.
     if (result.addedCompanies.length > 0) {
       const names = result.addedCompanies.map((c) => c.name);
-      await args.say(
-        statusEvent(
-          `Added ${names.length === 1 ? names[0] : `${names.length} companies`} to your watchlist${names.length === 1 ? "" : ` — ${listNames(names)}`}. Looking ${names.length === 1 ? "it" : "them"} up…`,
-        ),
-      );
-      await runEnrichCompanies({
-        ...args,
-        companies: result.addedCompanies.map((c) => ({
-          companyId: c.companyId,
-          slug: c.slug,
-          name: c.name,
-          ...(c.sourceUrl ? { candidateUrl: c.sourceUrl } : {}),
-        })),
-      });
+      const toLookUp = result.addedCompanies.filter((c) => !c.lookedUp);
+      const added = `Added ${names.length === 1 ? names[0] : `${names.length} companies`} to your watchlist${names.length === 1 ? "" : ` — ${joinList(names)}`}.`;
+      const lookingUp =
+        toLookUp.length === 0
+          ? ""
+          : ` Looking ${names.length === 1 ? "it" : toLookUp.length === names.length ? "them" : `${toLookUp.length} of them`} up…`;
+      await args.say(statusEvent(`${added}${lookingUp}`));
+      if (toLookUp.length > 0) {
+        await runEnrichCompanies({
+          ...args,
+          companies: toLookUp.map((c) => ({
+            companyId: c.companyId,
+            slug: c.slug,
+            name: c.name,
+            ...(c.sourceUrl ? { candidateUrl: c.sourceUrl } : {}),
+          })),
+        });
+      }
     }
     return result;
   },
 );
-
-function listNames(names: string[]): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}

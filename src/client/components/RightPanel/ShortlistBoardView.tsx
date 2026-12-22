@@ -1,7 +1,8 @@
 "use client";
 
 // The shortlist board — one company's round, or the role search's (roles from
-// many companies, each row naming its own), split by what COMMITTING it does:
+// many companies, gathered under the company hiring for them, which leads with
+// what it does), split by what COMMITTING it does:
 // the live rows on top, and a collapsed "Closing these" pile holding every role
 // the commit would close (marked pass, or ruled out by the automatic filtering
 // before the shortlist ever saw it). A role search has a third outcome: only its
@@ -24,7 +25,7 @@
 // EARLIER round aren't here at all; the company page's never-pursued list is
 // where those live. Nothing is final until Hank commits the board in chat.
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import styled from "styled-components";
 
 import { useChatStore } from "@/client/chatStore";
@@ -129,6 +130,33 @@ const TierCount = styled.span`
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
+// One company's roles on a search's board, under the company itself. Twice the
+// row gap between companies, so a company's roles read as belonging together.
+const CompanyBlock = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.space.sm};
+  min-width: 0;
+
+  & + & {
+    margin-top: ${({ theme }) => theme.space.sm};
+  }
+`;
+
+const CompanyHeading = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+`;
+
+const CompanyAbout = styled.div`
+  font-size: 12px;
+  line-height: 1.45;
+  color: ${({ theme }) => theme.colors.textMuted};
+  overflow-wrap: anywhere;
+`;
+
 const RowTop = styled.div`
   display: flex;
   align-items: baseline;
@@ -213,6 +241,26 @@ function stanceOf(
 
 type PlacedRow = { tier: ShortlistBoardTier; row: ShortlistBoardRow };
 
+type CompanyRows = {
+  company: ShortlistBoardRow["company"];
+  placed: PlacedRow[];
+};
+
+// A search's rows gathered under the company hiring for them, companies in the
+// order their first role comes — strongest first, since that is how the server
+// orders a group. A company's board names its one company in the header, so
+// its rows come back as a single run with no company over it.
+function groupByCompany(placed: PlacedRow[]): CompanyRows[] {
+  const groups = new Map<string, CompanyRows>();
+  for (const p of placed) {
+    const key = p.row.company?.id ?? "";
+    const group = groups.get(key) ?? { company: p.row.company, placed: [] };
+    group.placed.push(p);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 function BoardRow({
   scope,
   tier,
@@ -251,7 +299,6 @@ function BoardRow({
       <RowTop>
         <RowTitle>{row.title}</RowTitle>
       </RowTop>
-      {row.company && <CompanyLink company={row.company} chipSize={16} />}
       {rowMeta(row) && <RowMeta>{rowMeta(row)}</RowMeta>}
       {row.reason && <RowReason>{row.reason}</RowReason>}
       {row.overriddenAgentVerdict && (
@@ -280,6 +327,32 @@ function BoardRow({
   );
 }
 
+function BoardRows({
+  scope,
+  placed,
+}: {
+  scope: BoardScope;
+  placed: PlacedRow[];
+}) {
+  return groupByCompany(placed).map(({ company, placed: rows }) => {
+    const cards = rows.map(({ tier, row }) => (
+      <BoardRow key={row.jobId} scope={scope} tier={tier} row={row} />
+    ));
+    if (!company) return <Fragment key="rows">{cards}</Fragment>;
+    return (
+      <CompanyBlock key={company.id}>
+        <CompanyHeading>
+          <CompanyLink company={company} chipSize={20} heading />
+          {company.description && (
+            <CompanyAbout>{company.description}</CompanyAbout>
+          )}
+        </CompanyHeading>
+        {cards}
+      </CompanyBlock>
+    );
+  });
+}
+
 function CollapsedGroup({
   group,
   scope,
@@ -299,10 +372,7 @@ function CollapsedGroup({
         <TierCount>{placed.length}</TierCount>
         {open && <ScanTag>— {hint}</ScanTag>}
       </TierHeader>
-      {open &&
-        placed.map(({ tier, row }) => (
-          <BoardRow key={row.jobId} scope={scope} tier={tier} row={row} />
-        ))}
+      {open && <BoardRows scope={scope} placed={placed} />}
     </TierSection>
   );
 }
@@ -369,9 +439,7 @@ export function ShortlistBoardView({ board }: { board: ShortlistBoardData }) {
         </EmptyRound>
       )}
       <TierSection>
-        {keep.map(({ tier, row }) => (
-          <BoardRow key={row.jobId} scope={board.scope} tier={tier} row={row} />
-        ))}
+        <BoardRows scope={board.scope} placed={keep} />
       </TierSection>
       {stay.length > 0 && (
         <CollapsedGroup group="stay" scope={board.scope} placed={stay} />

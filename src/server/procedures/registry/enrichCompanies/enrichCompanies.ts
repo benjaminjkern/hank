@@ -1,6 +1,8 @@
 // The bounded worker pool over the per-company enrich — the SINGLE primitive
 // behind the enrich_companies tool, the discovery commit and the disambiguation
-// answer, and the walkthrough's on-entry backfill.
+// answer, the walkthrough's on-entry backfill, and the role search (the
+// companies behind the roles it is about to rank, and any its commit adds that
+// it hadn't reached).
 //
 // Reports one progress event per company as each starts and finishes, through
 // the optional `onProgress` — the submission handlers render them; the tool and
