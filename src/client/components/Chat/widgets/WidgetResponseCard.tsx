@@ -145,6 +145,12 @@ export function WidgetResponseCard({
           />
         );
       }
+      if (obj.choice === "reminder") {
+        const note =
+          asNonEmptyString(view.note) ??
+          label.replace(/^Pick up reminder: /, "");
+        return <Chip icon="→" tone="accent" title={note} />;
+      }
       if (obj.choice === "find_roles") {
         return <Chip icon="→" tone="accent" title="Finding roles" />;
       }

@@ -3,7 +3,9 @@
 //     being a revive; a company whose board nobody has read goes straight to the
 //     roles waiting there).
 //   - "opportunity" → put the lead on screen.
-//   - "job" → a role the user owes a move on: open it with the matching opener.
+//   - "job" → a role with something to do on it: open it with the matching
+//     opener.
+//   - "reminder" → put what it's about on screen; Hank takes it from the note.
 //   - "add_companies" → Hank asks what they're after; he grows the watchlist via
 //     find_companies / create_companies once they say.
 //   - "find_roles" → Hank starts a role search (find_jobs), asking first only
@@ -48,6 +50,8 @@ export const nextCompanyPickerAnswer: WidgetAnswerDef<NextCompanyPickerSubmissio
           return await startOnOpportunity(args, submission.opportunityId);
         case "job":
           return await startOnOwedRole(args, submission.jobId);
+        case "reminder":
+          return await startOnReminder(args, submission.reminderId);
         case "find_roles":
           return { next: { kind: "hank", nudge: FIND_ROLES_NUDGE } };
         case "add_companies":
@@ -88,11 +92,51 @@ async function startOnOpportunity(
   return { next: { kind: "opportunity", opportunityId } };
 }
 
-// A role row on the picker is something the user owes a move on — an interview
-// to debrief, an offer, a quiet application worth a nudge — so the opener names
-// that and Hank runs the conversation from their reply. The role's status is
-// left alone: the conversation is the point, not a transition. Any other status
-// (a row that changed since the picker rendered) just works the role.
+// Hank opens this one: what to do about a reminder depends on what it says,
+// which no fixed line can cover. He's told which it is by its id in the due
+// block he already has.
+async function startOnReminder(
+  args: StepArgs,
+  reminderId: string,
+): Promise<StepOutcome> {
+  const reminder = await prisma.reminder.findFirst({
+    where: { id: reminderId, userId: args.userId, doneAt: null },
+    select: {
+      note: true,
+      companyId: true,
+      opportunityId: true,
+      jobInteraction: { select: { jobId: true } },
+    },
+  });
+  if (!reminder) {
+    await args.say(
+      statusEvent("That reminder's already done — let me re-check."),
+    );
+    return { next: { kind: "show_whats_next" } };
+  }
+  const { companyId, opportunityId } = reminder;
+  const jobId = reminder.jobInteraction?.jobId;
+  if (companyId || opportunityId || jobId) {
+    await sayUiEvents(
+      args.say,
+      (await buildShowEvents(args.userId, { companyId, opportunityId, jobId }))
+        .events,
+    );
+  }
+  return {
+    next: {
+      kind: "hank",
+      nudge: `(They picked their reminder "${reminder.note}" (id=${reminderId}) to deal with now. Open on it: do it if it's yours to do, otherwise help them with it.)`,
+    },
+  };
+}
+
+// A role row on the picker has something specific to do on it — an interview to
+// prepare for or debrief, an offer, a quiet application worth a nudge — so the
+// opener asks about that, and the message ends there: Hank runs the conversation
+// from their reply. The role's status is left alone: the conversation is the
+// point, not a transition. Any other status (a row that changed since the picker
+// rendered) just works the role.
 async function startOnOwedRole(
   args: StepArgs,
   jobId: string,
@@ -121,18 +165,20 @@ async function startOnOwedRole(
   const at = where ? ` at ${where}` : "";
   const roleChip = formatFocusRefToken("job", jobId, ji.job.title);
   const opener =
-    ji.status === JobInteractionStatus.INTERVIEW_DEBRIEF
-      ? `Let's debrief your ${roleChip} interview${at} — how did it go?`
-      : ji.status === JobInteractionStatus.OFFERED
-        ? `Let's talk through your offer for ${roleChip}${at}.`
-        : ji.status === JobInteractionStatus.WAITING_ON_RESPONSE
-          ? `It's been quiet on ${roleChip}${at} since the interview — want to follow up with them?`
-          : null;
+    ji.status === JobInteractionStatus.INTERVIEW_SCHEDULED
+      ? `Your ${roleChip} interview${at} is coming up — want to prepare for it together?`
+      : ji.status === JobInteractionStatus.INTERVIEW_DEBRIEF
+        ? `Let's debrief your ${roleChip} interview${at} — how did it go?`
+        : ji.status === JobInteractionStatus.OFFERED
+          ? `Let's talk through your offer for ${roleChip}${at}.`
+          : ji.status === JobInteractionStatus.WAITING_ON_RESPONSE
+            ? `It's been quiet on ${roleChip}${at} since the interview — want to follow up with them?`
+            : null;
   if (!opener) return await startOnRole(args, jobId);
   await args.say(statusEvent(opener));
   await sayUiEvents(
     args.say,
     (await buildShowEvents(args.userId, { jobId })).events,
   );
-  return { next: { kind: "work_on_job", jobId } };
+  return {};
 }

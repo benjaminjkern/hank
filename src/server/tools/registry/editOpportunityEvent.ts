@@ -11,9 +11,9 @@ import type { ToolDef } from "../lib/types";
 
 // Edit a lead timeline event — its date and/or notes — targeted by the event's
 // id (from list_opportunity_events). Opportunity counterpart to edit_job_event.
-// Narrow + single-row: touches only OpportunityEvent.occurredAt / .notes, no
-// status recompute (the cached status depends on the event's TYPE, unchanged
-// here), no cascade.
+// Narrow: touches OpportunityEvent.occurredAt / .notes and, when the event is the
+// lead's booked call, the next-step date that came from it. No status recompute
+// (the cached status depends on the event's TYPE, unchanged here).
 export const editOpportunityEventTool: ToolDef<{
   eventId: string;
   occurredAt?: string;
@@ -22,7 +22,7 @@ export const editOpportunityEventTool: ToolDef<{
   name: "edit_opportunity_event",
   affectsViewedState: true,
   description:
-    "Edit a lead event you already logged — its DATE and/or its NOTES — targeted by the event's `id` (get it from list_opportunity_events). Pass `occurredAt` (ISO date) to fix the date, and/or `notes` to fix the freeform note (empty string clears it). At least one of the two is required. Does NOT change the event's type or the lead's status — to change what KIND of event it is, delete it and log a fresh one.",
+    "Edit a lead event you already logged — its DATE and/or its NOTES — targeted by the event's `id` (get it from list_opportunity_events). Pass `occurredAt` (ISO date) to fix the date, and/or `notes` to fix the freeform note (empty string clears it). At least one of the two is required. Moving the call the lead has booked moves its next step too. Does NOT change the event's type or the lead's status — to change what KIND of event it is, delete it and log a fresh one.",
   parser: z
     .object({
       eventId: z
@@ -71,14 +71,16 @@ export const editOpportunityEventTool: ToolDef<{
     const data: { occurredAt?: Date; notes?: string } = {};
     if (when !== undefined) data.occurredAt = when;
     if (notes !== undefined) data.notes = notes;
-    await editOpportunityEvent(found.event.id, data);
+    await editOpportunityEvent(found.event, data);
     const changed: string[] = [];
     if (when !== undefined)
-      changed.push(`date → ${formatEventStamp(when, ctx.timeZone)}`);
+      changed.push(
+        `date → ${formatEventStamp(when, ctx.timeZone)}${found.event.isNextStep ? ", and the lead's next step with it" : ""}`,
+      );
     if (notes !== undefined)
       changed.push(notes.trim() ? "notes updated" : "notes cleared");
     return {
-      content: `edited ${found.event.type} lead event (${changed.join(", ")}). Timeline entry only — the lead's status is unchanged (this tool can't change an event's type, so it can't move the status).`,
+      content: `edited ${found.event.type} lead event (${changed.join(", ")}). The lead's status is unchanged (this tool can't change an event's type, so it can't move the status).`,
     };
   },
 };

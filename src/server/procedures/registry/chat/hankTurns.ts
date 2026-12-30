@@ -19,6 +19,7 @@
 
 import { buildHankSystem } from "@/server/agent/hank";
 import { loadHankDiscoveryContext } from "@/server/agent/hank/discoveryContext";
+import { loadHankDueContext } from "@/server/agent/hank/dueContext";
 import { loadHankProfileContext } from "@/server/agent/hank/profileContext";
 import { loadHankShortlistBoardContext } from "@/server/agent/hank/shortlistBoardContext";
 import { loadHankWatchlistContext } from "@/server/agent/hank/watchlistContext";
@@ -113,12 +114,14 @@ async function buildTurnSystem(
     profileContext,
     shortlistBoards,
     discoveryList,
+    dueItems,
   ] = await Promise.all([
     loadHankWatchlistContext(args.userId),
     loadRecentClientErrors(args.sessionId),
     loadHankProfileContext(args.userId),
     loadHankShortlistBoardContext(args.userId),
     loadHankDiscoveryContext(args.userId),
+    loadHankDueContext(args.userId, args.timeZone),
   ]);
   return buildHankSystem({
     profileIntake,
@@ -129,6 +132,7 @@ async function buildTurnSystem(
     profileContext,
     shortlistBoards,
     discoveryList,
+    dueItems,
     panelPath: args.panelPath,
     // The "picking up where we left off" banner — on iff Hank has already said
     // something in this session. (Focus is ephemeral: Hank works from the

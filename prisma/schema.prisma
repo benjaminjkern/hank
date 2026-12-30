@@ -75,6 +75,7 @@ model User {
   jobSearches         JobSearch[]
   shortlistDecisions  ShortlistDecision[]
   feedback            Feedback[]
+  reminders           Reminder[]
 }
 
 // -- Auth.js (NextAuth v5) tables ----------------------------------------
@@ -204,6 +205,7 @@ model Company {
   events              CompanyEvent[]
   notes               MemoryNote[]
   contacts            Contact[]
+  reminders           Reminder[]
 
   @@index([boardReaderId])
 }
@@ -622,6 +624,7 @@ model JobInteraction {
   jobSearch            JobSearch?          @relation(fields: [jobSearchId], references: [id], onDelete: SetNull)
   // What each settled board decided about this role.
   shortlistDecisions   ShortlistDecision[]
+  reminders            Reminder[]
 
   @@unique([userId, jobId])
   @@index([opportunityId])
@@ -1187,6 +1190,7 @@ model Opportunity {
   events               OpportunityEvent[]
   jobInteractions      JobInteraction[]     @relation("OpportunityJobs")
   memoryNotes          MemoryNote[]
+  reminders            Reminder[]
 
   @@unique([userId, slug])
   @@index([userId, status])
@@ -1239,6 +1243,37 @@ enum OpportunityEventType {
   STATUS_CHANGED
   CLOSED
   NOTE
+}
+
+// -- Reminders -------------------------------------------------------------
+
+// Something the user asked to be brought back to on a date. Open until doneAt is
+// set, which covers both "did it" and "never mind". When it comes due it shows in
+// the dashboard's Now section and Hank is told on the user's next message; nothing
+// runs on its own. Interviews and lead next steps aren't rows here: they live on
+// the role's / lead's own record, and entities/attention.ts reads all of them
+// together.
+model Reminder {
+  id               String    @id @default(cuid())
+  userId           String
+  note             String // what to come back to, worded for the user
+  dueAt            DateTime // local midnight when they named a day and no time
+  doneAt           DateTime?
+  createdAt        DateTime  @default(now())
+  // What it's about: at most one is set, or none.
+  companyId        String?
+  jobInteractionId String?
+  opportunityId    String?
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company        Company?        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  jobInteraction JobInteraction? @relation(fields: [jobInteractionId], references: [id], onDelete: Cascade)
+  opportunity    Opportunity?    @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([userId, doneAt, dueAt])
+  @@index([companyId])
+  @@index([jobInteractionId])
+  @@index([opportunityId])
 }
 
 // -- Web Push subscriptions ----------------------------------------------

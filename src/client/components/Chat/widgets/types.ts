@@ -112,8 +112,8 @@ export type NextCompanyPickerOpportunityRow = {
   status: string;
 };
 
-// A specific job surfaced as immediate on its own — an interview debrief /
-// offer the user owes a move on, or a job-level deferral that's come due.
+// A specific job surfaced as immediate on its own — an interview to prepare for
+// or debrief, an offer, or one gone quiet since the interview.
 // Mirrors the "job" arm of NextOptionRow in whatsNext.ts. Picking it focuses
 // the job and routes to the default flow (Hank fields the conversation).
 export type NextCompanyPickerJobRow = {
@@ -127,10 +127,22 @@ export type NextCompanyPickerJobRow = {
   status: string;
 };
 
+// A reminder that's come due. The logo is of the company behind what it's about,
+// when there is one.
+export type NextCompanyPickerReminderRow = {
+  kind: "reminder";
+  id: string;
+  note: string;
+  logoUrl: string | null;
+  sourceUrl: string | null;
+  subtitle: string;
+};
+
 export type NextCompanyPickerRow =
   | NextCompanyPickerCompanyRow
   | NextCompanyPickerOpportunityRow
-  | NextCompanyPickerJobRow;
+  | NextCompanyPickerJobRow
+  | NextCompanyPickerReminderRow;
 
 export type NextCompanyPickerPayload = {
   immediate: NextCompanyPickerRow[];
@@ -196,6 +208,8 @@ export type WidgetSubmission =
     }
   // pick a job → focus it + default flow (interview debrief / offer / un-pause)
   | { kind: "next_company_picker"; choice: "job"; jobId: string }
+  // pick a due reminder → Hank opens on it
+  | { kind: "next_company_picker"; choice: "reminder"; reminderId: string }
   | { kind: "next_company_picker"; choice: "add_companies" }
   // find_roles → Hank starts a role search across companies (find_jobs).
   | { kind: "next_company_picker"; choice: "find_roles" }

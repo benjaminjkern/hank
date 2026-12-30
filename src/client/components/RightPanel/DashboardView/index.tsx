@@ -13,6 +13,7 @@ import { buildSearchResults, norm } from "./buildSearchResults";
 import { CompanyGroup } from "./CompanyGroup";
 import { DashboardBucket } from "./DashboardBucket";
 import { DashboardSearchBar } from "./DashboardSearchBar";
+import { DueCard } from "./DueCard";
 import { OpportunityRow } from "./OpportunityRow";
 import { SearchResultsView } from "./SearchResultsView";
 import {
@@ -102,8 +103,9 @@ export function DashboardView({ data }: { data: DashboardData }) {
   const hasBlocked = blockedList.length > 0;
   const opportunities = data.opportunities ?? [];
   const hasOpportunities = opportunities.length > 0;
+  const due = data.due ?? [];
 
-  const liveBuckets = bucketLiveItems(data.companies, opportunities);
+  const liveBuckets = bucketLiveItems(data.companies, opportunities, due);
 
   return (
     <>
@@ -126,7 +128,8 @@ export function DashboardView({ data }: { data: DashboardData }) {
             !hasClosed &&
             !hasPaused &&
             !hasBlocked &&
-            !hasOpportunities && (
+            !hasOpportunities &&
+            due.length === 0 && (
               <EmptyHint>
                 Your watchlist is empty — open chat and ask Hank to add
                 companies you&apos;re interested in.
@@ -138,7 +141,9 @@ export function DashboardView({ data }: { data: DashboardData }) {
           ).map((b) => {
             const contents = liveBuckets[b];
             const itemCount =
-              contents.companies.length + contents.opportunities.length;
+              contents.companies.length +
+              contents.opportunities.length +
+              (b === "now" ? due.length : 0);
             const isEmpty = itemCount === 0;
             // Always render Now so the dashboard's shape stays recognizable
             // across triage states. Hide the rest when empty — they're transient
@@ -156,6 +161,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
                   <BucketEmpty>Nothing on your plate right now.</BucketEmpty>
                 ) : (
                   <>
+                    {b === "now" && due.length > 0 && <DueCard items={due} />}
                     {contents.opportunities.map((o) => (
                       <OpportunityRow key={o.opportunityId} opportunity={o} />
                     ))}

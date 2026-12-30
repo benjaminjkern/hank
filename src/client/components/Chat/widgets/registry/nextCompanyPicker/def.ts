@@ -22,6 +22,9 @@ export const nextCompanyPickerDef = defineWidget<NextCompanyPickerPayload>({
         const lead = r.companyName ? `${r.companyName}: ${r.title}` : r.title;
         return `  ${i + 1}. ${lead} (role)${r.subtitle ? ` — ${r.subtitle}` : ""} [${r.status}]`;
       }
+      if (r.kind === "reminder") {
+        return `  ${i + 1}. ${r.note} (reminder)${r.subtitle ? ` — ${r.subtitle}` : ""}`;
+      }
       return `  ${i + 1}. ${r.label} (lead)${r.subtitle ? ` — ${r.subtitle}` : ""} [${r.status}]`;
     };
     const immediateCount = p.immediate.length;
@@ -73,6 +76,16 @@ export const nextCompanyPickerDef = defineWidget<NextCompanyPickerPayload>({
         return widgetMarker(
           { kind: "next_company_picker", choice: "job", jobId: row.id },
           `[Continue with ${row.title}${row.companyName ? ` at ${row.companyName}` : ""}]`,
+        );
+      }
+      if (row.kind === "reminder") {
+        return widgetMarker(
+          {
+            kind: "next_company_picker",
+            choice: "reminder",
+            reminderId: row.id,
+          },
+          `[Pick up reminder: ${row.note}]`,
         );
       }
       return widgetMarker(

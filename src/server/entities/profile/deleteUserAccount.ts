@@ -50,8 +50,8 @@ export async function deleteUserAccount(
       await tx.tokenUsage.deleteMany({ where: { userId } });
       await tx.runTrace.deleteMany({ where: { userId } });
       await tx.subAgentRun.deleteMany({ where: { userId } });
-      // Takes the sign-in rows, push subscriptions, company suggestions and
-      // feedback with it — those cascade.
+      // Takes the sign-in rows, push subscriptions, company suggestions,
+      // reminders and feedback with it — those cascade.
       await tx.user.delete({ where: { id: userId } });
     },
     // A long-lived account is thousands of message rows; the default 5s is for

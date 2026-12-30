@@ -11,7 +11,7 @@
 // LLM call — and lives in procedures/registry/whatsNext/index.ts.
 
 import { prisma } from "@/server/db/prisma";
-import { OWED_JOB_STATUSES } from "@/server/entities/jobs/attention";
+import { loadDueItems } from "@/server/entities/attention";
 import { WORKABLE_STATUSES } from "@/server/entities/jobs/jobInteractionInputs";
 import {
   CompanyPauseReason,
@@ -19,6 +19,12 @@ import {
   JobInteractionStatus,
   OpportunityStatus,
 } from "@/server/generated/prisma/client";
+import {
+  dueItemPrompt,
+  reminderSubjectLabel,
+  type DueItem,
+  type ReminderSubject,
+} from "@/shared/dueItems";
 import { nowDate, nowMs } from "@/shared/utils/now";
 
 // Per-row shape rendered in the widget. Subtitles are activity-based — what
@@ -45,8 +51,8 @@ export type NextOptionRow =
       subtitle: string;
       status: OpportunityStatus;
     }
-  // A specific JOB the user owes a move on — an interview debrief / offer
-  // (OWED_JOB_STATUSES), or an application gone quiet since the interview.
+  // A specific JOB with something to do on it — an interview to prepare for or
+  // talk through, an offer, or an application gone quiet since the interview.
   // These surface independently of their parent company's status (the whole
   // point: a debrief at a CAUGHT_UP company would otherwise be invisible).
   // Picking one opens the job with an opener naming what's owed, and Hank runs
@@ -63,6 +69,17 @@ export type NextOptionRow =
       sourceUrl: string | null;
       subtitle: string;
       status: JobInteractionStatus;
+    }
+  // A reminder that's come due. Picking it puts what it's about on screen and
+  // hands it to Hank.
+  | {
+      kind: "reminder";
+      id: string;
+      note: string;
+      // The company behind what it's about, when there is one.
+      logoUrl: string | null;
+      sourceUrl: string | null;
+      subtitle: string;
     };
 
 export type NextOptionSections = {
@@ -96,24 +113,22 @@ const MS_PER_DAY = 86_400_000;
 // intake isn't a stored mode: the chat runner re-derives it every turn from the
 // same memory slots this gate reads, and the caller threads the gaps through.
 
-// Everything actionable RIGHT NOW, single-sourced so it matches the dashboard
-// "Now" bucket (both derive owed-ness from @/server/entities/jobs/attention). Two
-// urgency tiers, tier 0 first so the picker's confirm-card default
-// (immediate[0]) lands on the most pressing thing:
+// Everything actionable RIGHT NOW. Tier 0 first, so the picker's confirm-card
+// default (immediate[0]) lands on the most pressing thing:
 //
-//   tier 0 — just-became-actionable: a job the user owes a move on (interview
-//            debrief / offer, regardless of company status), an opportunity
-//            whose scheduled next step is due.
+//   tier 0 — what has a date on it (@/server/entities/attention, the same list
+//            the dashboard's Now section leads with), oldest first, then offers
+//            waiting on a decision.
 //   tier 1 — ongoing work: APPLYING companies + OPEN opportunities, most-stale
 //            first.
 //
-// No due-date resurfacing: paused companies / deferred jobs carry no revisit
-// timer, so they never auto-promote into the Immediate section — they stay
-// parked (paused companies in loadPaused; deferred jobs in the company's
-// next-job picker) until explicitly revived.
+// Paused companies / deferred jobs carry no revisit timer, so they never
+// auto-promote into the Immediate section — they stay parked (paused companies
+// in loadPaused; deferred jobs in the company's next-job picker) until
+// explicitly revived. A user who wants one back on a day sets a reminder.
 async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
   const now = nowDate();
-  const [active, openOpps, owedJobs, dueOpps, waitingJobs] = await Promise.all([
+  const [active, openOpps, dueItems, offers, waitingJobs] = await Promise.all([
     prisma.companyInteraction.findMany({
       // Both mid-walkthrough states, not just the post-commit one: a board left
       // open (SHORTLISTING) is the most owed thing there is.
@@ -139,11 +154,11 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
       take: MAX_IMMEDIATE,
       select: { id: true, label: true, status: true, updatedAt: true },
     }),
-    // Jobs the user personally owes the next move on — interview debrief / offer
-    // decision — at ANY company status. These are what strand at CAUGHT_UP /
-    // PAUSED companies the company-status buckets never surface.
+    loadDueItems(userId),
+    // An offer has no date, but the user owes a decision on it at ANY company
+    // status — which the company rows below would miss.
     prisma.jobInteraction.findMany({
-      where: { userId, status: { in: OWED_JOB_STATUSES } },
+      where: { userId, status: JobInteractionStatus.OFFERED },
       orderBy: { updatedAt: "asc" },
       take: MAX_IMMEDIATE,
       select: {
@@ -158,20 +173,6 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
           },
         },
       },
-    }),
-    // Opportunities with a scheduled next step that's come due (the lead is
-    // OPEN-with-no-date when nextStepAt is null, already covered above).
-    prisma.opportunity.findMany({
-      where: {
-        userId,
-        status: {
-          in: [OpportunityStatus.SCREENING, OpportunityStatus.AWAITING],
-        },
-        nextStepAt: { lte: now },
-      },
-      orderBy: { nextStepAt: "asc" },
-      take: MAX_IMMEDIATE,
-      select: { id: true, label: true, status: true, nextStepAt: true },
     }),
     // Interview-debriefed jobs parked as WAITING_ON_RESPONSE. These are NOT owed
     // (they intentionally left the picker) — we pull them here only to resurface
@@ -218,8 +219,12 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
   type Entry = { row: NextOptionRow; tier: 0 | 1 | 2; sortKey: number };
   const entries: Entry[] = [];
 
-  // tier 0 — owed jobs
-  for (const j of owedJobs) {
+  // tier 0 — what's due
+  for (const item of dueItems) {
+    entries.push({ row: dueRow(item), tier: 0, sortKey: Date.parse(item.at) });
+  }
+  // tier 0 — offers
+  for (const j of offers) {
     entries.push({
       row: {
         kind: "job",
@@ -228,25 +233,11 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
         companyName: j.job.company?.name ?? j.job.companyName,
         logoUrl: j.job.company?.logoUrl ?? null,
         sourceUrl: j.job.company?.sourceUrl ?? null,
-        subtitle: owedJobSubtitle(j.status),
+        subtitle: "Offer on the table — time to decide",
         status: j.status,
       },
       tier: 0,
       sortKey: j.updatedAt.getTime(),
-    });
-  }
-  // tier 0 — opportunities with a due next step
-  for (const o of dueOpps) {
-    entries.push({
-      row: {
-        kind: "opportunity",
-        id: o.id,
-        label: o.label,
-        subtitle: "Next step is due",
-        status: o.status,
-      },
-      tier: 0,
-      sortKey: o.nextStepAt?.getTime() ?? 0,
     });
   }
   // tier 1 — APPLYING companies
@@ -269,8 +260,14 @@ async function loadImmediate(userId: string): Promise<NextOptionRow[]> {
       sortKey: c.lastDiscussedAt?.getTime() ?? 0,
     });
   }
-  // tier 1 — OPEN opportunities
+  // tier 1 — OPEN opportunities, minus any already up there for its next step
+  const dueLeadIds = new Set(
+    dueItems.flatMap((item) =>
+      item.kind === "next_step" ? [item.lead.opportunityId] : [],
+    ),
+  );
   for (const o of openOpps) {
+    if (dueLeadIds.has(o.id)) continue;
     entries.push({
       row: {
         kind: "opportunity",
@@ -352,17 +349,56 @@ function workableJobSubtitle(status: JobInteractionStatus): string {
     : "ready to apply";
 }
 
-// Plain-English subtitle for an owed job row (no enum leak). Mirrors the
-// dashboard's "Now" treatment of these statuses.
-function owedJobSubtitle(status: JobInteractionStatus): string {
-  switch (status) {
-    case JobInteractionStatus.INTERVIEW_DEBRIEF:
-      return "Interview wrapped — how'd it go?";
-    case JobInteractionStatus.OFFERED:
-      return "Offer on the table — time to decide";
-    default:
-      return "Needs your attention";
+// A due item as a picker row, in the same words the dashboard uses for it.
+function dueRow(item: DueItem): NextOptionRow {
+  switch (item.kind) {
+    case "reminder":
+      return {
+        kind: "reminder",
+        id: item.reminderId,
+        note: item.note,
+        ...subjectLogo(item.about),
+        subtitle: item.about
+          ? `Reminder — ${reminderSubjectLabel(item.about)}`
+          : "Reminder",
+      };
+    case "next_step":
+      return {
+        kind: "opportunity",
+        id: item.lead.opportunityId,
+        label: item.lead.label,
+        subtitle: dueItemPrompt(item),
+        status: item.lead.status,
+      };
+    case "interview":
+    case "debrief":
+      return {
+        kind: "job",
+        id: item.role.jobId,
+        title: item.role.title,
+        companyName: item.role.companyName,
+        logoUrl: item.role.logoUrl,
+        sourceUrl: item.role.sourceUrl,
+        subtitle: dueItemPrompt(item),
+        status: item.role.status,
+      };
   }
+}
+
+function subjectLogo(about: ReminderSubject | null): {
+  logoUrl: string | null;
+  sourceUrl: string | null;
+} {
+  const company =
+    about?.kind === "company"
+      ? about.company
+      : about?.kind === "role"
+        ? about.role
+        : null;
+  return {
+    logoUrl: company?.logoUrl ?? null,
+    sourceUrl: company?.sourceUrl ?? null,
+  };
 }
 
 // Subtitle for a stale WAITING_ON_RESPONSE job resurfacing as a follow-up nudge.

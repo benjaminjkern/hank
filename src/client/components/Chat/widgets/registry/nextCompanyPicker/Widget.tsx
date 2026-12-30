@@ -40,6 +40,7 @@ import {
   type NextCompanyPickerJobRow,
   type NextCompanyPickerOpportunityRow,
   type NextCompanyPickerPayload,
+  type NextCompanyPickerReminderRow,
   type NextCompanyPickerRow,
 } from "../../types";
 import { WidgetShell } from "../../WidgetShell";
@@ -75,6 +76,7 @@ export function NextCompanyPickerWidget({ payload }: Props) {
   function confirmPick(row: NextCompanyPickerRow) {
     if (row.kind === "company") void pickCompany(row);
     else if (row.kind === "opportunity") void pickOpportunity(row);
+    else if (row.kind === "reminder") void pickReminder(row);
     else void pickJob(row);
   }
 
@@ -138,6 +140,26 @@ export function NextCompanyPickerWidget({ payload }: Props) {
             companyName: row.companyName,
             logoUrl: companyLogoUrl(row.sourceUrl, row.logoUrl) || null,
           },
+        ),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function pickReminder(row: NextCompanyPickerReminderRow) {
+    if (disabled) return;
+    setSubmitting(true);
+    try {
+      await send(
+        buildWidgetSubmissionMessage(
+          {
+            kind: "next_company_picker",
+            choice: "reminder",
+            reminderId: row.id,
+          },
+          `[Pick up reminder: ${row.note}]`,
+          { note: row.note },
         ),
       );
     } finally {
@@ -218,9 +240,11 @@ export function NextCompanyPickerWidget({ payload }: Props) {
     const primaryLabel =
       selected.kind === "job"
         ? jobPrimaryLabel(selected)
-        : reviving
-          ? `Bring ${truncateLabel(name)} back and start`
-          : `Start with ${truncateLabel(name)}`;
+        : selected.kind === "reminder"
+          ? "Pick this up"
+          : reviving
+            ? `Bring ${truncateLabel(name)} back and start`
+            : `Start with ${truncateLabel(name)}`;
     return (
       <WidgetShell
         title="What's next?"
@@ -356,6 +380,7 @@ function rowKey(row: NextCompanyPickerRow): string {
 function rowDisplayName(row: NextCompanyPickerRow): string {
   if (row.kind === "company") return row.name;
   if (row.kind === "opportunity") return row.label;
+  if (row.kind === "reminder") return row.note;
   return row.companyName ?? row.title;
 }
 
@@ -370,6 +395,7 @@ function rowSubtitle(row: NextCompanyPickerRow): string {
 // to do, derived from the job's status.
 function jobPrimaryLabel(row: NextCompanyPickerJobRow): string {
   const title = truncateLabel(row.title);
+  if (row.status === "INTERVIEW_SCHEDULED") return `Prepare for ${title}`;
   if (row.status === "INTERVIEW_DEBRIEF") return `Debrief ${title}`;
   if (row.status === "OFFERED") return `Review ${title} offer`;
   if (row.status === "WAITING_ON_RESPONSE") return `Follow up on ${title}`;
@@ -401,15 +427,12 @@ function Avatar({ row }: { row: NextCompanyPickerRow }) {
   if (row.kind === "opportunity") {
     return <CompanyLogoChip logoUrl={null} name={row.label} size={28} />;
   }
-  // company OR job — both carry the parent company's logo/source for the chip,
-  // falling back to a monogram of the company name (job rows) / company (company
-  // rows), then the title if a job has no company name on file.
-  const monogramSeed =
-    row.kind === "company" ? row.name : (row.companyName ?? row.title);
+  // The rest carry a company's logo/source for the chip where they have one, and
+  // fall back to a monogram of the row's own name.
   return (
     <CompanyLogoChip
       logoUrl={companyLogoUrl(row.sourceUrl, row.logoUrl)}
-      name={monogramSeed}
+      name={rowDisplayName(row)}
       size={28}
     />
   );

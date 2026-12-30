@@ -12,6 +12,7 @@ import {
 } from "@/server/entities/resolveBySlug";
 import type { OpportunityStatus } from "@/server/generated/prisma/client";
 import { toolError } from "@/server/platform/agent/toolError";
+import { parseEventDateTime } from "@/shared/utils/localTime";
 
 import { slugLookupError } from "../lib/slugLookupError";
 
@@ -49,7 +50,9 @@ export const updateOpportunityTool: ToolDef<{
       .string()
       .nullable()
       .optional()
-      .describe("ISO datetime, or null to clear."),
+      .describe(
+        "ISO datetime in the user's local time — include the clock time for a call (e.g. '2026-06-14T14:00'). Null to clear.",
+      ),
     notes: z
       .string()
       .optional()
@@ -82,9 +85,15 @@ export const updateOpportunityTool: ToolDef<{
       closedReason: patch.closedReason,
     };
     if (patch.nextStepAt !== undefined) {
-      resolved.nextStepAt = patch.nextStepAt
-        ? new Date(patch.nextStepAt)
-        : null;
+      const nextStepAt = parseEventDateTime(patch.nextStepAt, ctx.timeZone);
+      if (patch.nextStepAt && !nextStepAt) {
+        return toolError(
+          "INVALID_INPUT",
+          `nextStepAt is not a valid ISO date: ${patch.nextStepAt}`,
+          "update_opportunity:invalid:bad_date",
+        );
+      }
+      resolved.nextStepAt = nextStepAt;
     }
     if (patch.primaryContact !== undefined) {
       if (patch.primaryContact === null) {
@@ -124,7 +133,7 @@ export const updateOpportunityTool: ToolDef<{
       return { content: "no fields to update" };
     }
 
-    const updated = `updated ${opportunityResolved.value.slug ?? opportunityId} fields: ${result.changedFields.join(", ")}`;
+    const updated = `updated ${opportunityResolved.value.slug ?? opportunityId} fields: ${result.changedFields.join(", ")}${result.nextStepCleared ? ". Its next-step date had passed, so that was cleared" : ""}`;
     return {
       content: result.replacedNotes
         ? `${updated}\nThe notes were replaced. They previously read:\n${result.replacedNotes}\nIf any of that should stay, call update_opportunity again with it included.`

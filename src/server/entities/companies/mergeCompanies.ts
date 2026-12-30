@@ -1,7 +1,8 @@
 // Fold one Company row into another that turned out to be the same company:
 // everything filed under `fromCompanyId` moves to `intoCompanyId`, then the
 // emptied row is deleted. Nothing a user did is lost with it — their roles and
-// every decision on them, the activity feed, contacts and notes all carry over.
+// every decision on them, the activity feed, contacts, reminders and notes all
+// carry over.
 //
 // A watchlist entry is the one thing two rows can both hold for one user. A
 // user already watching the surviving company keeps that entry exactly as it
@@ -64,6 +65,7 @@ export async function mergeCompanies(args: {
     await tx.job.updateMany({ ...underFrom, ...toInto });
     await tx.companyEvent.updateMany({ ...underFrom, ...toInto });
     await tx.contact.updateMany({ ...underFrom, ...toInto });
+    await tx.reminder.updateMany({ ...underFrom, ...toInto });
     await moveMemoryNotes(tx, {
       fromPath: `companies/${from.slug}.md`,
       intoPath: `companies/${into.slug}.md`,

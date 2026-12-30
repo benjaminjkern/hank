@@ -4,6 +4,7 @@
 // shared/views/dashboard.ts.
 
 import { prisma } from "@/server/db/prisma";
+import { loadDueItems } from "@/server/entities/attention";
 import { flipDueInterviewsToDebrief } from "@/server/entities/jobs/flipDueInterviews";
 import {
   ROLE_ATTR_SELECT,
@@ -94,8 +95,9 @@ export async function loadDashboard(userId: string): Promise<DashboardView> {
   // debrief" without a background cron. See flipDueInterviews.ts.
   await flipDueInterviewsToDebrief();
 
-  const [rows, opportunityRows, openAdminNoteCount, openDeletionRecCount] =
+  const [due, rows, opportunityRows, openAdminNoteCount, openDeletionRecCount] =
     await Promise.all([
+      loadDueItems(userId),
       prisma.companyInteraction.findMany({
         where: { userId },
         include: {
@@ -363,6 +365,7 @@ export async function loadDashboard(userId: string): Promise<DashboardView> {
   const total = companies.reduce((acc, c) => acc + c.jobInteractions.length, 0);
 
   return {
+    due,
     companies,
     closed,
     paused,

@@ -285,6 +285,34 @@ const CASES: Case[] = [
         : `bad next_picker opp: ${JSON.stringify(p)}`,
   },
   {
+    name: "next_company_picker:reminder",
+    kind: "next_company_picker",
+    payload: {
+      kind: "next_company_picker",
+      immediate: [
+        {
+          kind: "reminder",
+          id: "remR",
+          note: "Chase the recruiter",
+          subtitle: "Due today",
+          logoUrl: null,
+          sourceUrl: null,
+        },
+      ],
+      backlog: [],
+      empty: false,
+    },
+    action: { optionRef: 1 },
+    parse: parseNextCompanyPickerSubmission,
+    assert: (p) =>
+      p &&
+      p.kind === "next_company_picker" &&
+      p.choice === "reminder" &&
+      p.reminderId === "remR"
+        ? null
+        : `bad next_picker reminder: ${JSON.stringify(p)}`,
+  },
+  {
     name: "next_job_picker:pick",
     kind: "next_job_picker",
     payload: {
