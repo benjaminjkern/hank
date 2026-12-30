@@ -1,5 +1,9 @@
 import "dotenv/config";
 import { prisma } from "../../src/server/db/prisma";
+import {
+  fillRoleAttrs,
+  parseEnrichedRoleFacts,
+} from "../../src/server/entities/jobs/enrichedRoleAttrs";
 import { roleAttrColumns } from "../../src/server/entities/jobs/roleAttrs";
 import { Prisma } from "../../src/server/generated/prisma/client";
 import { scrapeUrl } from "../../src/server/platform/scrape";
@@ -63,6 +67,7 @@ async function main() {
         locationAndArrangement: true,
         compensation: true,
         attributes: true,
+        enrichedAttributes: true,
       },
     });
     const byUrl = new Map(existing.map((j) => [j.sourceUrl, j]));
@@ -75,9 +80,12 @@ async function main() {
       const cur = byUrl.get(job.sourceUrl);
       if (!cur) continue; // new posting — backfill only touches existing rows
       cMatched++;
-      if ((cur.locationAndArrangement ?? null) !== (job.location ?? null))
-        cLoc++;
-      if (!cur.compensation && job.compensation) cComp++;
+      const columns = fillRoleAttrs(
+        roleAttrColumns(job),
+        parseEnrichedRoleFacts(cur.enrichedAttributes),
+      );
+      if (cur.locationAndArrangement !== columns.locationAndArrangement) cLoc++;
+      if (!cur.compensation && columns.compensation) cComp++;
       if (!attrsEqual(cur.attributes, job.attributes ?? null) && job.attributes)
         cAttrs++;
 
@@ -85,7 +93,7 @@ async function main() {
         await prisma.job.updateMany({
           where: { sourceUrl: job.sourceUrl },
           data: {
-            ...roleAttrColumns(job),
+            ...columns,
             attributes: job.attributes
               ? (job.attributes as Prisma.InputJsonValue)
               : Prisma.DbNull,

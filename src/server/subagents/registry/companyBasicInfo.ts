@@ -61,12 +61,13 @@ export type CompanyBasicInfoInput = {
   // re:Invent"). Used for disambiguation only — the hunter shouldn't try to
   // match user preferences here.
   extraContext?: string;
-  // A careers/ATS board URL the discovery step already saw for this company.
-  // When present, the hunter test_scrapes it FIRST and — if it
-  // produces real jobs for the right company — uses it without re-guessing a
-  // slug. This is both the collision guard (discovery resolved the right
-  // company already) and the slug-discovery shortcut (no probe/web_search
-  // needed when the board is already known).
+  // A careers/ATS board URL that came with the company: discovery saw it, the
+  // user gave it, or a role search found the company through it. When present,
+  // the hunter test_scrapes it FIRST and — if it produces real jobs for the
+  // right company — uses it without re-guessing a slug. This is both the
+  // collision guard (the link says which same-named company is meant) and the
+  // slug-discovery shortcut (no probe/web_search needed when the board is
+  // already known).
   candidateUrl?: string;
 };
 
@@ -459,7 +460,8 @@ function buildInitialUserContent(args: CompanyBasicInfoInput): string {
       "",
       "# Candidate board URL (verify this FIRST)",
       `${args.candidateUrl.trim()}`,
-      "The discovery step believes this is the company's careers/ATS board. test_scrape it before anything else; if it returns ≥2 real jobs for the right company, report it and stop.",
+      "This link came with the company: the user gave it, or it is where the company was found. test_scrape it before anything else; if it returns ≥2 real jobs for the right company, report it and stop.",
+      "It also says WHICH company the name means. When other companies share the name, the one this link belongs to is the one to report on — don't answer 'ambiguous' because of the others.",
     );
   }
   lines.push(

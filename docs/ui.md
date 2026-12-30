@@ -10,7 +10,7 @@ Adding a mode touches four things: the `PanelMode` union · **how the agent reac
 
 ### The panel's address
 
-The panel is addressable, and its URL mirrors the breadcrumb it renders — lowercased, with entity slugs for the names:
+The panel is addressable, and its URL mirrors the breadcrumb it renders — lowercased, with entity slugs for the names (one exception: a role on the role search's board shows a `Role search` crumb leading back to it, and keeps its own address):
 
 | URL | Panel mode |
 | --- | --- |

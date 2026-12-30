@@ -5,8 +5,9 @@ import type { RunContext } from "@/server/platform/runContext";
 import type { AmbiguousCompanyCandidate } from "@/server/subagents/registry/companyBasicInfo";
 
 // One company to enrich. `context` (a disambiguating hint / suggestion
-// reasoning) and `candidateUrl` (a board URL discovery already found) are
-// forwarded to the URL hunter; `resolved` skips the hunt entirely because the
+// reasoning) and `candidateUrl` (a board URL discovery already found; without
+// one, a link already on a never-looked-up row stands in) are forwarded to the
+// URL hunter; `resolved` skips the hunt entirely because the
 // user already picked which company a colliding name meant.
 export type CompanyToEnrich = {
   companyId: string;

@@ -272,34 +272,33 @@ const TIER_LABELS: Record<ShortlistBoardTier, string> = {
   onHold: "On hold",
 };
 
-// Agent-facing compact rendering — one line per role in the negotiation tiers,
-// closed tiers as counts unless `full`. Shared by the show_shortlist_board tool
-// and Hank's per-turn board context block so the two can't drift.
+// The groups the user is weighing. The rest are piles, and a pile can run to
+// hundreds of roles.
+const LISTED_TIERS: ShortlistBoardTier[] = ["picks", "borderline", "undecided"];
+
+// Agent-facing rendering, one line per role. `full` lists every role, for the
+// tools that read a board back. Without it, it's the block in Hank's prompt on
+// every call while a board is open, so a pile is a count plus the rows the user
+// has a hand in.
 export function renderShortlistBoardText(
   board: ShortlistBoardView,
   opts?: { full?: boolean },
 ): string {
-  // The four decision groups list their roles even in the compact rendering;
-  // the two tails are counts unless asked for in full.
-  const DECISION_TIERS: ShortlistBoardTier[] = [
-    "picks",
-    "borderline",
-    "pass",
-    "undecided",
-  ];
   const lines: string[] = [
     `Shortlist board — ${boardTitle(board)}${board.open ? " (negotiation open)" : ""}:`,
   ];
   for (const { tier, rows } of board.tiers) {
     const label = TIER_LABELS[tier];
-    if (!opts?.full && !DECISION_TIERS.includes(tier)) {
-      lines.push(
-        `- ${label}: ${rows.length} role${rows.length === 1 ? "" : "s"}`,
-      );
-      continue;
-    }
-    lines.push(`- ${label}:`);
-    for (const row of rows) {
+    const listed =
+      opts?.full || LISTED_TIERS.includes(tier)
+        ? rows
+        : rows.filter((r) => r.pending || r.overriddenAgentVerdict);
+    lines.push(
+      listed.length === rows.length
+        ? `- ${label}:`
+        : `- ${label}: ${rows.length} role${rows.length === 1 ? "" : "s"}${listed.length > 0 ? ", including" : ""}`,
+    );
+    for (const row of listed) {
       const bits = [
         row.jobSlug ? `slug ${row.jobSlug}` : null,
         row.company ? `at ${row.company.name}` : null,

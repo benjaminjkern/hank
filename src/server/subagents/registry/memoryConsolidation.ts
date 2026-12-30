@@ -216,6 +216,7 @@ The board's marks arrive pre-set to what the agent proposed, so the user only to
 - **They gave a reason** ("why would you suggest a security role? I'm not interested in security") — that's a stated preference. Write it to profile.md the same way you would any other preference the user stated out loud.
 - **They gave no reason** — write the OBSERVATION, not an inferred rule: "passed on a security-engineering role that was suggested, no reason given — watch whether this repeats" in profile.md. Keep it tentative in the wording; one silent override is a data point, not a policy, and a future round either confirms it or it ages out.
 - Don't invent the WHY. "Not interested in security" when they only clicked is exactly the fabrication the quote rule below exists to stop — the honest write names the move and says the reason is unknown.
+- **A question they never answered is not an answer.** If the agent asked why and they moved on, that's the no-reason case above. Never write that they declined, refused or avoided explaining, and never count how often they were asked.
 
 # A revived role is the filter being wrong, not the role being special
 

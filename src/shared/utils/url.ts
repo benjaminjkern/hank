@@ -59,3 +59,25 @@ export function withQueryParam(
   const sep = path.includes("?") ? "&" : "?";
   return `${path}${sep}${key}=${encodeURIComponent(value)}`;
 }
+
+// The spellings one page's link turns up in — as given, and without a fragment
+// or campaign tags, each with and without a trailing slash. For matching a
+// pasted link against a stored one.
+export function linkVariants(url: string): string[] {
+  const variants = new Set([url]);
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    for (const param of [...parsed.searchParams.keys()]) {
+      if (param.startsWith("utm_")) parsed.searchParams.delete(param);
+    }
+    const path = parsed.pathname.replace(/\/+$/, "");
+    for (const pathname of [path, `${path}/`]) {
+      parsed.pathname = pathname;
+      variants.add(parsed.toString());
+    }
+  } catch {
+    // Unparseable: only itself.
+  }
+  return [...variants];
+}

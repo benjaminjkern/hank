@@ -57,3 +57,16 @@ export function joinList(
   if (items.length <= 2) return items.join(` ${conjunction} `);
   return `${items.slice(0, -1).join(", ")} ${conjunction} ${items[items.length - 1]}`;
 }
+
+// Whether `phrase` appears in `text` as whole words, ignoring case and
+// punctuation: "intuit" is in "Intuit, Inc." but not in "Applied Intuition".
+export function containsWords(text: string, phrase: string): boolean {
+  const words = (s: string) =>
+    ` ${
+      s
+        .toLowerCase()
+        .match(/[\p{L}\p{N}]+/gu)
+        ?.join(" ") ?? ""
+    } `;
+  return words(text).includes(words(phrase));
+}

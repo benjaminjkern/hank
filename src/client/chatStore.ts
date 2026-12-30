@@ -24,12 +24,15 @@ import type {
   PanelMode,
 } from "@/shared/panelMode";
 import { panelUrl, parsePanelUrl } from "@/shared/panelUrl";
+import { RUN_MAX_MS } from "@/shared/runLimits";
 import {
   boardScopeKey,
   SEARCH_SCOPE,
   shortlistBoardApi,
   type BoardScope,
 } from "@/shared/shortlistBoardScope";
+import { nextTask } from "@/shared/utils/browser";
+import { truncate } from "@/shared/utils/text";
 import type { ApplicationView } from "@/shared/views/application";
 import type {
   AttachmentView,
@@ -177,7 +180,7 @@ type State = {
   // True when the SERVER reports a runUserMessage still in flight for this
   // session while this client has no live stream reading it — i.e. the run is
   // DRAINING after an SSE drop / refresh / ALREADY_STREAMING bounce (the chat
-  // route deliberately finishes work for a gone client, up to MAX_RUN_MS).
+  // route deliberately finishes work for a gone client, up to RUN_MAX_MS).
   // Set from the `runActive` field on /api/session responses. Drives the
   // "Hank is still working" notice in ChatPanel and the poll loop that keeps
   // refetching until the run completes — without it, a reconcile mid-drain
@@ -470,7 +473,7 @@ function endPanelLoad(): Pick<State, "panelLoading"> {
 // ── Draining-run tracking ────────────────────────────────────────────────
 // The server finishes a run even after the client's SSE stream is gone (see
 // /api/chat — a disconnect only stops enqueueing; the run drains to completion,
-// bounded by its 5-minute cap). /api/session reports that via `runActive`, and
+// bounded by RUN_MAX_MS). /api/session reports that via `runActive`, and
 // refetchSession arms this poll loop whenever a run is active with no live
 // local stream: each tick refetches, so newly persisted progress paints as it
 // lands, and the tick that sees `runActive` flip false runs the end-of-turn
@@ -479,10 +482,12 @@ function endPanelLoad(): Pick<State, "panelLoading"> {
 // run existed or finished — the "processing UI vanished with no indicator, had
 // to refresh" bug.
 const RUN_ACTIVE_POLL_MS = 3_000;
-// Tick budget ≈ 6 minutes — outlasts the server's 5-minute run cap with slack.
-// Past it, stop claiming "still working" (a server restart lost the in-memory
-// registry, or the report is otherwise stale); the next interaction re-syncs.
-const RUN_ACTIVE_POLL_MAX_TICKS = 120;
+// Outlasts the longest run the server allows, with a minute's slack. Past it, stop
+// claiming "still working" (the report is stale, or the server can't be reached);
+// the next interaction re-syncs.
+const RUN_ACTIVE_POLL_MAX_TICKS = Math.ceil(
+  (RUN_MAX_MS + 60_000) / RUN_ACTIVE_POLL_MS,
+);
 let runActivePollTimer: ReturnType<typeof setTimeout> | null = null;
 let runActivePollTicks = 0;
 
@@ -518,6 +523,21 @@ function runActivePollTick() {
       runActivePollTimer = setTimeout(runActivePollTick, RUN_ACTIVE_POLL_MS);
     }
   });
+}
+
+// The part of a reply this client watched stream in before it lost the stream,
+// and the server hasn't saved yet: the assistant bubbles at the end of the chat
+// with no row. Matching on id is enough, because a bubble streams under the id
+// its row will have.
+function unsavedReply(
+  shown: MessageView[],
+  persistedIds: Set<string>,
+): MessageView[] {
+  const afterLastUser =
+    shown.findLastIndex((message) => message.role === "user") + 1;
+  return shown
+    .slice(afterLastUser)
+    .filter((m) => m.segments.length > 0 && !persistedIds.has(m.id));
 }
 
 // The drained run finished: the refetchSession that detected the flip already
@@ -620,7 +640,11 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         );
 
       const next: Partial<State> = {
-        messages: data.messages,
+        // A run still going hasn't saved the reply it's in the middle of, so
+        // what this client saw of it stays up until its row lands.
+        messages: runActive
+          ? [...data.messages, ...unsavedReply(get().messages, persisted)]
+          : data.messages,
         hasMoreMessages: data.hasMore,
         serverRunActive: runActive,
         queuedMessages,
@@ -1357,7 +1381,12 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       // SSE connection dropped mid-reply and the user saw the chat go silent.
       let sawTerminal = false;
       let lastToolName: string | undefined;
+      let sinceTask = 0;
       for await (const ev of readSSE(res)) {
+        if (++sinceTask > MAX_EVENTS_PER_TASK) {
+          sinceTask = 0;
+          await nextTask();
+        }
         // A `done`/`stopped`/`error` event is a clean terminal — including the
         // ALREADY_STREAMING refusal below. Track BEFORE that early `continue`
         // so a clean refusal isn't misread as a mid-stream disconnect.
@@ -1454,19 +1483,25 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         }
         return;
       }
-      // A thrown exception here is a TRANSPORT failure (fetch rejected / reader
-      // threw because the connection died) — NOT an application error (those
-      // arrive in-band as an SSE `error` event and are handled in applyEvent).
-      // So treat it like a dropped connection: don't paint a scary `[error: …]`
-      // bubble; mark interrupted and reconcile from the DB in the finally. The
-      // turn's progress is persisted server-side regardless.
+      // The connection died, or the page failed to show an event. (What went
+      // wrong on the server arrives in-band as an SSE `error` event instead.)
+      // Both are repaired the same way: don't paint a scary `[error: …]` bubble;
+      // mark interrupted and reconcile from the DB in the finally. The turn's
+      // progress is persisted server-side regardless. The report carries the
+      // error itself, since only that tells the two apart.
       abnormalEnd = true;
       reportClientEvent({
         source: "chat_error",
         severity: "error",
         summary:
-          "The reply's connection failed partway through — recovering the turn's state from the server.",
-        context: { code: "exception" },
+          "The reply stopped showing partway through — recovering the turn's state from the server.",
+        context: {
+          code: "exception",
+          error: truncate(
+            err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+            300,
+          ),
+        },
       });
     } finally {
       set({
@@ -2317,6 +2352,12 @@ function applyEvent(
 // manual refresh. Bail out instead: the caller's `sawTerminal` check then
 // treats it as a dropped stream and reconciles from the DB.
 const SSE_READ_TIMEOUT_MS = 45_000;
+
+// How many events to apply before letting the page catch up. Each one renders the
+// chat synchronously, and a burst of them (a fast reply, a tab waking up) is
+// otherwise one unbroken chain of updates: React gives up on a chain of 50 and
+// throws into whichever `set` came next, which ends the reply.
+const MAX_EVENTS_PER_TASK = 20;
 
 // After Stop, how long to wait for the server's terminal stopped+done before
 // forcing local recovery (abort the fetch → reconcile). Long enough for the

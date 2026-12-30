@@ -210,16 +210,10 @@ function buildUserContent(input: ScanJobInput): string {
     ...attributePairs(role.enrichedAttributes),
   ];
 
+  // The role comes last: everything above it is the same for every role in a
+  // scan (or every role at one company), so the calls after the first read it
+  // from the prompt cache.
   return [
-    `# Role\n## ${role.title} @ ${role.companyName}`,
-    meta.length ? `(${meta.join(", ")})` : "",
-    "",
-    "## Role summary",
-    role.summary,
-    input.jobNote && input.jobNote.trim().length > 0
-      ? `\n## Notes on this role (${input.jobNotePath ?? "role note"})\n${input.jobNote.trim()}`
-      : "",
-    "",
     "# Candidate profile (profile.md)",
     input.profile.trim() || "(no profile.md yet)",
     "",
@@ -230,6 +224,14 @@ function buildUserContent(input: ScanJobInput): string {
       : "",
     input.companyNote && input.companyNote.trim().length > 0
       ? `\n# Notes on this company (${input.companyNotePath ?? "company note"})\n${input.companyNote.trim()}`
+      : "",
+    `\n# Role\n## ${role.title} @ ${role.companyName}`,
+    meta.length ? `(${meta.join(", ")})` : "",
+    "",
+    "## Role summary",
+    role.summary,
+    input.jobNote && input.jobNote.trim().length > 0
+      ? `\n## Notes on this role (${input.jobNotePath ?? "role note"})\n${input.jobNote.trim()}`
       : "",
     "\nCall commit_match with your verdict.",
   ]

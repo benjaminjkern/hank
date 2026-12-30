@@ -71,6 +71,8 @@ type DraftApplicationOutcome = {
   // The form couldn't be read (unsupported / error) AND nobody added a question
   // by hand.
   formUnavailable: boolean;
+  // The form was read and showed no questions at all. See MergedQuestions.
+  formEmpty: boolean;
   hasCoverLetter: boolean;
   answersCount: number;
   // "Acme" / "this company" — for the co-write opening.
@@ -343,6 +345,7 @@ export const runDraftApplication = procedure(
       didWork,
       askUserItems,
       formUnavailable,
+      formEmpty: merged.formEmpty,
       hasCoverLetter,
       answersCount: answers.length,
       companyDisplay,

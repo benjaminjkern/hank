@@ -163,6 +163,14 @@ export const runWorkOnJob = procedure(
             "If you open the posting and let me know about any cover letter or short-answer questions, " +
             "I'll draft them for you — otherwise no worries, just tap **I submitted ✓** once you've applied.",
         });
+      } else if (outcome.formEmpty && !outcome.hasCoverLetter) {
+        await args.say({
+          type: "text",
+          text:
+            "I couldn't see any questions on this application, so I haven't drafted anything. " +
+            "When you open it, check for a cover letter or anything you have to write out: tell me what it asks and I'll draft it. " +
+            "Otherwise, tap **I submitted ✓** once you've applied.",
+        });
       } else if (!outcome.hasCoverLetter && outcome.answersCount === 0) {
         // The decider ran but everything came back skip — no cover letter, nothing
         // substantive to draft, and nothing that needed the user's own input

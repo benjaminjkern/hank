@@ -174,6 +174,8 @@ export function RightPanel() {
   //   company-context     — Dashboard / <CompanyName>
   //   job-detail (w/ co)  — Dashboard / <CompanyName> / <JobTitle>
   //   job-detail (no co)  — Dashboard / <unaffiliated> / <JobTitle>
+  //   job-detail (on the role search's board)
+  //                       — Dashboard / Role search / <CompanyName> / <JobTitle>
   //   opportunity-detail  — Dashboard / <OpportunityLabel>
   const crumbCompany =
     panelMode === "job-detail" && viewedJob?.company
@@ -231,6 +233,10 @@ export function RightPanel() {
                 jobTitle={crumbJobTitle}
                 opportunity={crumbOpportunity}
                 unaffiliatedJob={crumbUnaffiliatedJob}
+                fromRoleSearch={
+                  panelMode === "job-detail" &&
+                  viewedJob?.board?.scope.kind === "search"
+                }
               />
             )
           )}

@@ -1,7 +1,8 @@
 // Per-turn context for open shortlist negotiations: the compact board(s), so
 // Hank negotiates from the stances + reasons without re-reading anything. Depth
-// stays pull — role summaries and closed tiers are behind read tools
-// (show_shortlist_board, read_job_description), not in every prompt.
+// stays pull — role summaries and the passes, role by role, are behind read
+// tools (show_shortlist_board, show_job_search, read_job_description), not in
+// every prompt.
 
 import { listOpenShortlistBoards } from "@/server/entities/jobs/shortlistPool";
 import {

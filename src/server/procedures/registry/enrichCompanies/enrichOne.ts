@@ -256,7 +256,13 @@ async function hunt(
     {
       companyName: row.name,
       extraContext: company.context,
-      candidateUrl: company.candidateUrl,
+      // A link on a row nobody has looked up yet was given to us: by the user,
+      // or by the posting the company was found through. Once a lookup has run
+      // the link on file is its own answer, and a forced redo is asked for
+      // because that answer looks wrong — so it isn't handed back as a lead.
+      candidateUrl:
+        company.candidateUrl ??
+        (row.basicInfoHuntedAt ? undefined : (row.sourceUrl ?? undefined)),
     },
     args,
   );

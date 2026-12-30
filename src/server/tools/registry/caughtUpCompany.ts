@@ -16,9 +16,9 @@ const OPEN_ROLES_SHOWN = 10;
 // "Caught up" is a DISTINCT lever from skip/defer, and Hank needs his own verb
 // for it — without one he reaches for pause_company, the nearest reversible
 // set-aside, which mis-records the intent. Semantics: "I've seen
-// what's on their board, nothing to act on right now, keep them on my list and
-// check back for new postings." Unlike defer it carries no revisit timer — it's
-// the open-ended "keep watching" state.
+// what's on their board, nothing to act on right now, keep them on my list."
+// Unlike defer it carries no revisit timer: the board is read again the next
+// time the user goes through this company.
 //
 // It closes nothing, so it never asks first. Roles still open there keep their
 // status and come back the next time the user walks this company — but
@@ -28,7 +28,7 @@ export const caughtUpCompanyTool: ToolDef<{ company?: string }> = {
   name: "caught_up_company",
   affectsViewedState: true,
   description:
-    "Mark a company as caught-up: the user has seen its current roles and nothing's actionable right now, but it STAYS on their list and you keep watching for new postings. This is NOT skip (not pursuing at all) and NOT defer (no revisit timer) — it's the open-ended 'keep it, check back later' state. Use it when the user says 'mark as caught up' / 'I'm caught up here' / 'nothing for me now, keep watching' / 'done with this one for now but keep it.' It moves nothing on its own — then hand off to wherever the user said to go next, or call show_whats_next if they didn't. **`company` is the company's slug — pass the one the user means.** It closes nothing: roles still open there keep their status, and the result names them so you can tell the user.",
+    "Mark a company as caught-up: the user has seen its current roles and nothing's actionable right now, but it STAYS on their list. Its board isn't watched in between: it gets read again the next time they go through this company, so don't promise to flag new roles. This is NOT skip (not pursuing at all) and NOT defer (no revisit timer) — it's the open-ended 'keep it, come back later' state. Use it when the user says 'mark as caught up' / 'I'm caught up here' / 'nothing for me now, keep watching' / 'done with this one for now but keep it.' It moves nothing on its own — then hand off to wherever the user said to go next, or call show_whats_next if they didn't. **`company` is the company's slug — pass the one the user means.** It closes nothing: roles still open there keep their status, and the result names them so you can tell the user.",
   parser: z.object({
     company: z
       .string()

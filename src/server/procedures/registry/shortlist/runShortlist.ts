@@ -115,7 +115,7 @@ function describeNothingPicked(
         ? "Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and adds nothing to your watchlist. Tell me what to search for differently and I'll look again."
         : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and keeps the held ${kept === 1 ? "one" : "ones"} in your role search, where the next search will weigh ${kept === 1 ? "it" : "them"} again. Nothing joins your watchlist until you pick a role.`
       : kept === 0
-        ? `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and marks ${scope.companyName} caught up, and I'll flag anything new they post.`
+        ? `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Otherwise settle it — that closes these out and marks ${scope.companyName} caught up, and I'll read their board again next time we go through them.`
         : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and keeps the held ${kept === 1 ? "one" : "ones"} — then it's your call to work one of those or mark ${scope.companyName} caught up.`;
   return [
     lead,
@@ -278,7 +278,9 @@ export const runShortlist = procedure(
         : describeSeed(
             picks.proposalNote,
             counts,
-            openBoard.length > 0 ? n : undefined,
+            // Passes alone aren't a board that was already up: the first read
+            // of these same roles leaves its passes there minutes earlier.
+            openBoard.some((r) => r.stance !== "pass") ? n : undefined,
           );
     const unfinished = describeUnfinished(context.input.candidates, picks);
     await args.say({
