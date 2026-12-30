@@ -14,31 +14,32 @@ import { escapeHtml, unescapeHtml } from "@/shared/utils/html";
 // The parser only produces text and focus-ref pieces — status text is otherwise
 // plain. Narrowing here keeps the render-side switch exhaustive.
 //
-// `discovery` is the one destination naming no entity — it's the list of
-// companies the last search proposed, of which a user has exactly one — so it
-// carries a label and no id.
-export type FocusRefKind = "company" | "job" | "opportunity" | "discovery";
+// Two destinations name no entity, because a user has exactly one of each, so
+// they carry a label and no id: `discovery`, the list of companies the last
+// search proposed, and `job_search`, the role search's board.
+type EntityRefKind = "company" | "job" | "opportunity";
+type SingletonRefKind = "discovery" | "job_search";
+export type FocusRefKind = EntityRefKind | SingletonRefKind;
 
 export type FocusRefTokenPiece =
   | { kind: "text"; text: string }
-  | {
-      kind: "focus-ref";
-      refKind: "company" | "job" | "opportunity";
-      id: string;
-      label: string;
-    }
-  | { kind: "focus-ref"; refKind: "discovery"; label: string };
+  | { kind: "focus-ref"; refKind: EntityRefKind; id: string; label: string }
+  | { kind: "focus-ref"; refKind: SingletonRefKind; label: string };
+
+function isSingletonRefKind(refKind: string): refKind is SingletonRefKind {
+  return refKind === "discovery" || refKind === "job_search";
+}
 
 // id is a cuid (`c…` + alphanumeric); match conservatively so well-formed ids
 // parse and arbitrary user-typed `<focus-ref/>` doesn't. The attribute is
 // OPTIONAL because an id-less kind omits it entirely rather than emitting an
 // empty one — `id=""` would read as an id we failed to fill in.
 const FOCUS_REF_PATTERN =
-  /<focus-ref\s+refKind="(company|job|opportunity|discovery)"(?:\s+id="([A-Za-z0-9_-]+)")?\s+label="([^"]*)"\s*\/>/g;
+  /<focus-ref\s+refKind="(company|job|opportunity|discovery|job_search)"(?:\s+id="([A-Za-z0-9_-]+)")?\s+label="([^"]*)"\s*\/>/g;
 
 export function formatFocusRefToken(
   refKind: FocusRefKind,
-  // null for a kind with no entity behind it — today that's `discovery` alone.
+  // null for a kind with no entity behind it.
   id: string | null,
   label: string,
 ): string {
@@ -64,15 +65,15 @@ export function splitFocusRefTokens(text: string): FocusRefTokenPiece[] {
       out.push({ kind: "text", text: text.slice(lastIdx, start) });
     }
     out.push(
-      refKind === "discovery"
+      isSingletonRefKind(refKind)
         ? {
             kind: "focus-ref",
-            refKind: "discovery",
+            refKind,
             label: unescapeHtml(encodedLabel),
           }
         : {
             kind: "focus-ref",
-            refKind: refKind as "company" | "job" | "opportunity",
+            refKind: refKind as EntityRefKind,
             id,
             label: unescapeHtml(encodedLabel),
           },

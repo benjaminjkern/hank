@@ -34,6 +34,7 @@ import {
 import { nextTask } from "@/shared/utils/browser";
 import { truncate } from "@/shared/utils/text";
 import type { ApplicationView } from "@/shared/views/application";
+import type { BackgroundRunView } from "@/shared/views/backgroundRunStrip";
 import type {
   AttachmentView,
   ErrorSegment,
@@ -188,6 +189,11 @@ type State = {
   // turn and nothing ever showed the finished result (the "it removed those
   // UI elements and gave no indicator" bug; a refresh was the only fix).
   serverRunActive: boolean;
+  // What's running in the background, as the server last listed it: work that
+  // outlives the message that started it. Separate from serverRunActive, which
+  // is the conversation itself being busy: none of these holds the chat, and
+  // the composer stays free while they run.
+  backgroundRuns: BackgroundRunView[];
   // A send() some button made — a widget click, a panel's "Looks good" —
   // while a turn is streaming, held until it ends and then sent as a message of
   // its own. These can't join the run in progress the way typed messages do
@@ -313,6 +319,8 @@ type Actions = {
   // the terminal stopped+done. Falls back to aborting the local fetch only if the
   // POST fails. No-op when not streaming.
   stop: () => Promise<void>;
+  // The strip's Stop: end one thing running in the background.
+  stopBackgroundRun: (id: string) => Promise<void>;
   stageFiles: (files: File[]) => void;
   removePending: (tempId: string) => void;
   newChat: () => Promise<void>;
@@ -400,6 +408,7 @@ const initial: State = {
   streaming: false,
   streamInterrupted: false,
   serverRunActive: false,
+  backgroundRuns: [],
   deferredSend: null,
   queuedMessages: [],
   stopController: null,
@@ -553,6 +562,53 @@ function onServerRunFinished() {
   flushAfterRun();
 }
 
+// ── Background runs ──────────────────────────────────────────────────────
+// Nothing streams a background run to the client, so while there is one the list
+// is polled. A run leaves the list once its note is in the chat, and that's the
+// cue to reload: the note, and whatever pages its results changed.
+const BACKGROUND_POLL_MS = 5_000;
+let backgroundPollTimer: ReturnType<typeof setTimeout> | null = null;
+// Bumped whenever the list is asked for or changed here, so an answer that
+// predates a newer one (a poll overtaken by Stop) is dropped.
+let backgroundRunsSeq = 0;
+
+function armBackgroundPoll() {
+  if (backgroundPollTimer !== null) return;
+  if (useChatStore.getState().backgroundRuns.length === 0) return;
+  backgroundPollTimer = setTimeout(() => {
+    backgroundPollTimer = null;
+    void pollBackgroundRuns().finally(armBackgroundPoll);
+  }, BACKGROUND_POLL_MS);
+}
+
+async function pollBackgroundRuns() {
+  const seq = ++backgroundRunsSeq;
+  try {
+    const res = await fetch(
+      withImpersonate(
+        "/api/background-runs",
+        useChatStore.getState().impersonateSessionId,
+      ),
+    );
+    if (!res.ok) return;
+    const data = (await res.json()) as { backgroundRuns: BackgroundRunView[] };
+    if (seq !== backgroundRunsSeq) return;
+    if (showBackgroundRuns(data.backgroundRuns)) {
+      useChatStore.getState().reconcileFromServer();
+    }
+  } catch {
+    // Asked again on the next tick.
+  }
+}
+
+// Take the server's list, and say whether something on the old one is over.
+function showBackgroundRuns(next: BackgroundRunView[]): boolean {
+  const before = useChatStore.getState().backgroundRuns;
+  useChatStore.setState({ backgroundRuns: next });
+  armBackgroundPoll();
+  return before.some((run) => !next.some((n) => n.id === run.id));
+}
+
 // ── After a run ──────────────────────────────────────────────────────────
 // What waits for a run to end goes out once nothing is running: a deferred
 // click first — it answers something on screen now — then every typed message
@@ -597,6 +653,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
   async refetchSession() {
     try {
       const epochAtFetch = turnEpoch;
+      const seq = ++backgroundRunsSeq;
       const res = await fetch(
         withImpersonate("/api/session", get().impersonateSessionId),
       );
@@ -606,6 +663,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         hasMore: boolean;
         runActive?: boolean;
         budgetSpent?: boolean;
+        backgroundRuns: BackgroundRunView[];
       };
 
       // A new turn (or session reset) started while this request was in
@@ -668,6 +726,15 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       // pings drive refreshViewedEntities, which repaints whatever is on
       // screen by its own id regardless of what the agent was working on.
       set(next);
+      // These messages were read after that list, so a finished run's note is
+      // among them; what's left to reload is the pages its results are on.
+      if (
+        seq === backgroundRunsSeq &&
+        showBackgroundRuns(data.backgroundRuns)
+      ) {
+        void get().refetchDashboard();
+        void get().refreshViewedEntities();
+      }
 
       // Drain transitions. Arm: the server is still working a run this client
       // isn't reading (dropped stream / refresh / ALREADY_STREAMING bounce) —
@@ -768,6 +835,21 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     void get().refetchSession();
     void get().refetchDashboard();
     void get().refreshViewedEntities();
+  },
+
+  async stopBackgroundRun(id: string) {
+    if (get().impersonateSessionId) return;
+    // Off the strip at once: it's over as far as the user is concerned.
+    backgroundRunsSeq++;
+    set((s) => ({
+      backgroundRuns: s.backgroundRuns.filter((run) => run.id !== id),
+    }));
+    try {
+      await fetch(`/api/background-runs/${id}/stop`, { method: "POST" });
+    } catch {
+      // The reload below puts it back on the strip if it's still going.
+    }
+    get().reconcileFromServer();
   },
 
   stageFiles(files: File[]) {

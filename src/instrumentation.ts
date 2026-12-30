@@ -8,4 +8,7 @@ export async function register() {
   const { scheduleDailyPriceCheck } =
     await import("@/server/platform/runs/dailyPriceCheck");
   scheduleDailyPriceCheck();
+  const { scheduleBackgroundRunResume } =
+    await import("@/server/procedures/lib/backgroundRunSchedule");
+  scheduleBackgroundRunResume();
 }

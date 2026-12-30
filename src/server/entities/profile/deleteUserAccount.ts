@@ -1,5 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { userHasActiveRun } from "@/server/platform/agent/activeRuns";
+import { userHasBackgroundRun } from "@/server/platform/runs/backgroundRun";
 
 // Remove an account and everything recorded about its owner: the chat, the
 // profile and résumé, every company / role / opportunity / contact it tracked,
@@ -27,8 +28,11 @@ export async function deleteUserAccount(
   // An admin is removed by demoting them first — a deliberate second step for
   // the one deletion that can lock everyone out of /admin.
   if (user.isAdmin) return { ok: false, reason: "is_admin" };
-  // A live run would keep writing rows for a user that no longer exists.
-  if (userHasActiveRun(userId)) return { ok: false, reason: "run_active" };
+  // A live run, in the chat or behind it, would keep writing rows for a user
+  // that no longer exists.
+  if (userHasActiveRun(userId) || (await userHasBackgroundRun(userId))) {
+    return { ok: false, reason: "run_active" };
+  }
 
   await prisma.$transaction(
     async (tx) => {
@@ -51,7 +55,7 @@ export async function deleteUserAccount(
       await tx.runTrace.deleteMany({ where: { userId } });
       await tx.subAgentRun.deleteMany({ where: { userId } });
       // Takes the sign-in rows, push subscriptions, company suggestions,
-      // reminders and feedback with it — those cascade.
+      // reminders, background runs and feedback with it — those cascade.
       await tx.user.delete({ where: { id: userId } });
     },
     // A long-lived account is thousands of message rows; the default 5s is for

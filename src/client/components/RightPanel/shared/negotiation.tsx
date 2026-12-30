@@ -176,6 +176,8 @@ export function NegotiationFooter() {
 // the user already started applying to is set aside rather than closed (the
 // commit never closes work in progress), so it counts as kept, and the one
 // thing the screen can't show — that this pass won't close it — gets a note.
+// While a role search is still adding to the board there's no decision to
+// describe, so the button says that instead and can't be pressed.
 function ShortlistSettleFooter({ board }: { board: ShortlistBoardView }) {
   const streaming = useChatStore((s) => s.streaming);
   const boardSettling = useChatStore((s) => s.boardSettling);
@@ -201,17 +203,19 @@ function ShortlistSettleFooter({ board }: { board: ShortlistBoardView }) {
 
   const label = boardSettling
     ? "Settling…"
-    : picks > 0
-      ? "Looks good to me"
-      : kept > 0
-        ? `Lock it in — keep ${kept} for later`
-        : board.scope.kind === "company"
-          ? `Close these out — mark ${board.scope.companyName} caught up`
-          : "None of these — close them out";
+    : board.searching
+      ? "Still searching…"
+      : picks > 0
+        ? "Looks good to me"
+        : kept > 0
+          ? `Lock it in — keep ${kept} for later`
+          : board.scope.kind === "company"
+            ? `Close these out — mark ${board.scope.companyName} caught up`
+            : "None of these — close them out";
 
   return (
     <Footer>
-      {keptStarted.length > 0 && !boardSettling && (
+      {keptStarted.length > 0 && !boardSettling && !board.searching && (
         <FooterNote>
           {keptStarted.length === 1
             ? `“${keptStarted[0]}” is set aside, not closed — you’d started applying.`
@@ -219,7 +223,7 @@ function ShortlistSettleFooter({ board }: { board: ShortlistBoardView }) {
         </FooterNote>
       )}
       <SettleButton
-        disabled={streaming || boardSettling}
+        disabled={streaming || boardSettling || board.searching}
         onClick={() => {
           setBoardSettling(true);
           void send(

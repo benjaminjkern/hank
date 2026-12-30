@@ -5,6 +5,23 @@
 // all of that, as the measure of what searching yields.
 
 import { prisma } from "@/server/db/prisma";
+import {
+  listRunningBackgroundRuns,
+  type RunningBackgroundRun,
+} from "@/server/platform/runs/backgroundRun";
+
+// What a role search's BackgroundRun row is filed under.
+export const JOB_SEARCH_KIND = "job_search";
+
+// The role search this user has going right now, if any. Until it's over its
+// board is half-built: the passes its earlier stages write make the board look
+// open long before anything on it has been ranked.
+export async function getRunningJobSearch(
+  userId: string,
+): Promise<RunningBackgroundRun | null> {
+  const running = await listRunningBackgroundRuns(userId);
+  return running.find((run) => run.kind === JOB_SEARCH_KIND) ?? null;
+}
 
 export type JobSearchYield = {
   // URLs the web searches returned.
@@ -15,6 +32,8 @@ export type JobSearchYield = {
   liveCount: number;
   // Of those, kept by the full read.
   matchedCount: number;
+  // Roles read in full, whatever the read made of them.
+  readCount: number;
 };
 
 export async function createJobSearch(args: {
@@ -33,8 +52,28 @@ export async function createJobSearch(args: {
   return row.id;
 }
 
-// Adds one round's titles and counts. Increments rather than overwrites, so a
-// run cut short by Stop or the run cap still leaves what it got through.
+// Take back a search that never started.
+export async function deleteJobSearch(jobSearchId: string): Promise<void> {
+  await prisma.jobSearch.delete({ where: { id: jobSearchId } });
+}
+
+// How far a search got, for the run that carries it on. All zero for a new one.
+export async function loadJobSearchPosition(jobSearchId: string) {
+  return await prisma.jobSearch.findUniqueOrThrow({
+    where: { id: jobSearchId },
+    select: {
+      titles: true,
+      liveCount: true,
+      matchedCount: true,
+      readCount: true,
+      roundCount: true,
+    },
+  });
+}
+
+// Adds one finished round's titles and counts. Increments rather than
+// overwrites, so a run cut short still leaves what it got through; a round it
+// was in the middle of isn't counted, and is run again.
 export async function recordJobSearchRound(
   jobSearchId: string,
   round: Partial<JobSearchYield> & { titles?: string[] },
@@ -47,6 +86,8 @@ export async function recordJobSearchRound(
       postingCount: { increment: round.postingCount ?? 0 },
       liveCount: { increment: round.liveCount ?? 0 },
       matchedCount: { increment: round.matchedCount ?? 0 },
+      readCount: { increment: round.readCount ?? 0 },
+      roundCount: { increment: 1 },
     },
     select: { id: true },
   });
