@@ -73,6 +73,13 @@ export const draftApplicationTool: ToolDef<{
       };
     }
 
+    if (result.formEmpty && !result.hasCoverLetter) {
+      return {
+        content:
+          "This application showed no questions when it was read, so nothing was drafted. Don't say there are none: ask the user to check for a cover letter or written questions when they open it, and register any with add_application_question.",
+      };
+    }
+
     const parts: string[] = [];
     const draftedCount = result.answersCount + (result.hasCoverLetter ? 1 : 0);
     if (draftedCount > 0) {

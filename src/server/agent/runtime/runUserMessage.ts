@@ -7,7 +7,9 @@
 //      flight, say ALREADY_STREAMING and bail before persisting anything (a
 //      stale/aborted-but-wedged run is reclaimed instead of blocking).
 //   2. An AbortController the Stop endpoint can find, and a runId every row the
-//      run produces is stamped with.
+//      run produces is stamped with. A run has as long as its work takes, and
+//      the run watch (platform/agent/runWatch.ts) ends one that stops getting
+//      anywhere — so this always settles, and its caller needs no timer.
 //   3. Hand the whole message to `runChat` — the chat procedure — with a `say`
 //      wrapped in `recordTranscript`, which persists every content event the
 //      run says before it reaches the caller's `say`.
@@ -43,10 +45,16 @@ import {
 } from "@/server/agent/session";
 import type { Say } from "@/server/contracts";
 import {
+  abandonRun,
   clearActiveRun,
   claimSessionForNewRun,
   registerActiveRun,
 } from "@/server/platform/agent/activeRuns";
+import {
+  RunEndedError,
+  watchRun,
+  type RunWatch,
+} from "@/server/platform/agent/runWatch";
 import { classifyLlmError } from "@/server/platform/llm/classifyLlmError";
 import {
   NoAnthropicKeyError,
@@ -67,6 +75,7 @@ import {
 // eslint-disable-next-line boundaries/dependencies -- documented handoff exception
 import { runChat } from "@/server/procedures/registry/chat";
 import type { LoopEvent } from "@/shared/chatStream";
+import { RUN_MAX_MS } from "@/shared/runLimits";
 import { isUserAbortError } from "@/shared/utils/abort";
 import { nowMs } from "@/shared/utils/now";
 
@@ -93,14 +102,65 @@ type RunUserMessageArgs = {
   sessionIdOverride?: string;
 };
 
-// A prior run older than this (and not already aborted) is treated as stale and
-// reclaimed by claimSessionForNewRun so it can't lock the session. Matches the
-// chat route's MAX_RUN_MS cap — the cap aborts at this age anyway, so the
-// aborted-controller check normally fires first; this is the belt-and-suspenders
-// bound for the rare case the cap timer didn't run.
-const RUN_MAX_AGE_MS = 5 * 60_000;
+// How long the notice about an abandoned run may take to save. The database
+// being unreachable is one of the things that wedges a run.
+const NOTICE_WRITE_MS = 5_000;
 
 export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
+  const runController = new AbortController();
+  if (args.signal) {
+    if (args.signal.aborted) runController.abort();
+    else {
+      args.signal.addEventListener("abort", () => runController.abort(), {
+        once: true,
+      });
+    }
+  }
+  const watch = watchRun(runController);
+  let abandoned = false;
+  const say: Say<LoopEvent> = async (event) => {
+    // An abandoned run that comes back to life has nobody to talk to, and its
+    // session may belong to a newer run: stop it at the first thing it says.
+    if (abandoned) throw new DOMException("run abandoned", "AbortError");
+    watch.signOfLife();
+    await args.say(event);
+  };
+  try {
+    const wedgedBy = await Promise.race([
+      performRun({ ...args, say }, runController, watch).then(() => null),
+      watch.wedged,
+    ]);
+    if (wedgedBy === null) return;
+    abandoned = true;
+    const err = new RunEndedError(wedgedBy);
+    const sessionId = abandonRun(runController);
+    if (sessionId) await saveNoticeInTime(sessionId, err);
+    throw err;
+  } finally {
+    watch.stop();
+  }
+}
+
+// The abandoned run's error row, given up on if the write hangs too.
+async function saveNoticeInTime(
+  sessionId: string,
+  err: RunEndedError,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    appendRunError(sessionId, err.message).catch(() => {}),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, NOTICE_WRITE_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+async function performRun(
+  args: RunUserMessageArgs,
+  runController: AbortController,
+  watch: RunWatch,
+): Promise<void> {
   if (isServerKeyBudgetSpent(await loadServerKeyBudget(args.userId))) {
     await args.say({
       type: "error",
@@ -119,14 +179,11 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
   // in flight. The UI's canSend gate prevents this in normal use, but a two-tab
   // race or a torn SSE that left the previous run still writing tool result rows
   // would otherwise interleave writes and leave the conversation unreplayable.
-  // But a run that already aborted (Stop / the route's MAX_RUN_MS cap fired) yet
-  // never unwound — wedged on a hung await so its finally never cleared the
-  // registry — must NOT lock the user out until a process restart. That was the
-  // "couldn't chat, only a refresh fixed it" trap. claimSessionForNewRun
-  // reclaims such a stale run and lets this message through; it refuses only a
-  // live one. Reject before persisting anything; the client maps ALREADY_STREAMING
-  // to a transient notice that restores the user's typed text into the composer.
-  if (!claimSessionForNewRun(sessionId, RUN_MAX_AGE_MS)) {
+  // A run that was already aborted and hasn't unwound doesn't count: it's
+  // reclaimed, and this message goes through. Reject before persisting anything;
+  // the client maps ALREADY_STREAMING to a transient notice that restores the
+  // user's typed text into the composer.
+  if (!claimSessionForNewRun(sessionId)) {
     await args.say({
       type: "error",
       code: "ALREADY_STREAMING",
@@ -138,15 +195,6 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
 
   // Register this run so /api/chat/stop can locate the AbortController and
   // so re-entry attempts hit the guard above. Always cleared in finally.
-  const runController = new AbortController();
-  if (args.signal) {
-    if (args.signal.aborted) runController.abort();
-    else {
-      args.signal.addEventListener("abort", () => runController.abort(), {
-        once: true,
-      });
-    }
-  }
   registerActiveRun(sessionId, args.userId, runController);
   // Spending up to the ceiling mid-run ends it as a Stop: what was said is
   // saved, and the client learns why from its end-of-turn refetch.
@@ -171,7 +219,7 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
     // Run-tree capture: every TokenUsage / SubAgentRun row anything in this run
     // writes is stamped with the runId (a tool dispatch layers its own message
     // and tool ids on top).
-    await withCaptureContext({ runId }, () =>
+    await withCaptureContext({ runId, signOfLife: watch.signOfLife }, () =>
       runChat({
         userId: args.userId,
         sessionId,
@@ -183,14 +231,21 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
         signal: runController.signal,
         runId,
         trace: runTrace.trace,
-        // The route's cap and the stale-run reclaim share the same age bound,
-        // so this is when the cap will abort the run. Long fan-outs read it to
-        // stand down cleanly first.
-        deadlineAt: nowMs() + RUN_MAX_AGE_MS,
+        // When the watch will end this run however well it's going. Long
+        // fan-outs read it to stand down cleanly first.
+        deadlineAt: nowMs() + RUN_MAX_MS,
       }),
     );
+    // A run that unwound from the watch's abort didn't finish, however cleanly
+    // it returned.
+    const endedBy = watch.endedBy();
+    if (endedBy) throw new RunEndedError(endedBy);
     await args.say({ type: "done" });
-  } catch (err) {
+  } catch (thrown) {
+    // What unwinds from the watch's abort looks like a Stop. It wasn't the
+    // user's, so it gets the notice a failure gets.
+    const endedBy = watch.endedBy();
+    const err = endedBy ? new RunEndedError(endedBy) : thrown;
     // A user Stop that reaches HERE came from the deterministic layer, which
     // re-throws it rather than degrading it: runSubAgent does, and so does
     // scrapeUrl (returning a failed scrape instead would read as "this board is
@@ -244,7 +299,7 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
     }
   } finally {
     stopWatchingCeiling();
-    clearActiveRun(sessionId);
+    clearActiveRun(sessionId, runController);
     await runTrace.save();
   }
 }

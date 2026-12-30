@@ -41,7 +41,7 @@ export const attachResumeToProfileTool: ToolDef<{ attachmentId: string }> = {
         case "unparseable":
           return toolError(
             "SUB_AGENT_FAILED",
-            `couldn't read ${r.fileName} as a resume: ${r.error}`,
+            `couldn't read ${r.fileName} as a resume: ${r.error}. Nothing from it was saved. Tell the user the file couldn't be read and ask them to try again or send another copy. If you write their background down from what they told you in chat instead, say that's what you did; their résumé is still not on file.`,
             "attach_resume_to_profile:unparseable",
           );
       }

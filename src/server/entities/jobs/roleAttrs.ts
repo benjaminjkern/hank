@@ -79,9 +79,9 @@ export function toRoleAttrs(
 }
 
 // Column writes for a CREATE or a full overwrite: an absent attribute writes
-// null. That's what both a create and a re-scrape upsert want — the scrape is
-// the whole truth about the posting, so a field the board stopped returning is
-// gone, not retained.
+// null. A re-scrape of a role already on file passes the result through
+// fillRoleAttrs (enrichedRoleAttrs.ts) first, or it blanks what the enrich pass
+// read off the posting.
 export function roleAttrColumns(src: Partial<RoleAttrs>): RoleAttrColumns {
   return {
     locationAndArrangement: src.location ?? null,

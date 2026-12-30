@@ -33,18 +33,13 @@ import { procedure } from "@/server/procedures/lib/procedure";
 import { runWrapSegment } from "@/server/procedures/registry/wrapSegment";
 import { runWriteSnipSummaries } from "@/server/procedures/registry/writeSnipSummaries";
 import { answerWidget } from "@/server/widgets/answerWidget";
-import { nowMs } from "@/shared/utils/now";
 
 import { openUserTurn } from "./openUserTurn";
+import { outOfTime } from "./outOfTime";
 import { runEntry } from "./runEntry";
 
 // A runaway hand-off cycle can't loop forever within one message.
 const MAX_STEPS = 8;
-
-// Don't START a step with less than this left before the run's deadline — a
-// walkthrough that begins with seconds to spare is the one the cap rips mid-write.
-// The step that's already running reads `deadlineAt` itself and bails resumably.
-const MIN_STEP_BUDGET_MS = 60_000;
 
 // Both measured on the history Hank's next turn will read (replayedTranscriptChars),
 // never on the stored rows, which also hold thinking and widget payloads he
@@ -175,10 +170,6 @@ async function settleLongTranscript(step: StepArgs): Promise<number> {
   if (snipped >= size) return size;
   await snipUpToLatestMessage(step.sessionId);
   return snipped;
-}
-
-function outOfTime(deadlineAt: number | undefined): boolean {
-  return deadlineAt !== undefined && deadlineAt - nowMs() < MIN_STEP_BUDGET_MS;
 }
 
 // A company ending outranks a round of searching when both happened — the

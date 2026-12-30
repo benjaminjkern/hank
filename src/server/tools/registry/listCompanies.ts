@@ -5,7 +5,7 @@ import { companyInitials } from "@/server/entities/companies/companyInitials";
 import { ALL_COMPANY_STATUSES } from "@/server/entities/companies/companyInteractionInputs";
 import { CompanyStatus, type Prisma } from "@/server/generated/prisma/client";
 import { relativeAge } from "@/shared/utils/date";
-import { looksLikeAcronym } from "@/shared/utils/text";
+import { containsWords, looksLikeAcronym } from "@/shared/utils/text";
 
 import {
   paginate,
@@ -23,7 +23,7 @@ export const listCompaniesTool: ToolDef<{
 }> = {
   name: "list_companies",
   description:
-    "List the companies the user has on their watchlist, each with its current status. By DEFAULT returns EVERY company the user has an interaction with — CLOSED + BLOCKED included — so a name lookup never misses one; use this to check 'is X on my list?' before telling the user it isn't. Optional filters: `name` (case-insensitive substring on the company name, OR an ARRAY of names to match ANY of them in one call — pass [\"Stripe\",\"Apple\",\"Sigma\"] when the user mentions several companies at once instead of calling the tool once per company; also matches by initials so 'AWS' finds 'Amazon Web Services'), `status` (array of CompanyStatus values to NARROW to — e.g. status:[\"BLOCKED\"] for the companies whose careers page couldn't be read, status:[\"CAUGHT_UP\"] for ones being watched). Results are paginated, 30 per page, most-recently-discussed first; pass `page` (1-indexed) for more. For CAUGHT_UP rows the last-scan age is included so you can judge if it's due for a fresh look; for CLOSED rows the closeReason and for BLOCKED rows the blockReason is included — both mean the company IS on the list, so offer to revive (CLOSED) or re-check (BLOCKED via company_walkthrough) rather than re-adding it. Use for 'what's on my list?' / 'is Reddit on my list?' / 'check Stripe, Apple and Google' / 'show me the closed ones' / 'the ones that couldn't load'.",
+    "List the companies the user has on their watchlist, each with its current status. By DEFAULT returns EVERY company the user has an interaction with — CLOSED + BLOCKED included — so a name lookup never misses one; use this to check 'is X on my list?' before telling the user it isn't. Optional filters: `name` (case-insensitive substring on the company name, OR an ARRAY of names to match ANY of them in one call — pass [\"Stripe\",\"Apple\",\"Sigma\"] when the user mentions several companies at once instead of calling the tool once per company; also matches by initials so 'AWS' finds 'Amazon Web Services'; a row whose name only contains the term inside a longer word says so, and is probably a different company), `status` (array of CompanyStatus values to NARROW to — e.g. status:[\"BLOCKED\"] for the companies whose careers page couldn't be read, status:[\"CAUGHT_UP\"] for ones being watched). Results are paginated, 30 per page, most-recently-discussed first; pass `page` (1-indexed) for more. For CAUGHT_UP rows the last-scan age is included so you can judge if it's due for a fresh look; for CLOSED rows the closeReason and for BLOCKED rows the blockReason is included — both mean the company IS on the list, so offer to revive (CLOSED) or re-check (BLOCKED via company_walkthrough) rather than re-adding it. Use for 'what's on my list?' / 'is Reddit on my list?' / 'check Stripe, Apple and Google' / 'show me the closed ones' / 'the ones that couldn't load'.",
   parser: z.object({
     name: z
       .union([z.string(), z.array(z.string()).min(1)])
@@ -145,7 +145,12 @@ export const listCompaniesTool: ToolDef<{
         statusCol = `CAUGHT_UP (${ageHint})`;
       }
       const urlCol = r.company.sourceUrl ?? "(no URL yet)";
-      return `${statusCol}\t${r.company.name}\t${urlCol}\t(${r.company.slug})`;
+      const nameNote =
+        nameTerms.length > 0 &&
+        !nameTerms.some((t) => containsWords(r.company.name, t))
+          ? "\t[the search matched inside a longer word — check it's the company meant]"
+          : "";
+      return `${statusCol}\t${r.company.name}\t${urlCol}\t(${r.company.slug})${nameNote}`;
     });
     return {
       content: lines.join("\n") + pageFooter(p, "companies") + acronymNote,

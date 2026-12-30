@@ -14,7 +14,6 @@
 //     run is still draining)
 
 import { newRunTreeId } from "@/server/platform/runs/ids";
-import { nowMs } from "@/shared/utils/now";
 
 // A message the user sent while their run was still going. The run writes it
 // into the transcript the next time it's between steps; until then it lives
@@ -36,7 +35,6 @@ export type QueuedMessage = {
 type ActiveRun = {
   controller: AbortController;
   userId: string;
-  startedAt: number;
   queued: QueuedMessage[];
 };
 
@@ -50,15 +48,39 @@ export function registerActiveRun(
   activeRuns.set(sessionId, {
     controller,
     userId,
-    startedAt: nowMs(),
     queued: [],
   });
 }
 
+// Whether the session is still this run's. A run that wedged and was reclaimed
+// (claimSessionForNewRun) can come back to life while its successor is going.
+export function holdsSession(
+  sessionId: string,
+  controller: AbortController,
+): boolean {
+  return activeRuns.get(sessionId)?.controller === controller;
+}
+
+// Let go of the session at the end of a run, unless it has passed to another.
 // Anything still queued goes with the run: whoever sent it holds the text and
 // takes it from here.
-export function clearActiveRun(sessionId: string): void {
-  activeRuns.delete(sessionId);
+export function clearActiveRun(
+  sessionId: string,
+  controller: AbortController,
+): void {
+  if (holdsSession(sessionId, controller)) activeRuns.delete(sessionId);
+}
+
+// Let go of a run by its controller, for whoever is ending it from outside and
+// knows nothing else about it. Returns the session it was holding, or null when
+// it held none.
+export function abandonRun(controller: AbortController): string | null {
+  for (const [sessionId, run] of activeRuns) {
+    if (run.controller !== controller) continue;
+    activeRuns.delete(sessionId);
+    return sessionId;
+  }
+  return null;
 }
 
 export function getActiveRun(
@@ -121,28 +143,17 @@ export function takeQueuedMessages(sessionId: string): QueuedMessage[] {
 }
 
 // Claim the session for a new run, reclaiming a STALE prior run instead of
-// blocking on it. A run is stale when its controller was already aborted (a
-// Stop or the route's MAX_RUN_MS cap fired but the run didn't unwind — e.g. it
-// wedged on a hung await / a loop that never checks the signal, so its finally
-// never ran clearActiveRun) or it has outlived `maxAgeMs`. A stale run must not
-// lock the user out until a process restart — the exact "couldn't chat, only a
-// refresh fixed it" trap. Returns true when the caller may start a fresh run
-// (session was clear or just reclaimed); false when a genuinely-live run holds
-// it (the ALREADY_STREAMING refusal, which prevents interleaved DB writes).
-export function claimSessionForNewRun(
-  sessionId: string,
-  maxAgeMs: number,
-): boolean {
+// blocking on it. A run is stale when its controller was already aborted — Stop,
+// or the run watch, ended it and it hasn't unwound (a hung await, a loop that
+// never checks the signal). A stale run must not lock the user out. Returns true
+// when the caller may start a fresh run (session was clear or just reclaimed);
+// false when a live run holds it (the ALREADY_STREAMING refusal, which prevents
+// interleaved DB writes). A run that stops making progress without being stopped
+// is the run watch's to end (runWatch.ts), so there is no age limit here.
+export function claimSessionForNewRun(sessionId: string): boolean {
   const run = activeRuns.get(sessionId);
   if (!run) return true;
-  const stale =
-    run.controller.signal.aborted || nowMs() - run.startedAt > maxAgeMs;
-  if (!stale) return false;
-  try {
-    run.controller.abort();
-  } catch {
-    // already aborted / no listeners — reclaiming regardless.
-  }
+  if (!run.controller.signal.aborted) return false;
   activeRuns.delete(sessionId);
   return true;
 }

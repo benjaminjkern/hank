@@ -8,6 +8,7 @@ import {
   documentsSubPageLabel,
   type DocumentsSubPage,
 } from "@/shared/panelMode";
+import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
 
 const Nav = styled.nav`
   display: flex;
@@ -70,6 +71,7 @@ export function Breadcrumbs({
   analytics,
   discovery,
   roleSearch,
+  fromRoleSearch,
   shortlistBoard,
   jobId,
   application,
@@ -94,6 +96,9 @@ export function Breadcrumbs({
   discovery?: boolean;
   // True for the role search's board: `Dashboard / Role search`.
   roleSearch?: boolean;
+  // True for a role that is on the role search's open board, so its crumbs lead
+  // back there: `Dashboard / Role search / <Company> / <Role>`.
+  fromRoleSearch?: boolean;
   // Company whose shortlist board is showing: `Dashboard / <Company> / Shortlist`.
   shortlistBoard?: CompanyCrumb;
   // The job an application page belongs to, so its crumb links back to the role.
@@ -226,6 +231,16 @@ export function Breadcrumbs({
   return (
     <Nav aria-label="Breadcrumb">
       <Crumb onClick={() => viewDashboard()}>Dashboard</Crumb>
+      {fromRoleSearch && (
+        <>
+          <Sep>/</Sep>
+          <Crumb
+            {...panelLink({ mode: "shortlist-board", scope: SEARCH_SCOPE })}
+          >
+            Role search
+          </Crumb>
+        </>
+      )}
       {company && (
         <>
           <Sep>/</Sep>

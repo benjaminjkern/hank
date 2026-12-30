@@ -38,12 +38,18 @@ import { isProfileObviouslyReadyToSearch } from "@/server/entities/profile/profi
 import { hasQueuedMessages } from "@/server/platform/agent/activeRuns";
 import { loadRecentClientErrors } from "@/server/platform/clientEvents/recent";
 import { procedure } from "@/server/procedures/lib/procedure";
+import { nowMs } from "@/shared/utils/now";
 
 import { deliverQueuedMessages } from "./deliverQueuedMessages";
+import { outOfTime } from "./outOfTime";
 
 // Cap on agent turns within one step. Headroom for the CRUD-heavy case
 // (create_job × N + log_event × N).
 const MAX_AGENT_LOOPS = 20;
+
+// Working this long without a word to the user, Hank opens his next turn by
+// saying where things stand, then carries on.
+const REPORT_PROGRESS_AFTER_MS = 3 * 60_000;
 
 type HankTurnsArgs = StepArgs & {
   // The synthetic opening when there's no user row to answer (see Entry).
@@ -67,16 +73,34 @@ export const runHankTurns = procedure(
     // Where the user's panel is. A message they sent mid-run says where it was
     // when they sent it, which is the newer answer.
     let panelPath = args.panelPath;
+    let lastSpokeAt = nowMs();
     // Each agent turn reads the rows the previous one wrote — its tool results,
     // and any message delivered between them.
     /* eslint-disable no-await-in-loop */
     for (let loop = 0; loop < MAX_AGENT_LOOPS; loop++) {
+      // No room for another turn. Naming himself as what's next hands the rest to
+      // the chat loop, which is where running out of time is said.
+      if (loop > 0 && outOfTime(args.deadlineAt)) {
+        next = { kind: "hank" };
+        break;
+      }
+      const silentForMs = nowMs() - lastSpokeAt;
       const delivered = await deliverQueuedMessages(args);
       panelPath = delivered.panelPath ?? panelPath;
       const turn = await runHankTurn({
         ...args,
         buildSystem: (info) =>
-          buildTurnSystem({ ...args, panelPath }, profileIntake, info),
+          buildTurnSystem(
+            {
+              ...args,
+              panelPath,
+              ...(silentForMs >= REPORT_PROGRESS_AFTER_MS
+                ? { silentForMs }
+                : {}),
+            },
+            profileIntake,
+            info,
+          ),
         turnIndex: loop,
         // He answers the nudge once, on the first turn. After that it only
         // stands in for the user row a cold start doesn't have.
@@ -88,6 +112,7 @@ export const runHankTurns = procedure(
       });
       // Stop means stop: nothing he queued runs.
       if (turn.stopped) return { stopped: true };
+      if (turn.spoke) lastSpokeAt = nowMs();
       for (const d of turn.dispatched) ended ??= d.result?.ended;
       if (turn.queued) {
         next = turn.queued;
@@ -104,7 +129,7 @@ export const runHankTurns = procedure(
 // Assemble Hank's system prompt for this turn. Rebuilt per agent loop because
 // the watchlist hint + client-error block go stale as the turn does work.
 async function buildTurnSystem(
-  args: HankTurnsArgs,
+  args: HankTurnsArgs & { silentForMs?: number },
   profileIntake: boolean,
   transcript: TranscriptInfo,
 ) {
@@ -134,6 +159,7 @@ async function buildTurnSystem(
     discoveryList,
     dueItems,
     panelPath: args.panelPath,
+    silentForMs: args.silentForMs,
     // The "picking up where we left off" banner — on iff Hank has already said
     // something in this session. (Focus is ephemeral: Hank works from the
     // conversation, the clickable chips, and what's on screen.)

@@ -187,6 +187,9 @@ model Company {
   // enrich_companies(force) re-runs both passes regardless of them.
   basicInfoHuntedAt         DateTime? // URL/ATS + name + description hunter completed
   atsVerifiedAt             DateTime? // a scrape against sourceUrl succeeded at least once
+  // Set when the last read stopped short: how many postings it returned from a
+  // board that has more. Null = it returned the whole board, or never ran.
+  partialBoardCount         Int?
   logoVerifiedAt            DateTime? // logo vision-verifier ran (any verdict)
   createdAt                 DateTime  @default(now())
   // Agent-flagged for admin review + hard deletion (recommend_company_for_deletion);

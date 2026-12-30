@@ -71,6 +71,10 @@ type MergedQuestions = {
   // must NOT be reported as "no questions" — it means "not read yet". Any surface
   // that reports form state to the user gates on this before saying anything.
   formNeverFetched: boolean;
+  // The form was fetched and nothing on it came back: no questions, no cover
+  // letter. It may really be a bare form, or its questions may not have been
+  // visible to the reader, so say "I couldn't see any", never "there are none".
+  formEmpty: boolean;
 };
 
 // Parse Job.userAddedQuestions JSON into ApplicationQuestion[], preserving
@@ -145,6 +149,10 @@ export async function loadMergedQuestions(
     envelope?.status === "unsupported" || envelope?.status === "error";
   const formUnavailable = scrapeFailed && userAddedQuestions.length === 0;
   const formNeverFetched = envelope === null && userAddedQuestions.length === 0;
+  const formEmpty =
+    envelope?.status === "empty" &&
+    !formWantsCoverLetter &&
+    userAddedQuestions.length === 0;
 
   return {
     envelope,
@@ -154,6 +162,7 @@ export async function loadMergedQuestions(
     formWantsCoverLetter,
     formUnavailable,
     formNeverFetched,
+    formEmpty,
   };
 }
 

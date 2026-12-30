@@ -443,7 +443,7 @@ export const runCompanyWalkthrough = procedure(
       // This is a SHALLOW elimination — nobody read these roles deeply and
       // weighed the company, so it must NOT terminally close the company. Per the
       // "smart default by reason" decision: a metadata/scan cull means "nothing
-      // fits right now," which is CAUGHT_UP (keep on the list, check back), not a
+      // fits right now," which is CAUGHT_UP (it stays on the list), not a
       // close. (The considered close lives on the other path — the shortlist
       // sub-agent reading job bodies and declining, e.g. Cerebras's hardware
       // domain dead-end. That path still closes.) Closing here was the DeepMind
@@ -494,10 +494,10 @@ export const runCompanyWalkthrough = procedure(
       // Only claim a number when it's the number this pass actually went through.
       const reasoning =
         detail && closed.length === 1
-          ? `I went through ${who}'s one open role and it doesn't line up with what you're looking for right now (${labels[0]}). I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen it or close ${who} out.`
+          ? `I went through ${who}'s one open role and it doesn't line up with what you're looking for right now (${labels[0]}). I'll keep ${who} on your list and read their board again next time we go through them. Just say the word if you want to reopen it or close ${who} out.`
           : detail && closed.length > 0
-            ? `I went through ${who}'s ${closed.length} open roles and none line up with what you're looking for right now — ${detail}. I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen any of those or close ${who} out.`
-            : `I went through ${who}'s open roles, but none line up with what you're looking for right now. I'll keep ${who} on your list and check back next time. Just say the word if you want to reopen any of those or close ${who} out.`;
+            ? `I went through ${who}'s ${closed.length} open roles and none line up with what you're looking for right now — ${detail}. I'll keep ${who} on your list and read their board again next time we go through them. Just say the word if you want to reopen any of those or close ${who} out.`
+            : `I went through ${who}'s open roles, but none line up with what you're looking for right now. I'll keep ${who} on your list and read their board again next time we go through them. Just say the word if you want to reopen any of those or close ${who} out.`;
       await args.say({ type: "text", text: reasoning });
       // Walkthrough wrap: land the right engagement tail (IN_FLIGHT/IN_PROCESS if
       // apps went out this round, else CAUGHT_UP) instead of forcing CAUGHT_UP.

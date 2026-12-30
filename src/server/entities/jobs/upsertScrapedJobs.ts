@@ -39,6 +39,7 @@ import type {
 } from "@/server/platform/scrape/types";
 
 import { delistJobs } from "./delistJobs";
+import { fillRoleAttrs, parseEnrichedRoleFacts } from "./enrichedRoleAttrs";
 import { mintJobSlugs, type JobSlugParts } from "./jobSlug";
 import { roleAttrColumns } from "./roleAttrs";
 
@@ -159,7 +160,10 @@ export async function upsertScrapedJobs(args: {
   // Idempotent; an empty board still counts (the ATS responded, just no roles).
   await prisma.company.update({
     where: { id: args.companyId },
-    data: { atsVerifiedAt: scrapeStartedAt },
+    data: {
+      atsVerifiedAt: scrapeStartedAt,
+      partialBoardCount: args.diagnostics?.truncatedAt ?? null,
+    },
   });
   return {
     totalJobs: args.jobs.length,
@@ -396,7 +400,12 @@ export async function upsertJobRows(args: {
   // a sourceUrl already owned by another company keeps that company.
   const existing = await prisma.job.findMany({
     where: { sourceUrl: { in: rows.map((r) => r.job.sourceUrl) } },
-    select: { id: true, sourceUrl: true, companyId: true },
+    select: {
+      id: true,
+      sourceUrl: true,
+      companyId: true,
+      enrichedAttributes: true,
+    },
   });
 
   // A URL another company already owns means this reader's locator is reading
@@ -426,9 +435,12 @@ export async function upsertJobRows(args: {
     }
   }
 
-  const toUpdate = rows.flatMap((row) => {
-    const found = bySourceUrl.get(row.job.sourceUrl);
-    return found == null ? [] : [{ id: found.id, job: row.job }];
+  const jobByUrl = new Map(rows.map((r) => [r.job.sourceUrl, r.job]));
+  const toUpdate = existing.flatMap((r) => {
+    const job = r.sourceUrl == null ? undefined : jobByUrl.get(r.sourceUrl);
+    return job === undefined
+      ? []
+      : [{ id: r.id, job, enrichedAttributes: r.enrichedAttributes }];
   });
   const toCreate = rows.filter((r) => !bySourceUrl.has(r.job.sourceUrl));
 
@@ -436,12 +448,15 @@ export async function upsertJobRows(args: {
     await bulkUpdate(
       "Job",
       "id",
-      toUpdate.map(({ id, job }) => ({
+      toUpdate.map(({ id, job, enrichedAttributes }) => ({
         key: id,
         patch: {
           title: job.title,
           rawContent: job.rawContent,
-          ...roleAttrColumns(job),
+          ...fillRoleAttrs(
+            roleAttrColumns(job),
+            parseEnrichedRoleFacts(enrichedAttributes),
+          ),
           // Plain null, not Prisma.DbNull — this rides through raw SQL, where a
           // JSON null in the payload IS the SQL NULL the sentinel stands for.
           attributes: (job.attributes ?? null) as Prisma.JsonValue,

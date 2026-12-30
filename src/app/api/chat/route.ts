@@ -37,15 +37,12 @@ export async function POST(req: Request) {
   // network blip, navigation away — must NOT kill in-flight work: a long
   // revive/scan finishes server-side and persists, so the user finds the result
   // on return (the "connection dropped → it removed what it was working on"
-  // bug). So we deliberately do NOT forward req.signal to runController. The
-  // user's Stop button aborts intentionally through POST /api/chat/stop (the
-  // registry controller, which runUserMessage threads into its signal).
+  // bug). So we deliberately do NOT forward req.signal to the run. The
+  // user's Stop button aborts intentionally through POST /api/chat/stop.
   // req.signal only flags the client as gone so we stop enqueueing while still
-  // DRAINING runUserMessage to completion. A hard cap bounds any runaway so a
-  // gone-client run can't spin indefinitely (the maintainer: spending tokens on a gone
-  // client is fine, an unbounded run is not).
-  const runController = new AbortController();
-  const MAX_RUN_MS = 5 * 60_000;
+  // DRAINING runUserMessage to completion. It always gets there: it ends a run
+  // that has stopped making progress, or gone on far too long, itself
+  // (platform/agent/runWatch.ts), so there's no timer here.
   let clientGone = req.signal.aborted;
   req.signal.addEventListener(
     "abort",
@@ -91,23 +88,6 @@ export async function POST(req: Request) {
           // already closed
         }
       };
-      // Hard cap. The keepalive above is a double-edged sword: it also keeps the
-      // client's no-bytes watchdog from ever firing, so if runUserMessage WEDGES
-      // (a hung DB call, a loop that never checks the abort signal) it never
-      // yields another event, never returns, the finally never runs — and the
-      // client would spin in `streaming` forever with a dead Stop button. So the
-      // cap must FORCE a terminal to the client, not merely abort the run: emit
-      // error+done and close the stream so the client reconciles from the DB.
-      // (We still abort the run so it stops spending; if it ignores the abort,
-      // claimSessionForNewRun reclaims it on the user's next message.)
-      const cap = setTimeout(() => {
-        runController.abort();
-        safeEnqueue(
-          `data: ${JSON.stringify({ type: "error", message: "This response timed out." })}\n\n`,
-        );
-        safeEnqueue(`data: ${JSON.stringify({ type: "done" })}\n\n`);
-        closeStream();
-      }, MAX_RUN_MS);
       try {
         await runUserMessage({
           userId: user.id,
@@ -115,7 +95,6 @@ export async function POST(req: Request) {
           attachmentIds: parsed.data.attachmentIds,
           timeZone: parsed.data.clientTimeZone,
           panelPath: parsed.data.panelPath,
-          signal: runController.signal,
           say: sayTo((event) => {
             safeEnqueue(`data: ${JSON.stringify(event)}\n\n`);
           }),
@@ -143,15 +122,13 @@ export async function POST(req: Request) {
         // from this event survives the refetch instead of being replaced away.
         safeEnqueue(`data: ${JSON.stringify({ type: "done" })}\n\n`);
       } finally {
-        clearTimeout(cap);
         closeStream();
       }
     },
     cancel() {
       // Consumer cancelled (navigated away / aborted the fetch). Stop
-      // enqueueing, but do NOT abort runController — the run finishes
-      // server-side (bounded by the cap above). An intentional Stop aborts via
-      // /api/chat/stop, not via this cancel.
+      // enqueueing and let the run finish server-side. An intentional Stop goes
+      // through /api/chat/stop, not this cancel.
       clientGone = true;
     },
   });

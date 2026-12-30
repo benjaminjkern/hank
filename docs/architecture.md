@@ -52,6 +52,7 @@ Breadcrumbs in [RightPanel.tsx](../src/client/components/RightPanel/RightPanel.t
 | `company-context`                        | `Dashboard / <CompanyName>`                                                                   | `/dashboard/<company>` |
 | `shortlist-board`                        | `Dashboard / <CompanyName> / Shortlist`                                                       | `/dashboard/<company>/shortlist` |
 | `job-detail` with `job.company` set      | `Dashboard / <CompanyName> / <JobTitle>`                                                      | `/dashboard/<company>/<job>` |
+| `job-detail` on the role search's board  | `Dashboard / Role search / <CompanyName> / <JobTitle>` (Role search leads back to the board)  | `/dashboard/<company>/<job>` |
 | `job-detail` with `job.company === null` | `Dashboard / <unaffiliated> / <JobTitle>` (middle slot is a non-navigable italic placeholder) | `/dashboard/unaffiliated/<job>` |
 | `application`                            | `Dashboard / <CompanyName> / <JobTitle> / Application`                                        | `/dashboard/<company>/<job>/application` |
 | `opportunity-detail`                     | `Dashboard / <OpportunityLabel>` (leads span multiple companies, so no company crumb)         | `/dashboard/<lead>` |

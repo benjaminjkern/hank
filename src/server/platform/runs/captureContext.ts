@@ -29,6 +29,10 @@ type CaptureContext = {
   // The main-agent tool_use id currently dispatching. Sub-agent rows record it as
   // their parentToolUseId so the viewer nests them under the exact tool node.
   parentToolUseId?: string;
+  // Told whenever work anywhere under the run gets somewhere — see
+  // platform/agent/runWatch.ts. Here because a fan-out's model calls say nothing
+  // to anyone while they run, and rebuild their args along the way.
+  signOfLife?: () => void;
 };
 
 const storage = new AsyncLocalStorage<CaptureContext>();

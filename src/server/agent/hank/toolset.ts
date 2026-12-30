@@ -227,7 +227,7 @@ const HANK_TOOLS: AnyToolDef[] = [
   blockCompanyTool as AnyToolDef,
   closeJobTool as AnyToolDef,
   deferJobTool as AnyToolDef,
-  // Mark a company caught-up ("seen everything, keep watching") — its own lever,
+  // Mark a company caught-up ("seen everything, keep it on my list") — its own lever,
   // so "mark as caught up" doesn't mis-map onto pause.
   caughtUpCompanyTool as AnyToolDef,
   // Destructive cleanup — for "I added this by mistake" / "this is junk from the

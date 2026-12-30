@@ -18,6 +18,7 @@
 //     a final sweep bumps it to SCANNED so the shortlist (which falls back to
 //     rawContent) still sees it — no job gets stranded in NEW limbo.
 
+import { statusEvent, type StatusSay } from "@/server/contracts";
 import { prisma } from "@/server/db/prisma";
 import { boardScopeWhere } from "@/server/entities/jobs/shortlistPool";
 import { JobInteractionStatus } from "@/server/generated/prisma/client";
@@ -57,6 +58,9 @@ type ScanArgs = RunContext & {
   // Read at most this many roles, oldest first; the rest stay in the pool for
   // the next pass. A job search caps what one run spends on full reads.
   limit?: number;
+  // Where a long scan says how far it's got. The caller says how it starts and
+  // ends; omitted where nobody is watching.
+  say?: StatusSay;
 };
 
 export const runScan = procedure(
@@ -70,8 +74,11 @@ export const runScan = procedure(
 
 // Stop claiming new jobs this long before the run's deadline: enough for the
 // in-flight wave (a worker's enrich + match are two sequential calls) to land
-// and for the walkthrough to narrate the partial before the cap aborts.
+// and for the walkthrough to narrate the partial before the run is ended.
 const DEADLINE_MARGIN_MS = 60_000;
+
+// How often a long scan says how far it's got.
+const PROGRESS_EVERY_MS = 60_000;
 
 async function scan(args: ScanArgs): Promise<RunScanResult> {
   const pool = await prisma.jobInteraction.findMany({
@@ -112,6 +119,20 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
     if (args.signal.aborted) controller.abort();
     else args.signal.addEventListener("abort", onAbort, { once: true });
   }
+
+  let lastProgressAt = nowMs();
+  const sayProgress = async () => {
+    const read = result.matched + result.skipped + result.errors;
+    if (read === jobIds.length) return;
+    if (nowMs() - lastProgressAt < PROGRESS_EVERY_MS) return;
+    // Before the await, so the workers finishing meanwhile don't report too.
+    lastProgressAt = nowMs();
+    await args.say?.(
+      statusEvent(
+        `Read ${read} of ${jobIds.length} so far — ${result.matched} ${result.matched === 1 ? "looks" : "look"} like a fit…`,
+      ),
+    );
+  };
 
   let cursor = 0;
   const worker = async (): Promise<void> => {
@@ -170,6 +191,8 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
       else if (outcome.kind === "skipped") result.skipped++;
       // kind === "not_enriched": no body to judge — leave NEW; the final sweep
       // promotes it to SCANNED so the shortlist sees it from metadata.
+      // eslint-disable-next-line no-await-in-loop -- said between this worker's jobs; the others carry on
+      await sayProgress();
     }
   };
 

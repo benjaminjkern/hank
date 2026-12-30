@@ -13,11 +13,15 @@
 // ~65% of jobs with no `compensation` column DO state comp in the body —
 // extracting it here is the single biggest data win.
 //
-// Reads and writes nothing. Cache-hit detection, the column-backfill rule, and
-// the `Job` update live with the caller (procedures/registry/scan/, in
-// applyJobEnrichment.ts).
+// Reads and writes nothing. Cache-hit detection and the `Job` update live with
+// the caller (procedures/registry/scan/, in applyJobEnrichment.ts); which
+// columns these scalars may fill is entities/jobs/enrichedRoleAttrs.ts.
 
 import { attributePairs } from "@/server/entities/jobs/attributePairs";
+import {
+  WORK_ARRANGEMENTS,
+  type EnrichedRoleFacts,
+} from "@/server/entities/jobs/enrichedRoleAttrs";
 import {
   roleAttrPairs,
   type RoleAttrs,
@@ -36,21 +40,11 @@ import type {
 const MODEL: LlmModel = "deepseek-flash";
 const MAX_TOKENS = 2048;
 
-// This sub-agent's own output vocabulary, not a product-wide one: nothing
-// persists a `remote` enum. The caller reads it once to fold an arrangement tag
-// into `locationAndArrangement`, then it rides along in the opaque
-// `enrichedAttributes` bag.
-const REMOTE_VALUES = ["remote", "hybrid", "onsite"] as const;
-type RemoteValue = (typeof REMOTE_VALUES)[number];
-
-export type EnrichScalars = {
-  comp: string | null;
-  location: string | null;
-  remote: RemoteValue | null;
+// The facts that can fill a role's own columns, plus the two that only ride
+// along in `enrichedAttributes`.
+export type EnrichScalars = EnrichedRoleFacts & {
   seniorityLevel: string | null;
   requiredYoE: number | null;
-  employmentType: string | null;
-  department: string | null;
 };
 
 // The posting as the model sees it: the structured fields the ATS already gave
@@ -95,7 +89,7 @@ const COMMIT_ENRICHMENT_SCHEMA: SubAgentOutputSchema = {
       },
       remote: {
         type: "string",
-        enum: REMOTE_VALUES as readonly string[] as string[],
+        enum: [...WORK_ARRANGEMENTS],
         description:
           "Work arrangement when the posting makes it clear: in the office some days a week is 'hybrid', every day is 'onsite'. A tag like #LI-Onsite never overrides what the posting's text says. Omit if ambiguous/unstated.",
       },
@@ -161,9 +155,7 @@ export const enrichJobSubAgent: SubAgentDef<
       scalars: {
         comp: cleanStr(i.comp),
         location: cleanStr(i.location),
-        remote: (REMOTE_VALUES as readonly string[]).includes(i.remote ?? "")
-          ? (i.remote as RemoteValue)
-          : null,
+        remote: WORK_ARRANGEMENTS.find((a) => a === i.remote) ?? null,
         seniorityLevel: cleanStr(i.seniorityLevel),
         requiredYoE:
           typeof i.requiredYoE === "number" && Number.isFinite(i.requiredYoE)

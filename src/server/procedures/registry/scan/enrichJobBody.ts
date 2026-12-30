@@ -53,13 +53,7 @@ export const runEnrichJobBody = procedure(
     );
     if (!enr.ok) return "error";
     await applyJobEnrichment({
-      job: {
-        id: job.id,
-        locationAndArrangement: job.locationAndArrangement,
-        compensation: job.compensation,
-        employmentType: job.employmentType,
-        department: job.department,
-      },
+      job,
       summary: enr.output.summary,
       scalars: enr.output.scalars,
     });

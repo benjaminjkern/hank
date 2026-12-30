@@ -80,6 +80,8 @@ export type HankTurnArgs = RunContext & {
 
 export type HankTurnResult = {
   agentCalledTool: boolean;
+  // He said something to the user this turn, rather than only calling tools.
+  spoke: boolean;
   // What a handoff tool queued this turn (only from one that didn't fail). Set
   // means Hank handed off, so his loop stops and the caller runs it.
   queued?: Entry;
@@ -109,7 +111,12 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
   // computes this from the RAW rows, because provenance re-roling can move the
   // terminal off the assistant channel — see endsAwaitingUser.
   if (loaded.endsAwaitingUser && !args.openingNudge) {
-    return { agentCalledTool: false, stopped: false, dispatched: [] };
+    return {
+      agentCalledTool: false,
+      spoke: false,
+      stopped: false,
+      dispatched: [],
+    };
   }
   const history = applyHistoryCacheMarker(
     args.openingNudge
@@ -190,6 +197,7 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
     billedToServer,
     usage: turn.usage,
     sessionId: args.sessionId,
+    toolName: turn.dispatched[0]?.name,
     notes:
       turn.errored != null
         ? `pipeline=chat interrupted_error`
@@ -214,6 +222,7 @@ export async function runHankTurn(args: HankTurnArgs): Promise<HankTurnResult> {
 
   return {
     agentCalledTool: turn.content.some((b) => b.type === "tool_use"),
+    spoke: turn.content.some((b) => b.type === "text" && b.text.trim() !== ""),
     ...(turn.stopped || !turn.queued ? {} : { queued: turn.queued }),
     stopped: turn.stopped,
     dispatched: turn.dispatched,

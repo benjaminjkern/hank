@@ -88,13 +88,7 @@ export async function scanOneJob(
     }
     if (!args.dryRun) {
       await applyJobEnrichment({
-        job: {
-          id: job.id,
-          locationAndArrangement: job.locationAndArrangement,
-          compensation: job.compensation,
-          employmentType: job.employmentType,
-          department: job.department,
-        },
+        job,
         summary: enr.output.summary,
         scalars: enr.output.scalars,
       });

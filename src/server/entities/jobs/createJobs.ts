@@ -5,9 +5,12 @@
 // event in one transaction, then mints slugs. Mirror of
 // entities/opportunities/createOpportunities.
 //
-// Works purely in ids — resolving the agent's company/opportunity slugs → ids,
-// the focused-company fallback, and the duplicate-sourceUrl pre-check are the
-// tool layer's job.
+// A posting is one global Job row whoever brought it in, so an item whose link
+// is already on file never makes a second one: the user is put on the existing
+// role, or, if it is on their list already, told where it stands.
+//
+// Works purely in ids — resolving the agent's company/opportunity slugs → ids
+// and the focused-company fallback are the tool layer's job.
 
 import { prisma } from "@/server/db/prisma";
 import {
@@ -16,6 +19,7 @@ import {
   JobInteractionStatus,
 } from "@/server/generated/prisma/client";
 
+import { findJobsByLink, type LinkedJob } from "./findJobsByLink";
 import { mintJobSlugs } from "./jobSlug";
 import { roleAttrColumns, type RoleAttrs } from "./roleAttrs";
 
@@ -60,8 +64,38 @@ function assertAligned(got: string[], want: string[], what: string): void {
 export async function createJobs(args: {
   userId: string;
   items: CreateJobInput[];
-}): Promise<CreatedJob[]> {
-  const { userId, items } = args;
+}): Promise<{ created: CreatedJob[]; alreadyOnList: LinkedJob[] }> {
+  const { userId } = args;
+  const onFile = await findJobsByLink(
+    userId,
+    args.items.flatMap((item) => (item.sourceUrl ? [item.sourceUrl] : [])),
+  );
+  const alreadyOnList = [
+    ...new Map(
+      [...onFile.values()]
+        .filter((job) => job.interaction !== null)
+        .map((job) => [job.jobId, job]),
+    ).values(),
+  ];
+
+  // What's left, one item per posting: new roles, and roles on file that this
+  // user isn't on yet.
+  const seen = new Set(alreadyOnList.map((job) => job.jobId));
+  const items: CreateJobInput[] = [];
+  const joining: { item: CreateJobInput; job: LinkedJob }[] = [];
+  for (const item of args.items) {
+    const job = item.sourceUrl ? onFile.get(item.sourceUrl) : undefined;
+    const key = job?.jobId ?? item.sourceUrl;
+    if (key) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    if (job) joining.push({ item, job });
+    else items.push(item);
+  }
+  if (items.length + joining.length === 0) {
+    return { created: [], alreadyOnList };
+  }
 
   const now = new Date();
 
@@ -87,22 +121,41 @@ export async function createJobs(args: {
       "job",
     );
 
-    const jobInteractions = await tx.jobInteraction.createManyAndReturn({
-      data: jobs.map((job, i) => ({
-        userId,
+    const added = [
+      ...jobs.map((job, i) => ({
         jobId: job.id,
-        status: items[i].opportunityId
+        title: job.title,
+        slug: null as string | null,
+        item: items[i],
+      })),
+      ...joining.map(({ item, job }) => ({
+        jobId: job.jobId,
+        title: job.title,
+        slug: job.slug,
+        item,
+      })),
+    ];
+    const jobInteractions = await tx.jobInteraction.createManyAndReturn({
+      data: added.map(({ jobId, item }) => ({
+        userId,
+        jobId,
+        status: item.opportunityId
           ? JobInteractionStatus.PITCHED
           : JobInteractionStatus.NEW,
-        opportunityId: items[i].opportunityId,
+        opportunityId: item.opportunityId,
       })),
-      select: { id: true },
+      select: { id: true, jobId: true },
     });
+    assertAligned(
+      jobInteractions.map((ji) => ji.jobId),
+      added.map((a) => a.jobId),
+      "jobInteraction",
+    );
 
     // Scan-flow / referral roles get a SURFACED seed event; pitched lead roles
     // don't (they enter via the lead, not a board surfacing).
     const seedEvents = jobInteractions
-      .filter((_, i) => !items[i].opportunityId)
+      .filter((_, i) => !added[i].item.opportunityId)
       .map((ji) => ({
         jobInteractionId: ji.id,
         type: JobEventType.SURFACED,
@@ -113,13 +166,13 @@ export async function createJobs(args: {
       await tx.jobEvent.createMany({ data: seedEvents });
     }
 
-    return jobs.map((job, i) => ({
-      jobId: job.id,
-      slug: null as string | null,
-      title: job.title,
-      companyLabel: items[i].companyName ?? "(no company yet)",
-      isPitched: !!items[i].opportunityId,
-      opportunityId: items[i].opportunityId,
+    return added.map(({ jobId, title, slug, item }) => ({
+      jobId,
+      slug,
+      title,
+      companyLabel: item.companyName ?? "(no company yet)",
+      isPitched: !!item.opportunityId,
+      opportunityId: item.opportunityId,
     }));
   });
 
@@ -129,18 +182,18 @@ export async function createJobs(args: {
   // (the unique index still arbitrates, and a lost race drops back to minting
   // one row at a time).
   const slugs = await mintJobSlugs(
-    created.map((c, i) => ({
-      jobId: c.jobId,
+    items.map((item, i) => ({
+      jobId: created[i].jobId,
       parts: {
-        companySlug: items[i].companySlug,
-        companyName: items[i].companyName,
-        title: items[i].title,
-        location: items[i].location ?? null,
-        department: items[i].department ?? null,
+        companySlug: item.companySlug,
+        companyName: item.companyName,
+        title: item.title,
+        location: item.location ?? null,
+        department: item.department ?? null,
       },
     })),
   );
-  created.forEach((c) => (c.slug = slugs.get(c.jobId) ?? null));
+  created.forEach((c) => (c.slug ??= slugs.get(c.jobId) ?? null));
 
-  return created;
+  return { created, alreadyOnList };
 }
