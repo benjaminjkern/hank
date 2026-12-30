@@ -30,3 +30,7 @@ export {
   appendToolResultMessage,
 } from "./appendMessages";
 export { recordTranscript } from "./recordTranscript";
+export {
+  deliverBackgroundNotes,
+  deliverBackgroundNotesIfIdle,
+} from "./deliverBackgroundNotes";

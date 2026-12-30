@@ -18,6 +18,7 @@
 // knows none of that.
 
 import { buildHankSystem } from "@/server/agent/hank";
+import { loadHankBackgroundRunsContext } from "@/server/agent/hank/backgroundRunsContext";
 import { loadHankDiscoveryContext } from "@/server/agent/hank/discoveryContext";
 import { loadHankDueContext } from "@/server/agent/hank/dueContext";
 import { loadHankProfileContext } from "@/server/agent/hank/profileContext";
@@ -140,6 +141,7 @@ async function buildTurnSystem(
     shortlistBoards,
     discoveryList,
     dueItems,
+    backgroundRuns,
   ] = await Promise.all([
     loadHankWatchlistContext(args.userId),
     loadRecentClientErrors(args.sessionId),
@@ -147,6 +149,7 @@ async function buildTurnSystem(
     loadHankShortlistBoardContext(args.userId),
     loadHankDiscoveryContext(args.userId),
     loadHankDueContext(args.userId, args.timeZone),
+    loadHankBackgroundRunsContext(args.userId),
   ]);
   return buildHankSystem({
     profileIntake,
@@ -158,6 +161,7 @@ async function buildTurnSystem(
     shortlistBoards,
     discoveryList,
     dueItems,
+    backgroundRuns,
     panelPath: args.panelPath,
     silentForMs: args.silentForMs,
     // The "picking up where we left off" banner — on iff Hank has already said

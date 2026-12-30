@@ -1,7 +1,7 @@
 // Run a fixed list of web searches (prose sub-agent with hosted web search) —
 // the only way this deployment reaches a search engine.
 //
-// The queries are written by code (procedures/registry/findJobs/), not by the
+// The queries are written by code (procedures/registry/jobSearch/), not by the
 // model: each one is `site:<job board> "<title>" <place>`, which is what turns a
 // search engine into a finder of individual postings on boards a reader knows.
 // Left to choose its own queries a model drifts to aggregators and listing

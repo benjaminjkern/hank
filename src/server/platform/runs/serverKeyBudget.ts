@@ -1,4 +1,5 @@
 import { prisma } from "@/server/db/prisma";
+import { processSingleton } from "@/server/platform/processSingleton";
 import { nowMs } from "@/shared/utils/now";
 
 // A cap on how much of the server's API key one account may spend.
@@ -77,7 +78,10 @@ export async function loadServerKeySpendByUser(): Promise<
 // is older than TALLY_MAX_AGE_MS so spend this process never saw (a script, a
 // usage row that failed to write) can't skew it for long.
 type Tally = { spentUsd: number; budgetUsd: number; readAt: number };
-const tallies = new Map<string, Tally>();
+const tallies = processSingleton(
+  "serverKeyTallies",
+  () => new Map<string, Tally>(),
+);
 const TALLY_MAX_AGE_MS = 60_000;
 
 async function spentUsdFor(userId: string, budgetUsd: number): Promise<number> {
@@ -131,13 +135,17 @@ export async function assertUnderServerKeyCeiling(
   }
 }
 
-const ceilingWatchers = new Map<string, Set<() => void>>();
+const ceilingWatchers = processSingleton(
+  "serverKeyCeilingWatchers",
+  () => new Map<string, Set<() => void>>(),
+);
 
 /**
  * Call `onReached` the moment this account's spend reaches the ceiling. A chat
- * run watches for its own duration and stops itself — ending as a Stop does,
- * with what it already said saved, instead of failing call by call as each one
- * is refused the key. Returns the function that stops watching.
+ * run or a background one watches for its own duration and stops itself —
+ * ending as a Stop does, with what it already did saved, instead of failing call
+ * by call as each one is refused the key. Returns the function that stops
+ * watching.
  */
 export function watchServerKeyCeiling(
   userId: string,

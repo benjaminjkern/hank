@@ -16,6 +16,10 @@
 //   4. Classify how the run ENDED: a user Stop is a clean end, a missing key is
 //      the modal's to fix, and anything else is a failure that gets a
 //      transcript row of its own.
+//   5. Write in the notes background runs left for this chat, at the two moments
+//      it's safe to: before this run's first row and after its last. A run that
+//      finishes in between waits for the second. See
+//      agent/session/deliverBackgroundNotes.ts.
 //
 // The key gate is a CATCH, not a pre-flight, and it has to stay one: `runChat`
 // opens by writing the user's message, so bailing before it runs would drop
@@ -40,14 +44,18 @@
 
 import {
   appendRunError,
+  deliverBackgroundNotes,
+  deliverBackgroundNotesIfIdle,
   getOrCreateActiveSession,
   recordTranscript,
 } from "@/server/agent/session";
 import type { Say } from "@/server/contracts";
 import {
   abandonRun,
+  betweenRunWritesDone,
   clearActiveRun,
   claimSessionForNewRun,
+  holdsSession,
   registerActiveRun,
 } from "@/server/platform/agent/activeRuns";
 import {
@@ -210,7 +218,30 @@ async function performRun(
   // parent, even the ones no tool call opened.
   const runTrace = openRunTrace({ runId, userId: args.userId, sessionId });
 
+  // Best-effort: a note not written now is written by the next message.
+  const deliverNotes = async (deliver: typeof deliverBackgroundNotes) => {
+    try {
+      await deliver(sessionId);
+    } catch (err) {
+      console.warn("[runUserMessage] background notes not delivered:", err);
+    }
+  };
+  const deliverNotesWhileHolding = async () => {
+    if (!holdsSession(sessionId, runController)) return;
+    await deliverNotes(deliverBackgroundNotes);
+  };
+  // Every way this run ends goes through here before the client is told it has:
+  // `done` makes the client reload the chat, and the notes have to be in it.
+  const endTurn = async () => {
+    await deliverNotesWhileHolding();
+    await args.say({ type: "done" });
+  };
+
   try {
+    // A note already on its way in, then any still owed: both belong above the
+    // message this run is about to write.
+    await betweenRunWritesDone(sessionId);
+    await deliverNotesWhileHolding();
     // recordTranscript is the ONE writer of streamed chat content — wrapping the
     // `say` the whole procedure talks through is what makes "anything the user
     // saw has a row" true of every path rather than of whichever emitters
@@ -240,7 +271,7 @@ async function performRun(
     // it returned.
     const endedBy = watch.endedBy();
     if (endedBy) throw new RunEndedError(endedBy);
-    await args.say({ type: "done" });
+    await endTurn();
   } catch (thrown) {
     // What unwinds from the watch's abort looks like a Stop. It wasn't the
     // user's, so it gets the notice a failure gets.
@@ -259,7 +290,7 @@ async function performRun(
     // before that abort lands.
     if (isUserAbortError(err) || err instanceof ServerKeyBudgetSpentError) {
       await args.say({ type: "stopped" });
-      await args.say({ type: "done" });
+      await endTurn();
     } else if (
       err instanceof NoAnthropicKeyError ||
       err instanceof NoDeepseekKeyError
@@ -271,7 +302,7 @@ async function performRun(
       // the user's message is already persisted, so it's waiting for them once
       // they've pasted a key.
       await args.say({ type: "error", code: err.code, message: err.message });
-      await args.say({ type: "done" });
+      await endTurn();
     } else {
       // A genuine failure. Record it in the transcript BEFORE re-throwing: the
       // route turns the throw into an SSE `error` + `done`, and that `done` makes
@@ -295,11 +326,16 @@ async function performRun(
           // Nothing left to do — the SSE error below is the only surface.
         }
       }
+      // The route says this one's `done` once it has the error.
+      await deliverNotesWhileHolding();
       throw err;
     }
   } finally {
     stopWatchingCeiling();
     clearActiveRun(sessionId, runController);
+    // A background run that ended after the delivery above found this run still
+    // holding the chat and left its note.
+    await deliverNotes(deliverBackgroundNotesIfIdle);
     await runTrace.save();
   }
 }

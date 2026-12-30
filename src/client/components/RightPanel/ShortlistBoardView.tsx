@@ -397,7 +397,10 @@ export function ShortlistBoardView({ board }: { board: ShortlistBoardData }) {
   // otherwise just be blank. Short on purpose: Hank explains what happened in
   // the chat beside this, and a second copy of that reasoning on the panel is
   // the same paragraph twice, in the surface with less room for it.
-  const emptyRound = keep.length === 0 && stay.length + discard.length > 0;
+  // Not while a role search is still adding to the board: its passes land long
+  // before anything is ranked, so the blank isn't a verdict yet.
+  const emptyRound =
+    !board.searching && keep.length === 0 && stay.length + discard.length > 0;
 
   return (
     <Root>
