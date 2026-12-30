@@ -292,7 +292,7 @@ export async function loadSessionMessages(
   if (truncated && summaryText) {
     replayed.unshift(
       buildProvenanceMessage(
-        `Earlier in this conversation (condensed to save space) — recap of everything before the messages that follow:\n\n${summaryText}`,
+        `Earlier in this conversation (condensed to save space) — recap of everything before the messages that follow. search_chat_history finds what was actually said:\n\n${summaryText}`,
       ),
     );
   }

@@ -15,6 +15,12 @@ export {
   type SnipSummary,
   type ToolCallRef,
 } from "./snip";
+export {
+  hasChatBeyondReplay,
+  searchTerms,
+  searchTranscript,
+  type SaidMessage,
+} from "./searchTranscript";
 export { serializeTranscript, type StoredMessage } from "./serializeTranscript";
 export {
   appendUserMessage,

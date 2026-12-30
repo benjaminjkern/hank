@@ -71,6 +71,7 @@ import { recommendJobForDeletionTool } from "@/server/tools/registry/recommendJo
 import { reviewApplicationTool } from "@/server/tools/registry/reviewApplication";
 import { saveApplicationAnswerTool } from "@/server/tools/registry/saveApplicationAnswer";
 import { scrapeJobsForCompanyTool } from "@/server/tools/registry/scrapeJobsForCompany";
+import { searchChatHistoryTool } from "@/server/tools/registry/searchChatHistory";
 import { showApplicationTool } from "@/server/tools/registry/showApplication";
 import { showCompanyTool } from "@/server/tools/registry/showCompany";
 import { showDiscoveryTool } from "@/server/tools/registry/showDiscovery";
@@ -103,6 +104,9 @@ const HANK_TOOLS: AnyToolDef[] = [
   // Long blocks from earlier in the conversation replay as "[Snipped …]" stubs
   // (agent/session/snip.ts); this reads one back in full.
   readSnippedTool as AnyToolDef,
+  // What was said further back than his context goes: the part compaction
+  // folded into the recap, and earlier sessions.
+  searchChatHistoryTool as AnyToolDef,
   // Memory writes (path-gated)
   writeMemoryTool as AnyToolDef,
   // Profile shape changes that can happen from any flow (mid-walkthrough "here's
