@@ -34,6 +34,7 @@ import { createCompaniesTool } from "@/server/tools/registry/createCompanies";
 import { createContactTool } from "@/server/tools/registry/createContact";
 import { createJobsTool } from "@/server/tools/registry/createJobs";
 import { createOpportunitiesTool } from "@/server/tools/registry/createOpportunities";
+import { createReminderTool } from "@/server/tools/registry/createReminder";
 import { deferJobTool } from "@/server/tools/registry/deferJob";
 import { deleteCompanyEventTool } from "@/server/tools/registry/deleteCompanyEvent";
 import { deleteJobEventTool } from "@/server/tools/registry/deleteJobEvent";
@@ -54,6 +55,7 @@ import { listJobsTool } from "@/server/tools/registry/listJobs";
 import { listMemoriesTool } from "@/server/tools/registry/listMemories";
 import { listOpportunitiesTool } from "@/server/tools/registry/listOpportunities";
 import { listOpportunityEventsTool } from "@/server/tools/registry/listOpportunityEvents";
+import { listRemindersTool } from "@/server/tools/registry/listReminders";
 import { logCompanyEventsTool } from "@/server/tools/registry/logCompanyEvents";
 import { logJobEventsTool } from "@/server/tools/registry/logJobEvents";
 import { logOpportunityEventsTool } from "@/server/tools/registry/logOpportunityEvents";
@@ -86,6 +88,7 @@ import { updateDiscoveryProposalTool } from "@/server/tools/registry/updateDisco
 import { updateJobTool } from "@/server/tools/registry/updateJob";
 import { updateJobInteractionTool } from "@/server/tools/registry/updateJobInteraction";
 import { updateOpportunityTool } from "@/server/tools/registry/updateOpportunity";
+import { updateReminderTool } from "@/server/tools/registry/updateReminder";
 import { updateShortlistProposalTool } from "@/server/tools/registry/updateShortlistProposal";
 import { viewApplicationQuestionsTool } from "@/server/tools/registry/viewApplicationQuestions";
 import { workOnJobTool } from "@/server/tools/registry/workOnJob";
@@ -265,6 +268,11 @@ const HANK_TOOLS: AnyToolDef[] = [
   updateContactTool as AnyToolDef,
   listOpportunitiesTool as AnyToolDef,
   listContactsTool as AnyToolDef,
+  // Something to come back to on a date. A due one reaches him through the
+  // "What's come due" note (dueContext.ts), so list_reminders is for the rest.
+  createReminderTool as AnyToolDef,
+  listRemindersTool as AnyToolDef,
+  updateReminderTool as AnyToolDef,
   // Co-write persist primitive — merge-upserts one answer at a time so the
   // collaborative drafting flow doesn't clobber sibling answers and work_on_job
   // can auto-detect completion. Resolves its job by slug and touches only that

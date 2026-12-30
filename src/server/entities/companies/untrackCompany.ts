@@ -6,7 +6,7 @@ import { prisma } from "@/server/db/prisma";
 // re-hunt / re-scrape resurfaces the company and its roles as NEW. The
 // company-level parity of untrackJob — a true "forget this company for me", not
 // a soft close (close_company keeps the audit trail and is right 95% of the
-// time). Both deletes run in one $transaction so a mid-call abort (Stop) can't
+// time). All of it runs in one $transaction so a mid-call abort (Stop) can't
 // strand a company whose jobs were untracked but whose watchlist row survived.
 // Returns the company name + how many JobInteractions went with it, or null
 // when the company isn't on the user's watchlist.
@@ -34,6 +34,9 @@ export async function untrackCompany({
     prisma.companyInteraction.delete({
       where: { userId_companyId: { userId, companyId } },
     }),
+    // A reminder about one of the roles goes with its JobInteraction; one about
+    // the company itself hangs off the Company row, which stays.
+    prisma.reminder.deleteMany({ where: { userId, companyId } }),
   ]);
   return {
     name: companyInteraction.company.name,

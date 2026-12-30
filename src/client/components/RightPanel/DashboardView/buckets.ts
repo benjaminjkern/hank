@@ -2,13 +2,15 @@ import type {
   DashboardCompany,
   DashboardOpportunity,
 } from "@/client/chatStore";
+import type { DueItem } from "@/shared/dueItems";
 import { statusTone, type StatusTone } from "@/shared/statusColors";
 
 // Triage buckets surfaced on the dashboard. The user reads top → bottom as
 // "deal with this now → employer engaged → applied, waiting → can wait → just
 // watching → paused → couldn't read → done". Bucket selection for a company
 // maps its CompanyStatus (mostly auto-derived now) + any owed job status;
-// bucketForCompany() below is the single decision point.
+// bucketForCompany() below is the single decision point. What's due by DATE isn't
+// bucketed: it comes from the server as its own list and leads Now (DueCard).
 //
 // "In process" (recruiter engaged / interview coming), "In flight" (key:
 // awaitingReply — applied, waiting on the employer) and "Watching" (caught-up,
@@ -41,9 +43,10 @@ export const BUCKET_TONE: Record<Bucket, StatusTone> = {
 
 function userOwes(status: string): boolean {
   // Anything tagged focusNow (= mid-flight work the user actively drives)
-  // bumps the company to Now. Currently: PITCHED, SCANNED, SHORTLISTED,
-  // INTERVIEW_DEBRIEF, OFFERED.
-  return statusTone(status) === "focusNow";
+  // bumps the company to Now: PITCHED, SCANNED, SHORTLISTED, OFFERED. Except
+  // INTERVIEW_DEBRIEF, which is dated, so it has a row of its own at the top of
+  // Now (DueCard) and its company stays where the company's status puts it.
+  return statusTone(status) === "focusNow" && status !== "INTERVIEW_DEBRIEF";
 }
 
 // Live buckets a company/opportunity can land in (the rest come pre-split from
@@ -51,7 +54,7 @@ function userOwes(status: string): boolean {
 type LiveBucket = "now" | "inProcess" | "next" | "awaitingReply" | "watching";
 
 function bucketForCompany(c: DashboardCompany): LiveBucket {
-  // An owed job (interview debrief / offer) anywhere bubbles the company to Now,
+  // An owed job (an offer, a role to decide on) anywhere bubbles the company to Now,
   // regardless of its engagement status.
   if (c.jobInteractions.some((i) => userOwes(i.status))) return "now";
   // SHORTLISTING (board open, their marks owed) and APPLYING (working the
@@ -130,9 +133,13 @@ type LiveBucketContents = {
 // urgency band. PAUSED / BLOCKED / CLOSED companies skip this loop entirely
 // — they come pre-split from the server in `data.paused` / `data.blocked` /
 // `data.closed`.
+//
+// A lead already in Now for its next step doesn't get its card there as well:
+// its due row opens the same page.
 export function bucketLiveItems(
   companies: DashboardCompany[],
   opportunities: DashboardOpportunity[],
+  due: DueItem[],
 ): Record<LiveBucket, LiveBucketContents> {
   const liveBuckets: Record<LiveBucket, LiveBucketContents> = {
     now: { companies: [], opportunities: [] },
@@ -144,8 +151,15 @@ export function bucketLiveItems(
   for (const c of companies) {
     liveBuckets[bucketForCompany(c)].companies.push(c);
   }
+  const dueLeadIds = new Set(
+    due.flatMap((item) =>
+      item.kind === "next_step" ? [item.lead.opportunityId] : [],
+    ),
+  );
   for (const o of opportunities) {
-    liveBuckets[bucketForOpportunity(o)].opportunities.push(o);
+    const bucket = bucketForOpportunity(o);
+    if (bucket === "now" && dueLeadIds.has(o.opportunityId)) continue;
+    liveBuckets[bucket].opportunities.push(o);
   }
   return liveBuckets;
 }

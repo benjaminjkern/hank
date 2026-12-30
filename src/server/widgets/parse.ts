@@ -218,10 +218,12 @@ export type NextCompanyPickerSubmission =
       choice: "opportunity";
       opportunityId: string;
     }
-  // A role the user owes a move on (interview debrief / offer / an application
-  // gone quiet). Picking it opens the job with an opener naming what's owed,
-  // and Hank runs that conversation.
+  // A role with something to do on it (an interview to prepare for or talk
+  // through, an offer, an application gone quiet). Picking it opens the job with
+  // an opener naming what's owed, and Hank runs that conversation.
   | { kind: "next_company_picker"; choice: "job"; jobId: string }
+  // A reminder that's come due: its subject goes on screen and Hank takes it.
+  | { kind: "next_company_picker"; choice: "reminder"; reminderId: string }
   | { kind: "next_company_picker"; choice: "add_companies" }
   | { kind: "next_company_picker"; choice: "find_roles" };
 
@@ -250,6 +252,13 @@ export function parseNextCompanyPickerSubmission(
       kind: "next_company_picker",
       choice: "job",
       jobId: obj.jobId,
+    };
+  }
+  if (obj.choice === "reminder" && typeof obj.reminderId === "string") {
+    return {
+      kind: "next_company_picker",
+      choice: "reminder",
+      reminderId: obj.reminderId,
     };
   }
   if (obj.choice === "add_companies") {

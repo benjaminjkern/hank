@@ -2,6 +2,7 @@
 // status, plus their live inbound leads and the admin counters. Built by
 // loadDashboard (server/views/dashboard.ts) for GET /api/dashboard.
 
+import type { DueItem } from "@/shared/dueItems";
 import type {
   CompanyBlockReason,
   CompanyCloseReason,
@@ -114,6 +115,8 @@ export type DashboardOpportunity = {
 };
 
 export type DashboardView = {
+  // What has a date on it right now, oldest first. Leads the Now section.
+  due: DueItem[];
   companies: DashboardCompany[];
   closed: DashboardClosedCompany[];
   paused: DashboardPausedCompany[];

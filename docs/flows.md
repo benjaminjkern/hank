@@ -268,12 +268,28 @@ Rendered confirm-first (like the job picker). Sections:
 
 | Section | Contents | Mutation on pick |
 | ------- | -------- | ---------------- |
-| Immediate | An **owed job** (`status IN OWED_JOB_STATUSES` = `INTERVIEW_DEBRIEF`/`OFFERED`, at any company status) or **opportunity** due — single-sourced with the dashboard "Now" bucket via [`attention.ts`](../src/server/entities/jobs/attention.ts); then ongoing-work companies (`SHORTLISTING` / `APPLYING`) + `OPEN` opportunities, stalest first — an `APPLYING` company whose board was never read (one a [role search](#role-search--find_jobs) added) names its picked role when it has one, and picking it goes to its picks without a board read; then (lowest tier) **stale `WAITING_ON_RESPONSE` jobs** — debriefed roles gone quiet past `STALE_WAITING_DAYS` (14), resurfaced once as a "want to follow up?" nudge. | Owed job / stale-waiting → the picked role becomes the turn's entry target and Hank opens the debrief or follow-up in free chat (no mode is stored); else the picked company becomes the entry target (APPLYING stays). |
+| Immediate | Everything [due by date](#whats-due) — reminders, interviews, lead next steps — oldest first, plus roles with an **offer** to decide on (at any company status); then ongoing-work companies (`SHORTLISTING` / `APPLYING`) + `OPEN` opportunities, stalest first — an `APPLYING` company whose board was never read (one a [role search](#role-search--find_jobs) added) names its picked role when it has one, and picking it goes to its picks without a board read; then (lowest tier) **stale `WAITING_ON_RESPONSE` jobs** — debriefed roles gone quiet past `STALE_WAITING_DAYS` (14), resurfaced once as a "want to follow up?" nudge. | A role → its page and an opener asking about what's due on it (prepare / how did it go / the offer / follow up), and the message ends there: Hank runs the conversation from the reply. A reminder → what it's about on screen, and Hank opens on it. A lead → its page; else the picked company becomes the entry target (APPLYING stays). |
 | Paused | `status = PAUSED` (all — no timer). Wire key stays `deferred`. | Revive (`PAUSED → APPLYING`, fields cleared) + walkthrough. |
 | Backlog | `status IN (READY, NEW)`, READY first, top 10 + "Show more". | Bump → `APPLYING`. |
 | Empty CTA | All sections empty. | "Add companies to watchlist" → default flow with a "what kind are you looking for?" opener (doesn't touch APPLYING); Hank then grows the list via `find_companies` / `create_companies`. "Find roles" → Hank says what he'll look for and calls `find_jobs` (asking first only when the profile doesn't say what role). |
 
 Deterministic except phase 0's sub-agent, gated by a deterministic pre-check (an enriched user pays one Postgres round-trip, zero LLM). Between-companies wrap-up (consolidate memory + compact) is `runWrapSegment`, fired once per message by `runChat` after the last step, off any reported `ended` — not by the company mutations and not by a focus gate ([runtime.md](runtime.md)).
+
+## What's due
+
+Some things reach the user's plate because of a date, with nobody sending a message: a reminder, a meeting coming up, an interview that has happened. [`loadDueItems`](../src/server/entities/attention.ts) is the one list of them, read by the dashboard's Now section, the what's-next chooser and Hank's prompt, so none of the three can show something the others don't have. Nothing runs when an item comes due: there's no cron and Hank never writes first.
+
+| Item | Comes from | On the list |
+| ---- | ---------- | ----------- |
+| Reminder | A [`Reminder`](../prisma/schema.prisma) row, optionally about one company, role or lead | From `dueAt` until `doneAt` |
+| Next step | `Opportunity.nextStepAt` on any lead that isn't `CLOSED` | From 24 hours ahead until it's cleared ([lifecycle.md](lifecycle.md#opportunity-lead-with-jobs)) |
+| Interview | An `INTERVIEW_SCHEDULED` role, by its latest interview event | From 24 hours ahead until it starts |
+| Debrief | An `INTERVIEW_DEBRIEF` role | Until its outcome is logged |
+
+- **Dashboard** — [`DueCard`](../src/client/components/RightPanel/DashboardView/DueCard.tsx) leads Now, one row each. Cards stay in the bucket their own status puts them in, so a company with an interview to talk through is one row in Now and its card is under In process. A new lead's card would sit in Now too, so it's left out while its next step is up there.
+- **Hank** — [`loadHankDueContext`](../src/server/agent/hank/dueContext.ts) renders the list into the note after the conversation, on every turn while something is on it. He's told to raise each item once, in the reply he was already writing, and to settle it when it's dealt with. Whether he has already raised one is read off the conversation; there is no "told" flag.
+- **Reminder tools** — `create_reminder` / `update_reminder` (`done`, a new `dueAt`, or new wording) / `list_reminders`, which also shows the ones not due yet. A date with no time is stored as local midnight, so it's due from the start of that day. An interview or a recruiter call is never a reminder: it's logged on the role or the lead.
+- A reminder goes with what it's about: untracking the role or company, or deleting the lead, deletes it. Merging two company rows moves it.
 
 ## Profile intake
 

@@ -38,15 +38,18 @@ export const deleteOpportunityEventTool: ToolDef<{ eventId: string }> = {
       );
     }
     const target = found.event;
-    await deleteOpportunityEvent(target.id);
+    await deleteOpportunityEvent(target);
     const staleNote = statusBackedByOpportunityEvent(
       found.opportunityStatus,
       target.type,
     )
       ? ` The lead's status is still ${found.opportunityStatus}, which this event set — if that's no longer right, set the correct status explicitly (log_opportunity_events / update_opportunity) after checking with the user.`
-      : ` Timeline entry only — the lead's status (${found.opportunityStatus}) is unchanged; deleting an event never moves it.`;
+      : ` The lead's status (${found.opportunityStatus}) is unchanged; deleting an event never moves it.`;
+    const nextStepNote = target.isNextStep
+      ? " It was the lead's booked call, so the next-step date was cleared with it."
+      : "";
     return {
-      content: `deleted ${target.type} lead event (${formatEventStamp(target.occurredAt, ctx.timeZone)}).${staleNote}`,
+      content: `deleted ${target.type} lead event (${formatEventStamp(target.occurredAt, ctx.timeZone)}).${nextStepNote}${staleNote}`,
     };
   },
 };

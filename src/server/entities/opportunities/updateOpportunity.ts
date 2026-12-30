@@ -11,9 +11,10 @@
 import { prisma } from "@/server/db/prisma";
 import {
   OpportunityEventType,
-  type OpportunityStatus,
+  OpportunityStatus,
   type Prisma,
 } from "@/server/generated/prisma/client";
+import { nowDate } from "@/shared/utils/now";
 
 import { planOpportunityEvents } from "./logOpportunityEvent";
 
@@ -32,6 +33,8 @@ export type UpdateOpportunityResult =
   | {
       ok: true;
       changedFields: string[];
+      // Moving the lead to AWAITING cleared a next-step date that had passed.
+      nextStepCleared: boolean;
       // What a notes patch overwrote, when there was something there and it
       // differed — notes are replaced wholesale, so this is the only record of
       // what the lead said before.
@@ -48,7 +51,7 @@ export async function updateOpportunity(args: {
 
   const existing = await prisma.opportunity.findFirst({
     where: { id: opportunityId, userId },
-    select: { id: true, status: true, notes: true },
+    select: { id: true, status: true, notes: true, nextStepAt: true },
   });
   if (!existing) return { ok: false, reason: "not_found" };
 
@@ -72,6 +75,14 @@ export async function updateOpportunity(args: {
     data.nextStepAt = patch.nextStepAt;
     changedFields.push("nextStepAt");
   }
+  // AWAITING says the ball is in their court, so a date that has already gone by
+  // isn't still due.
+  const nextStepCleared =
+    patch.status === OpportunityStatus.AWAITING &&
+    patch.nextStepAt === undefined &&
+    existing.nextStepAt !== null &&
+    existing.nextStepAt <= nowDate();
+  if (nextStepCleared) data.nextStepAt = null;
   if (patch.notes !== undefined) {
     data.notes = patch.notes;
     changedFields.push("notes");
@@ -95,7 +106,7 @@ export async function updateOpportunity(args: {
       : null;
 
   if (changedFields.length === 0)
-    return { ok: true, changedFields, replacedNotes };
+    return { ok: true, changedFields, nextStepCleared, replacedNotes };
 
   // Audit a direct status set via the single OpportunityEvent seam.
   // STATUS_CHANGED isn't in the auto-cache map, so it records without moving the
@@ -117,5 +128,5 @@ export async function updateOpportunity(args: {
     await plan?.write(tx);
   });
 
-  return { ok: true, changedFields, replacedNotes };
+  return { ok: true, changedFields, nextStepCleared, replacedNotes };
 }

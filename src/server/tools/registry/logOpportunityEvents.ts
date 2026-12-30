@@ -34,7 +34,7 @@ export const logOpportunityEventsTool: ToolDef<{
   name: "log_opportunity_events",
   affectsViewedState: true,
   description:
-    "Log one or more timeline events on Opportunities (leads/conversations). Batched — pass an array; one transaction. CALL_SCHEDULED → lead status → SCREENING. CALL_HAPPENED → keeps SCREENING. NEXT_STEP_RECEIVED → lead status → AWAITING; log it only when a next step actually came in (a reply, a scheduling link, a take-home). If the user is simply waiting to hear back and nothing new arrived, don't log an event — set the lead's status to AWAITING with update_opportunity instead. CLOSED → lead status → CLOSED (set `closedReason` via update_opportunity). NOTE = freeform observation. A pitched role's own status lives on the linked JobInteraction's Event timeline, not here. Status auto-cache is denormalized; the event log is truth.",
+    "Log one or more timeline events on Opportunities (leads/conversations). Batched — pass an array; one transaction. CALL_SCHEDULED → lead status → SCREENING. CALL_HAPPENED → keeps SCREENING. NEXT_STEP_RECEIVED → lead status → AWAITING; log it only when a next step actually came in (a reply, a scheduling link, a take-home). Both of those also clear the lead's next-step date once it has passed, so it stops showing as due. If the user is simply waiting to hear back and nothing new arrived, don't log an event — set the lead's status to AWAITING with update_opportunity instead. CLOSED → lead status → CLOSED (set `closedReason` via update_opportunity). NOTE = freeform observation. A pitched role's own status lives on the linked JobInteraction's Event timeline, not here. Status auto-cache is denormalized; the event log is truth.",
   parser: z.object({
     events: z.array(LogOpportunityEventItemSchema).min(1),
   }),
@@ -79,6 +79,8 @@ export const logOpportunityEventsTool: ToolDef<{
         if (r.statusChangedTo) parts.push(`status → ${r.statusChangedTo}`);
         if (r.nextStepAtSetTo)
           parts.push(`nextStepAt → ${r.nextStepAtSetTo.toISOString()}`);
+        if (r.nextStepCleared)
+          parts.push("nextStepAt cleared (that date is behind them)");
         // Explicit "no status change" for the same reason as log_job_events:
         // this tool DOES move the lead's cached status for most types, so
         // silence read as "unreported" rather than "unchanged".

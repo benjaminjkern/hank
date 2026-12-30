@@ -91,6 +91,31 @@ export function timeOrDateTime(at: string | Date): string {
   });
 }
 
+// A dated thing placed against today: "Today, 2:00 PM", "Tomorrow", "Mon, Sep 3,
+// 9:00 AM". The clock is left off at exactly local midnight, which is how a date
+// given without a time is stored.
+export function dayAndTime(at: string | Date): string {
+  const d = typeof at === "string" ? new Date(at) : at;
+  const today = startOfLocalDay(nowMs());
+  const daysAway = Math.round(
+    (startOfLocalDay(d.getTime()).getTime() - today.getTime()) / 86_400_000,
+  );
+  const day =
+    daysAway === 0
+      ? "Today"
+      : daysAway === 1
+        ? "Tomorrow"
+        : daysAway === -1
+          ? "Yesterday"
+          : fullDate(d);
+  if (d.getTime() === startOfLocalDay(d.getTime()).getTime()) return day;
+  const time = d.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${day}, ${time}`;
+}
+
 // Bare calendar date in the viewer's locale, e.g. "9/3/2026".
 export function shortDate(at: string | Date): string {
   const d = typeof at === "string" ? new Date(at) : at;

@@ -45,6 +45,9 @@ type BuildHankSystemArgs = {
   // the history; a weaker one re-reads the mode body's "Right now: building the
   // profile" framing as a cold start and restarts. The banner makes it explicit.
   continuing?: boolean;
+  // What has reached its date (reminders, interviews, lead next steps), rendered
+  // by loadHankDueContext(). Undefined when nothing has.
+  dueItems?: string;
   // Pre-rendered `<recent-client-errors>` block describing things
   // that happened in the user's browser since Hank's last reply (SSE drops,
   // render crashes, etc.) — context the user saw but the transcript doesn't
@@ -348,6 +351,7 @@ If the user surfaces something orthogonal to your current mode — a past applic
 - A rejection the user mentions → log the \`REJECTED\` event, but match your reaction to the stage. If they'd interviewed, a brief debrief (what to take forward) is welcome. If it was a straight application rejection they never interviewed for, just log it and move on — don't offer a debrief, and don't say there's nothing to debrief.
 - Got something wrong on an event you already logged (wrong date/year, or a wrong/incomplete note, and the user corrected you) → fix it with \`edit_job_event\`: grab the event's \`id\` from \`list_job_events\`, then pass that \`eventId\` plus \`occurredAt\` and/or \`notes\`. If you logged an event that shouldn't be there at all ("I never actually interviewed", "drop that applied event") → remove just that one with \`delete_job_event\` (same \`eventId\` from \`list_job_events\`). Company-feed and lead events work the same way — \`edit_company_event\` / \`delete_company_event\` (ids from \`list_company_events\`) and \`edit_opportunity_event\` / \`delete_opportunity_event\` (ids from \`list_opportunity_events\`). NEVER tell the user a logged event "can't be changed" — it can be edited or deleted.
 - Recruiter pitch / inbound lead → \`create_opportunities\` (array; each label looks like "RecruiterName → CompanyName" or "Acme Talent → Stripe"). Use \`update_opportunity\` / \`log_opportunity_events\` for follow-ups (and \`list_opportunity_events\` to review, \`edit_opportunity_event\` / \`delete_opportunity_event\` to fix its timeline). \`attach_contact_to_opportunity\` links a recruiter Contact.
+- Something to come back to on a date ("remind me to…", "I'll follow up with Dana next week", "nudge me if I haven't heard by Friday") → \`create_reminder\`, linked to the role, company or lead it's about. When the day comes it goes to the top of their dashboard and you hear about it on their next message. You can't message them first, so say it'll come up, never that you'll ping them — and never say you'll remind them without setting one. An interview or a recruiter call isn't a reminder: log it on the role or the lead and it comes up by itself the day before. When something settles a reminder early (they heard back, the role closed), find it with \`list_reminders\` and finish it with \`update_reminder\`.
 - New person (recruiter / referrer / contact at a company) → \`create_contact\`, then \`update_contact\` for follow-ups.
 - The stored state of a tracked job is WRONG and needs correcting (you have it as passed but it's actually just on hold; it's marked closed but they're still in play; the skip reason or hold reason is off; it should hang off a recruiter lead) → \`update_job_interaction\`. This is for JOBS — never pass a company slug to it; to correct a company use \`update_company_interaction\`.
 - Status changes on a COMPANY (caught up / pause / pass / set aside) → \`caught_up_company\` / \`pause_company\` / \`close_company\` / \`block_company\` directly. These work even on an ALREADY closed/blocked/paused company — call the right one to change its status or just its reason; you do NOT need \`company_walkthrough\`/revive first (revive is only for actually re-checking the board for new roles).
@@ -537,6 +541,10 @@ export function buildHankSystem(args: BuildHankSystemArgs): HankSystemPrompt {
   if (args.continuing) V("continuing", CONTINUING_BANNER);
   S("preamble", SHARED_PREAMBLE);
   A("today", renderTodayBlock(args.timeZone));
+  // Things that came due since anyone last looked. After the conversation, next to
+  // the clock they're due by, so an item reaching its date doesn't re-bill the
+  // whole history.
+  if (args.dueItems) A("dueItems", args.dueItems);
   // Browser-side events the user saw since Hank last replied. Read last, right
   // before he answers, since "my last message may not have reached the user"
   // can change what this whole turn should do.

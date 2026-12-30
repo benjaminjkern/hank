@@ -3,11 +3,15 @@
 // Parallel to jobEventEdits: the lookup returns the lead's cached status so
 // delete can flag (not auto-recompute) a now-stale status, exactly like the job
 // path. Ownership is enforced via the parent Opportunity's userId.
+//
+// The one cached thing they do keep in step is the lead's next-step date, when
+// the event is the booked call it came from: a call moved to Friday that stayed
+// due on Tuesday would be asked about before it happened.
 
 import { prisma } from "@/server/db/prisma";
-import type {
+import {
   OpportunityEventType,
-  OpportunityStatus,
+  type OpportunityStatus,
 } from "@/server/generated/prisma/client";
 
 export type TargetOpportunityEvent = {
@@ -15,6 +19,9 @@ export type TargetOpportunityEvent = {
   type: OpportunityEventType;
   occurredAt: Date;
   notes: string | null;
+  opportunityId: string;
+  // This is the booked call the lead's next-step date came from.
+  isNextStep: boolean;
 };
 
 export type GetOpportunityEventResult =
@@ -38,7 +45,8 @@ export async function getOpportunityEventById(
       type: true,
       occurredAt: true,
       notes: true,
-      opportunity: { select: { status: true } },
+      opportunityId: true,
+      opportunity: { select: { status: true, nextStepAt: true } },
     },
   });
   if (!ev) return { kind: "not_found" };
@@ -50,21 +58,46 @@ export async function getOpportunityEventById(
       type: ev.type,
       occurredAt: ev.occurredAt,
       notes: ev.notes,
+      opportunityId: ev.opportunityId,
+      isNextStep:
+        ev.type === OpportunityEventType.CALL_SCHEDULED &&
+        ev.opportunity.nextStepAt?.getTime() === ev.occurredAt.getTime(),
     },
   };
 }
 
 export async function editOpportunityEvent(
-  eventId: string,
+  event: TargetOpportunityEvent,
   data: { occurredAt?: Date; notes?: string },
 ): Promise<void> {
-  await prisma.opportunityEvent.update({
-    where: { id: eventId },
-    data,
-    select: { id: true },
-  });
+  await prisma.$transaction([
+    prisma.opportunityEvent.update({
+      where: { id: event.id },
+      data,
+      select: { id: true },
+    }),
+    ...(event.isNextStep && data.occurredAt
+      ? [setNextStep(event.opportunityId, data.occurredAt)]
+      : []),
+  ]);
 }
 
-export async function deleteOpportunityEvent(eventId: string): Promise<void> {
-  await prisma.opportunityEvent.delete({ where: { id: eventId } });
+export async function deleteOpportunityEvent(
+  event: TargetOpportunityEvent,
+): Promise<void> {
+  await prisma.$transaction([
+    prisma.opportunityEvent.delete({
+      where: { id: event.id },
+      select: { id: true },
+    }),
+    ...(event.isNextStep ? [setNextStep(event.opportunityId, null)] : []),
+  ]);
+}
+
+function setNextStep(opportunityId: string, nextStepAt: Date | null) {
+  return prisma.opportunity.update({
+    where: { id: opportunityId },
+    data: { nextStepAt },
+    select: { id: true },
+  });
 }
