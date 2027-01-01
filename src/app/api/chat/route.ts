@@ -26,9 +26,9 @@ const Body = z.object({
 });
 
 export const dynamic = "force-dynamic";
-// The most the host allows one request. A run ends itself inside this
-// (shared/runLimits.ts), so the two move together.
-export const maxDuration = 300;
+// No `maxDuration`: Vercel gives a route with a value of its own a function of
+// its own, and the stop, queue and session routes have to share this one's
+// process to see its runs (platform/agent/activeRuns.ts).
 
 export async function POST(req: Request) {
   const blocked = rejectImpersonatedWrite(req);

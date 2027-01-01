@@ -3,10 +3,10 @@
 // lets one last.
 //
 // A run lives inside one HTTP request, and the host ends a request at five
-// minutes without letting it save anything (Vercel's Hobby plan;
-// `maxDuration` in app/api/chat/route.ts asks for all of it). So work that
-// needs longer is done over several runs: one stands down in time, the client
-// asks for the next, and it carries on from there (contracts/continuation.ts).
+// minutes without letting it save anything (Vercel's Hobby plan, where that is
+// both the default and the most). So work that needs longer is done over several
+// runs: one stands down in time, the client asks for the next, and it carries on
+// from there (contracts/continuation.ts).
 
 // A run still going at this point is aborted, which leaves it time to save what
 // it has and say so before the request is cut off. Steps read it as

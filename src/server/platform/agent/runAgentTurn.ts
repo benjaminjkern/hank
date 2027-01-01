@@ -202,6 +202,12 @@ export async function runAgentTurn<
     toolChoice: "auto",
     toolNames: args.tools.map((t) => t.name),
   };
+  // Everything the model itself produces — text deltas and tool chips — lands on
+  // the assistant row, so open it before the first byte arrives. Nothing may be
+  // awaited between opening the stream and reading it: a Stop or a refusal that
+  // lands in the gap reaches no listener, and the loop below then waits forever.
+  await enterRow(assistantMessageId);
+
   const stream = args.client.messages.stream(
     {
       model: args.model,
@@ -215,10 +221,6 @@ export async function runAgentTurn<
     },
     args.signal ? { signal: args.signal } : undefined,
   );
-
-  // Everything the model itself produces — text deltas and tool chips — lands on
-  // the assistant row, so open it before the first byte arrives.
-  await enterRow(assistantMessageId);
 
   const emittedStarts = new Set<string>();
   let final: Anthropic.Message;
