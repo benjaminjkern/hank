@@ -132,6 +132,10 @@ export type StreamEventOf<TUi, TWidgetKind extends string> =
 // The core resolved to this product's panel events and widget kinds.
 export type StreamEvent = StreamEventOf<UiEvent, WidgetKind>;
 
-// The SSE stream the chat route serializes to the client. Same events; `done`
-// is bare because the turn's outcome was already acted on server-side.
-export type LoopEvent = StreamEvent | { type: "done" };
+// The SSE stream the chat route serializes to the client: the same events, and
+// how the run ended. `done` is bare because the turn's outcome was already acted
+// on server-side. `continues` takes its place when the work needs longer than
+// one run has: the client posts `continuation` straight back, unread, and the
+// run that answers carries on.
+export type LoopEvent =
+  StreamEvent | { type: "done" } | { type: "continues"; continuation: string };

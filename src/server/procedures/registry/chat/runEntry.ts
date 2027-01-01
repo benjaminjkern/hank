@@ -53,9 +53,13 @@ export async function runEntry(
         append: entry.append,
       });
     case "commit_discovery":
-      return await runCommitDiscovery(step);
+      return await runCommitDiscovery({ ...step, underWay: entry.underWay });
     case "find_jobs":
-      return await runFindJobs({ ...step, direction: entry.direction });
+      return await runFindJobs({
+        ...step,
+        direction: entry.direction,
+        underWay: entry.underWay,
+      });
     case "commit_job_search":
       return await runCommitJobSearch(step);
     case "show_whats_next":
@@ -65,6 +69,7 @@ export async function runEntry(
         ...step,
         nudge: entry.nudge,
         profileGaps: entry.profileGaps,
+        underWay: entry.underWay,
         panelPath,
       });
   }

@@ -208,7 +208,7 @@ export const runCommitShortlist = procedure(
           : ` Looking ${names.length === 1 ? "it" : toLookUp.length === names.length ? "them" : `${toLookUp.length} of them`} up…`;
       await args.say(statusEvent(`${added}${lookingUp}`));
       if (toLookUp.length > 0) {
-        await runEnrichCompanies({
+        const { notReached } = await runEnrichCompanies({
           ...args,
           companies: toLookUp.map((c) => ({
             companyId: c.companyId,
@@ -217,6 +217,14 @@ export const runCommitShortlist = procedure(
             ...(c.sourceUrl ? { candidateUrl: c.sourceUrl } : {}),
           })),
         });
+        // Walking a company looks it up first, so these aren't lost.
+        if (notReached.length > 0) {
+          await args.say(
+            statusEvent(
+              `I'll look up ${joinList(notReached.map((c) => c.name))} when we get to ${notReached.length === 1 ? "it" : "them"}.`,
+            ),
+          );
+        }
       }
     }
     return result;

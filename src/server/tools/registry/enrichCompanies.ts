@@ -114,17 +114,22 @@ export const enrichCompaniesTool: ToolDef<z.infer<typeof PARSER>> = {
       }));
     }
 
-    const { results } = await runEnrichCompanies({
+    const { results, notReached } = await runEnrichCompanies({
       ...ctx,
       companies,
       force: input.force,
     });
 
+    // Before the rest of the result, so he finishes the job before moving on.
+    const unfinished =
+      notReached.length > 0
+        ? `\n\nNot looked up yet: ${notReached.map((c) => c.slug).join(", ")}. This call ran out of time before reaching ${notReached.length === 1 ? "it" : "them"}, and nothing about ${notReached.length === 1 ? "it" : "them"} changed. Call enrich_companies again with ${notReached.length === 1 ? "it" : "these"}${input.force ? " and force: true" : ""} to finish.`
+        : "";
     const head = companies.length
       ? `looked up ${results.length} compan${results.length === 1 ? "y" : "ies"}:\n${results.map(lineFor).join("\n")}`
       : `nothing new to look up — every company on the watchlist already has its details.`;
 
-    if (targeted) return { content: head };
+    if (targeted || unfinished) return { content: `${head}${unfinished}` };
     return {
       content: `${head}\n\nNothing moves on its own after this: if the user said what to look at next, hand off to it; otherwise call show_whats_next to put their options up. Roles get pulled in when a company is walked.`,
     };

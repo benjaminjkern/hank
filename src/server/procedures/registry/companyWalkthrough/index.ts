@@ -33,6 +33,7 @@ import {
   JobInteractionStatus,
 } from "@/server/generated/prisma/client";
 import { buildShowEvents } from "@/server/panels/showEvents";
+import { timeLeftMs } from "@/server/platform/agent/timeLeft";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runPreScan } from "@/server/procedures/registry/preScan";
 import { preScanPoolWhere } from "@/server/procedures/registry/preScan/pool";
@@ -50,6 +51,10 @@ import {
 import { isScrapeStale, refreshBoard } from "./refreshBoard";
 import { sayStateChange } from "./sayStateChange";
 import { summarizeCloseRationales } from "./summarizeCloseRationales";
+
+// What ranking a board and putting it on screen can take. A long scan can leave
+// less than this of the run.
+const RANKING_BUDGET_MS = 90_000;
 
 export const runCompanyWalkthrough = procedure(
   "company_walkthrough",
@@ -140,6 +145,17 @@ export const runCompanyWalkthrough = procedure(
       return await afterSetAside(args, enriched.endedCompanyId);
     }
     companyId = enriched.companyId;
+
+    // Where the next run picks up when this one is short of time: back at the
+    // top, where everything already done is found done.
+    const restOfWalkthrough: StepOutcome = {
+      next: {
+        kind: "company_walkthrough",
+        companyId,
+        direction,
+        continuation: continuation ? true : undefined,
+      },
+    };
 
     // Step 0b: pull the board when there's nothing on file yet, or what's on file
     // has gone stale (SCRAPE_STALENESS_MS) — that's what makes "walk Reddit"
@@ -275,20 +291,29 @@ export const runCompanyWalkthrough = procedure(
           scope: companyScope(companyId),
         });
         if (scan.rateLimited || scan.timedOut) {
-          // Partial scan — rate-limit wall or out of run budget; some jobs are
-          // still unjudged. Don't run the shortlist on a partial pool. Stop and
-          // wait; the next visit re-enters this walkthrough, re-runs scan
-          // (enrichment is cached on the Job and the pool query only picks up
-          // the unjudged leftovers), and finishes the rest.
+          // Partial scan; some jobs are still unjudged, and the shortlist
+          // doesn't run on a partial pool. Whatever re-enters this walkthrough
+          // re-runs the scan (enrichment is cached on the Job and the pool query
+          // only picks up the unjudged leftovers) and finishes the rest. Out of
+          // time, that's the next run, right away. A rate limit has to pass
+          // first, so it waits for the user.
+          if (scan.rateLimited) {
+            await args.say(
+              statusEvent(
+                "Hit a rate limit partway through — say the word and I'll pick up the rest.",
+              ),
+            );
+            return {};
+          }
           const readSoFar = scan.matched + scan.skipped + scan.errors;
-          await args.say(
-            statusEvent(
-              scan.timedOut
-                ? `Big board — I got through ${readSoFar} of ${scan.total} before running out of time. Say the word and I'll pick up the rest.`
-                : "Hit a rate limit partway through — say the word and I'll pick up the rest.",
-            ),
-          );
-          return {};
+          if (readSoFar > 0) {
+            await args.say(
+              statusEvent(
+                `Big board — ${readSoFar} of ${scan.total} read so far, and ${scan.matched} ${scan.matched === 1 ? "looks" : "look"} like a fit.`,
+              ),
+            );
+          }
+          return restOfWalkthrough;
         }
         if (scan.total > 0) {
           // A role whose posting errored or had no body is neither a fit nor set
@@ -350,6 +375,7 @@ export const runCompanyWalkthrough = procedure(
     // clears every stance, which is also what stops this re-entering the board it
     // just settled.
     if (scannedCount > 0 || openStanceCount > 0 || rerankable > 0) {
+      if (timeLeftMs(args) < RANKING_BUDGET_MS) return restOfWalkthrough;
       await runShortlist({
         ...args,
         scope: companyScope(companyId),

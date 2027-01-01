@@ -47,9 +47,9 @@ export type RunContext = {
   // replay, scripts) falls back to UTC everywhere it's read.
   timeZone?: string;
   // Epoch ms when this run will be aborted whatever it's doing (RUN_MAX_MS from
-  // its start). Read at the bottom by long fan-outs (the scan step) to stand
-  // down CLEANLY first — work too big for one run ends with a partial that
-  // resumes on re-entry. Undefined (scripts, audits, tool dispatch outside a
-  // run) means no deadline.
+  // its start). Read at the bottom by long fan-outs and by whatever is about to
+  // start something, through `timeLeftMs` (platform/agent/timeLeft.ts), to stand
+  // down CLEANLY first and leave the rest to the next run. Undefined (scripts,
+  // audits, tool dispatch outside a run) means no deadline.
   deadlineAt?: number;
 };

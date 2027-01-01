@@ -2,14 +2,17 @@
 // has no live stream for (chatStore's drain poll) for as long as the server
 // lets one last.
 //
-// Neither is a limit on healthy work: a run that keeps making progress keeps
-// going, and long steps say how far they've got.
+// A run lives inside one HTTP request, and the host ends a request at five
+// minutes without letting it save anything (Vercel's Hobby plan;
+// `maxDuration` in app/api/chat/route.ts asks for all of it). So work that
+// needs longer is done over several runs: one stands down in time, the client
+// asks for the next, and it carries on from there (contracts/continuation.ts).
 
-// With no sign of life for this long — nothing said, no tool, model call or
-// step finishing — a run is stuck and gets ended. Longer than any single model
-// call normally takes, since a call says nothing until it returns.
-export const RUN_STALL_MS = 5 * 60_000;
+// A run still going at this point is aborted, which leaves it time to save what
+// it has and say so before the request is cut off. Steps read it as
+// `deadlineAt` and stand down well before it.
+export const RUN_MAX_MS = 265_000;
 
-// The most one message may run for, whatever it's doing: a backstop on work
-// nobody is watching. Long steps stand down cleanly before it (`deadlineAt`).
-export const RUN_MAX_MS = 30 * 60_000;
+// How many times one piece of work may be carried on into another run, about
+// half an hour in all: the backstop on work nobody is watching.
+export const MAX_CONTINUATIONS = 6;

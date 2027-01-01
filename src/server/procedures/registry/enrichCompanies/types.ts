@@ -88,4 +88,7 @@ export type EnrichProgressEvent =
 
 export type EnrichCompaniesResult = {
   results: CompanyEnrichResult[];
+  // What the run had no time left for, exactly as it was asked for. Nothing was
+  // written for these.
+  notReached: CompanyToEnrich[];
 };

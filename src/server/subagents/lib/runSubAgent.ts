@@ -22,7 +22,6 @@ import {
   type ResolvedLlm,
 } from "@/server/platform/llm/resolveClient";
 import type { RunContext, RunTrace } from "@/server/platform/runContext";
-import { currentCaptureContext } from "@/server/platform/runs/captureContext";
 import type { TraceEvent } from "@/server/platform/runs/trace";
 import { traceText } from "@/server/platform/runs/traceText";
 import { recordUsage, type UsageOperation } from "@/server/platform/runs/usage";
@@ -396,7 +395,6 @@ async function runSubAgentLoop<TOutput>(
       };
     }
     usage.push(resp.usage);
-    currentCaptureContext().signOfLife?.();
     // eslint-disable-next-line no-await-in-loop -- meters the response the line above just received
     await recordUsage({
       userId: ctx.userId,

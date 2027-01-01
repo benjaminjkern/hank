@@ -44,12 +44,10 @@ export function registerActiveRun(
   sessionId: string,
   userId: string,
   controller: AbortController,
+  // Messages the run this one carries on from never got to.
+  queued: QueuedMessage[],
 ): void {
-  activeRuns.set(sessionId, {
-    controller,
-    userId,
-    queued: [],
-  });
+  activeRuns.set(sessionId, { controller, userId, queued: [...queued] });
 }
 
 // Whether the session is still this run's. A run that wedged and was reclaimed
@@ -148,8 +146,8 @@ export function takeQueuedMessages(sessionId: string): QueuedMessage[] {
 // never checks the signal). A stale run must not lock the user out. Returns true
 // when the caller may start a fresh run (session was clear or just reclaimed);
 // false when a live run holds it (the ALREADY_STREAMING refusal, which prevents
-// interleaved DB writes). A run that stops making progress without being stopped
-// is the run watch's to end (runWatch.ts), so there is no age limit here.
+// interleaved DB writes). A run that never ends on its own is the run watch's to
+// end (runWatch.ts), so there is no age limit here.
 export function claimSessionForNewRun(sessionId: string): boolean {
   const run = activeRuns.get(sessionId);
   if (!run) return true;

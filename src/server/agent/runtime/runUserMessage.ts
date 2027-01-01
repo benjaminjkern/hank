@@ -7,15 +7,20 @@
 //      flight, say ALREADY_STREAMING and bail before persisting anything (a
 //      stale/aborted-but-wedged run is reclaimed instead of blocking).
 //   2. An AbortController the Stop endpoint can find, and a runId every row the
-//      run produces is stamped with. A run has as long as its work takes, and
-//      the run watch (platform/agent/runWatch.ts) ends one that stops getting
-//      anywhere — so this always settles, and its caller needs no timer.
+//      run produces is stamped with. The run watch (platform/agent/runWatch.ts)
+//      ends a run that outlasts RUN_MAX_MS — so this always settles, and its
+//      caller needs no timer.
 //   3. Hand the whole message to `runChat` — the chat procedure — with a `say`
 //      wrapped in `recordTranscript`, which persists every content event the
 //      run says before it reaches the caller's `say`.
 //   4. Classify how the run ENDED: a user Stop is a clean end, a missing key is
 //      the modal's to fix, and anything else is a failure that gets a
 //      transcript row of its own.
+//
+// Work that needs longer than one run has ends with `continues` in place of
+// `done`: whatever runChat had no time for, packed up for the client to post
+// straight back. The run that answers opens here like any other, on that
+// instead of on a message (contracts/continuation.ts).
 //
 // The key gate is a CATCH, not a pre-flight, and it has to stay one: `runChat`
 // opens by writing the user's message, so bailing before it runs would drop
@@ -27,7 +32,8 @@
 // the user can fix by retrying, so the message is refused BEFORE anything is
 // written (the client hands the text back to the composer). Once a run is
 // open, the budget no longer stops it — only the ceiling does, by aborting the
-// run the way Stop would. See platform/runs/serverKeyBudget.ts.
+// run the way Stop would. A run carrying on from another is that same work, so
+// the budget doesn't stop it either. See platform/runs/serverKeyBudget.ts.
 //
 // What the message MEANS is deliberately not here. Which widget answer commits,
 // which procedure runs next, whether the profile is
@@ -43,12 +49,17 @@ import {
   getOrCreateActiveSession,
   recordTranscript,
 } from "@/server/agent/session";
-import type { Say } from "@/server/contracts";
+import {
+  encodeContinuation,
+  type Continuation,
+  type Say,
+} from "@/server/contracts";
 import {
   abandonRun,
   clearActiveRun,
   claimSessionForNewRun,
   registerActiveRun,
+  takeQueuedMessages,
 } from "@/server/platform/agent/activeRuns";
 import {
   RunEndedError,
@@ -75,7 +86,7 @@ import {
 // eslint-disable-next-line boundaries/dependencies -- documented handoff exception
 import { runChat } from "@/server/procedures/registry/chat";
 import type { LoopEvent } from "@/shared/chatStream";
-import { RUN_MAX_MS } from "@/shared/runLimits";
+import { MAX_CONTINUATIONS, RUN_MAX_MS } from "@/shared/runLimits";
 import { isUserAbortError } from "@/shared/utils/abort";
 import { nowMs } from "@/shared/utils/now";
 
@@ -86,6 +97,9 @@ type RunUserMessageArgs = {
   say: Say<LoopEvent>;
   userMessage: string;
   attachmentIds?: string[];
+  // What an earlier run of the same message left to this one. `userMessage` is
+  // empty then: it's in the transcript already.
+  continuation?: Continuation;
   // The right panel's URL path when the user sent this — context for Hank,
   // carried through untouched.
   panelPath?: string;
@@ -103,7 +117,8 @@ type RunUserMessageArgs = {
 };
 
 // How long the notice about an abandoned run may take to save. The database
-// being unreachable is one of the things that wedges a run.
+// being unreachable is one of the things that wedges a run, and the request
+// has little time left by then.
 const NOTICE_WRITE_MS = 5_000;
 
 export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
@@ -122,17 +137,16 @@ export async function runUserMessage(args: RunUserMessageArgs): Promise<void> {
     // An abandoned run that comes back to life has nobody to talk to, and its
     // session may belong to a newer run: stop it at the first thing it says.
     if (abandoned) throw new DOMException("run abandoned", "AbortError");
-    watch.signOfLife();
     await args.say(event);
   };
   try {
-    const wedgedBy = await Promise.race([
-      performRun({ ...args, say }, runController, watch).then(() => null),
+    const outcome = await Promise.race([
+      performRun({ ...args, say }, runController, watch),
       watch.wedged,
     ]);
-    if (wedgedBy === null) return;
+    if (outcome !== "wedged") return;
     abandoned = true;
-    const err = new RunEndedError(wedgedBy);
+    const err = new RunEndedError();
     const sessionId = abandonRun(runController);
     if (sessionId) await saveNoticeInTime(sessionId, err);
     throw err;
@@ -161,7 +175,11 @@ async function performRun(
   runController: AbortController,
   watch: RunWatch,
 ): Promise<void> {
-  if (isServerKeyBudgetSpent(await loadServerKeyBudget(args.userId))) {
+  const { continuation } = args;
+  if (
+    !continuation &&
+    isServerKeyBudgetSpent(await loadServerKeyBudget(args.userId))
+  ) {
     await args.say({
       type: "error",
       code: "SERVER_KEY_BUDGET_SPENT",
@@ -195,7 +213,12 @@ async function performRun(
 
   // Register this run so /api/chat/stop can locate the AbortController and
   // so re-entry attempts hit the guard above. Always cleared in finally.
-  registerActiveRun(sessionId, args.userId, runController);
+  registerActiveRun(
+    sessionId,
+    args.userId,
+    runController,
+    continuation?.queued ?? [],
+  );
   // Spending up to the ceiling mid-run ends it as a Stop: what was said is
   // saved, and the client learns why from its end-of-turn refetch.
   const stopWatchingCeiling = watchServerKeyCeiling(args.userId, () =>
@@ -219,7 +242,8 @@ async function performRun(
     // Run-tree capture: every TokenUsage / SubAgentRun row anything in this run
     // writes is stamped with the runId (a tool dispatch layers its own message
     // and tool ids on top).
-    await withCaptureContext({ runId, signOfLife: watch.signOfLife }, () =>
+    const timesContinued = continuation?.timesContinued ?? 0;
+    const unfinished = await withCaptureContext({ runId }, () =>
       runChat({
         userId: args.userId,
         sessionId,
@@ -227,25 +251,39 @@ async function performRun(
         userMessage: args.userMessage,
         attachmentIds: args.attachmentIds ?? [],
         panelPath: args.panelPath,
+        unfinished: continuation?.unfinished,
+        mayContinue: timesContinued < MAX_CONTINUATIONS,
         timeZone: args.timeZone,
         signal: runController.signal,
         runId,
         trace: runTrace.trace,
         // When the watch will end this run however well it's going. Long
-        // fan-outs read it to stand down cleanly first.
+        // steps read it to stand down cleanly first.
         deadlineAt: nowMs() + RUN_MAX_MS,
       }),
     );
     // A run that unwound from the watch's abort didn't finish, however cleanly
     // it returned.
-    const endedBy = watch.endedBy();
-    if (endedBy) throw new RunEndedError(endedBy);
+    if (watch.ended()) throw new RunEndedError();
+    if (unfinished && runController.signal.aborted) {
+      // Stopped while it was standing down: what's left stays left.
+      await args.say({ type: "stopped" });
+    } else if (unfinished) {
+      await args.say({
+        type: "continues",
+        continuation: encodeContinuation({
+          unfinished,
+          timesContinued: timesContinued + 1,
+          queued: takeQueuedMessages(sessionId),
+        }),
+      });
+      return;
+    }
     await args.say({ type: "done" });
   } catch (thrown) {
     // What unwinds from the watch's abort looks like a Stop. It wasn't the
     // user's, so it gets the notice a failure gets.
-    const endedBy = watch.endedBy();
-    const err = endedBy ? new RunEndedError(endedBy) : thrown;
+    const err = watch.ended() ? new RunEndedError() : thrown;
     // A user Stop that reaches HERE came from the deterministic layer, which
     // re-throws it rather than degrading it: runSubAgent does, and so does
     // scrapeUrl (returning a failed scrape instead would read as "this board is

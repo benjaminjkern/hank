@@ -1341,13 +1341,22 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     // fallback aborted the fetch. Either way nothing waiting may go out on its
     // own (see returnQueuedMessagesToComposer).
     let stoppedByUser = false;
-    try {
-      const res = await fetch("/api/chat", {
+    // What the run that just ended left to do, as its `continues` event gave it.
+    // Null while the message's own run is going.
+    let continuation: string | null = null;
+    // Work that outlasts one run comes back over several, one request each. To
+    // the user it's one reply: this turn stays open until a run ends for good.
+    const requestRun = () =>
+      fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: trimmed,
-          attachmentIds: uploadedIds.length > 0 ? uploadedIds : undefined,
+          ...(continuation === null
+            ? {
+                message: trimmed,
+                attachmentIds: uploadedIds.length > 0 ? uploadedIds : undefined,
+              }
+            : { message: "", continuation }),
           // Send the browser's IANA zone so Hank logs event times (interviews,
           // calls) at the right instant instead of midnight UTC. Guarded for
           // non-browser/SSR; the server falls back to UTC if absent.
@@ -1364,8 +1373,17 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         }),
         signal: stopController.signal,
       });
+    // Reads one run to its end. False when nothing should follow it.
+    const readRun = async (): Promise<boolean> => {
+      const res = await requestRun();
+      const carryingOn = continuation !== null;
+      continuation = null;
       if (!res.ok || !res.body) {
-        appendAssistantText(set, assistantId, `\n\n[error: ${res.status}]`);
+        appendAssistantText(
+          set,
+          currentAssistantId,
+          `\n\n[error: ${res.status}]`,
+        );
         reportClientEvent({
           source: "chat_error",
           severity: "error",
@@ -1373,7 +1391,7 @@ export const useChatStore = create<State & Actions>((set, get) => ({
             "The user's message failed to start a reply — the server returned an error and they saw an error in the chat.",
           context: { code: String(res.status) },
         });
-        return;
+        return false;
       }
 
       // Track whether the stream ended cleanly. A normal turn ends with a
@@ -1392,12 +1410,14 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         // so a clean refusal isn't misread as a mid-stream disconnect.
         if (
           ev.type === "done" ||
+          ev.type === "continues" ||
           ev.type === "stopped" ||
           ev.type === "error"
         ) {
           sawTerminal = true;
         }
         if (ev.type === "stopped") stoppedByUser = true;
+        if (ev.type === "continues") continuation = ev.continuation;
         if (ev.type === "tool_use_start") {
           lastToolName = ev.name;
           // Freeze the board the moment a commit starts, whichever path
@@ -1426,6 +1446,10 @@ export const useChatStore = create<State & Actions>((set, get) => ({
           // instead so it fires once the in-flight turn ends (the widget stays
           // visible). For a typed message, restore the text to the composer.
           rejectedAlreadyStreaming = true;
+          // The message this work came from is long since saved, so there is
+          // nothing to take back: another run has the session, and the drain
+          // poll follows it.
+          if (carryingOn) continue;
           const isWidgetMarker = trimmed.startsWith("<!--widget-response:");
           set((s) => ({
             messages: s.messages.filter(
@@ -1468,6 +1492,11 @@ export const useChatStore = create<State & Actions>((set, get) => ({
           context: lastToolName ? { toolName: lastToolName } : undefined,
         });
       }
+      return continuation !== null;
+    };
+    try {
+      // eslint-disable-next-line no-await-in-loop -- each run picks up from where the last one ended
+      while (await readRun());
     } catch (err) {
       // Hard abort: server has already persisted the partial turn (with
       // stoppedByUser=true). Pull the canonical state instead of echoing
@@ -1476,6 +1505,10 @@ export const useChatStore = create<State & Actions>((set, get) => ({
         // Only Stop aborts this fetch (its fallback for a run that never sent
         // the terminal).
         stoppedByUser = true;
+        // Stop finds no run to end when it lands just before the server has
+        // opened one. That one is open by now, so ask again; the composer stays
+        // closed until this returns, so it can't reach a later message's run.
+        await fetch("/api/chat/stop", { method: "POST" }).catch(() => null);
         try {
           await get().refetchSession();
         } catch {
@@ -2316,6 +2349,14 @@ function applyEvent(
           m.id === assistantId ? { ...m, stoppedByUser: true } : m,
         ),
       }));
+      break;
+    case "continues":
+      // One run ended and the next is about to pick up. What this one changed is
+      // saved, so the panel catches up now. The chat doesn't refetch: the reply
+      // is still going, and send() refreshes it when the last run ends.
+      cancelPendingViewedStateRefresh();
+      void useChatStore.getState().refetchDashboard();
+      void useChatStore.getState().refreshViewedEntities();
       break;
     case "done":
       // End of agent turn. If the right panel changed during this turn and
