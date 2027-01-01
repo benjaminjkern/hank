@@ -11,14 +11,9 @@
 // company. Choosing one works that role. Entering its company instead would read
 // the whole board and run a normal round, which is what a company page is for,
 // not what "apply to my picks" asked.
-//
-// A board a search is still adding to can't be settled, however the commit was
-// asked for: most of what's on it so far is what the search has ruled out, and
-// settling would close all of that and leave the rest to land on a closed board.
 
 import { sayUiEvents, statusEvent, widgetEvent } from "@/server/contracts";
 import type { StepArgs, StepOutcome } from "@/server/contracts";
-import { getRunningJobSearch } from "@/server/entities/jobs/jobSearch";
 import { buildShowEvents } from "@/server/panels/showEvents";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runCommitShortlist } from "@/server/procedures/registry/commitShortlist";
@@ -28,13 +23,6 @@ import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
 export const runCommitJobSearch = procedure(
   "commit_job_search",
   async (args: StepArgs): Promise<StepOutcome> => {
-    if (await getRunningJobSearch(args.userId)) {
-      await args.say({
-        type: "text",
-        text: "I'm still adding to that board: the search isn't done yet. I'll leave a note here when it is, and we can settle it then.",
-      });
-      return {};
-    }
     const result = await runCommitShortlist({
       ...args,
       scope: SEARCH_SCOPE,

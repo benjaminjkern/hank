@@ -13,7 +13,7 @@ Everything about routing is two types in [contracts/entry.ts](../src/server/cont
 - **`Entry`** names a procedure to run and its arguments. Each kind is named for the procedure it enters — which, where Hank can queue it, is also his tool's name: `company_walkthrough`, `work_on_job`, `opportunity`, `find_companies`, `commit_discovery`, `find_jobs`, `commit_job_search`, `show_whats_next`, and `hank` (Hank takes the next turn, optionally opening on a synthetic `nudge` and `profileGaps`).
 - **`StepOutcome`** is how every step ends: `{ next?: Entry, ended?: Segment, stopped?: true }`. A `next` means "run this now"; no `next` means "the user has something to answer" and the message is over. `ended` is a **fact** about a write the step made (a company, a discovery round, or a role search finished — `Segment`) — it never routes anything. `stopped` means the user hit Stop.
 
-An Entry is **never persisted** ([background work](#background-work) isn't one that was: it has no `next` and can't route anything). A procedure that needs the user ends the message; their answer arrives as a new message and re-enters through an Entry, and every procedure re-derives its position from the database rather than from a step number. That's what keeps a queue from outliving its message: a queue that survives into the next one is a persisted state machine by another name.
+An Entry is **never persisted**. A procedure that needs the user ends the message; their answer arrives as a new message and re-enters through an Entry, and every procedure re-derives its position from the database rather than from a step number. That's what keeps a queue from outliving its message: a queue that survives into the next one is a persisted state machine by another name.
 
 Four things produce an Entry, and nothing else does:
 
@@ -63,7 +63,7 @@ Deterministic work runs only when something explicitly names it: a click, a hand
 | [`work_on_job`](../src/server/tools/registry/workOnJob.ts) | `work_on_job`, for a role the user **named** — the prose counterpart to a `next_job_picker` pick. Both go through [`promoteJobForWork`](../src/server/entities/jobs/setJobAside.ts). |
 | [`find_companies`](../src/server/tools/registry/findCompanies.ts) | `find_companies`, which searches and opens the discovery panel. |
 | [`commit_discovery`](../src/server/tools/registry/commitDiscovery.ts) | `commit_discovery` — adds every still-checked company, records the unchecked ones. |
-| [`find_jobs`](../src/server/tools/registry/findJobs.ts) | `find_jobs`, which checks the profile says enough and starts the search [in the background](#background-work). The message ends there; the search leaves a note with a link to its board. |
+| [`find_jobs`](../src/server/tools/registry/findJobs.ts) | `find_jobs`, which searches company job boards for roles and opens the role search's board. |
 | [`commit_job_search`](../src/server/tools/registry/commitJobSearch.ts) | `commit_job_search` — settles the role search's board and adds the companies behind the picks; then the `just_added_picker` card of those picks. |
 | [`commit_profile`](../src/server/tools/registry/commitProfile.ts) | `show_whats_next` when the profile check passes — or the search Hank named in `next` (`find_jobs` for a user who came asking for roles, `find_companies` for one who came asking for company ideas). Nothing when it fails. |
 | [`scrape_jobs_for_company`](../src/server/tools/registry/scrapeJobsForCompany.ts) | `company_walkthrough` after the scrape, which scans + shortlists the new survivors. |
@@ -73,8 +73,6 @@ Deterministic work runs only when something explicitly names it: a click, a hand
 **Mutations are deliberately NOT handoffs, and move nothing.** `mark_job_applied` / `close_job` / `defer_job` and the company set-asides (`close_company` / `pause_company` / `block_company` / `caught_up_company`) do their one write and stop; the set-asides report `ended: "company"` and drop the panel to the dashboard. A handoff ENDS Hank's turn — right for entering a sequence, wrong for a mutation: it would cut his reply off and cap "pause these six" at one company. Moving on is Hank's separate call: hand off to what the user named ("done with Stripe, let's do Mistral" → `close_company` then `company_walkthrough`), or `show_whats_next` if they named nothing. A set-aside never puts the chooser up on its own: a chooser on top of "let's do Mistral" overrides the direction the user just gave.
 
 **Every widget answer has a tool.** The client hides a widget once the user types, and Hank answers the text — so anything a click can do, a tool must be able to do too, or typing "yes, bring it back" dead-ends. Each answer file in [widgets/registry/](../src/server/widgets/registry/) names its typed equivalent.
-
-**Work may outlive the message it was named in.** A role search is still named by a click or by `find_jobs`; it just isn't over when the message is. That doesn't loosen the rule, because of what background work isn't allowed to do: see [Background work](#background-work).
 
 **Relay, don't hide.** The flip side: deterministic work that *does* run must not change state behind Hank's back. Two mechanisms. (1) **Compaction-summary re-injection** — `runCompactSession` truncates the transcript and writes `ChatSession.summary`; `loadSessionMessages` re-injects that summary at the head of context whenever a cutoff dropped messages, and `search_chat_history` finds the dropped messages themselves ([memory.md → Session + admin](memory.md#session--admin)). (2) **`pipeline_activity` blocks** — a Hank-**only** note channel for otherwise-silent bookkeeping (the wrap-up's consolidation + compaction, `runCommitProfile`'s compaction). Persisted as a lone block on an assistant row; the **client drops it**, while replay renders it as a system note prefixed "Between turns (automatic bookkeeping — the user did NOT see this…)".
 
@@ -152,41 +150,6 @@ So for anything new that talks to chat: **say the event and stop.** Don't write 
 
 The user's own message follows the same rule from the other end: [`openUserTurn`](../src/server/procedures/registry/chat/openUserTurn.ts) is the first thing `runChat` does, ahead of every fallible step. Written any later, a failure in between deleted what the user typed off their screen — they'd be left looking at an error row for a message that no longer existed.
 
-## Background work
-
-**Background work never takes the floor.** It saves its results where they belong and leaves one note in the chat. It does not move the panel, put up a widget, start another step, or make Hank speak. Whatever it was for, the user picks up when they want to.
-
-That one rule is what lets it live beside the two above. *Nothing runs that wasn't named*: a click or a handoff tool named it, and all that changed is that it outlives the message. *An `Entry` is never persisted*: a background run's row says what to do and how it's going, and has nowhere to say what comes next, so it's not a queue that survived its message. If something you want to move to the background has to ask the user a question or lead into another step, it isn't background work; split off the part that is.
-
-Only the role search runs this way today.
-
-**The pieces:**
-
-| Where | What |
-| --- | --- |
-| [`BackgroundRun`](../prisma/schema.prisma) | One row per run: its kind and input, its label and latest progress line, its status, its lease, and the note it left. |
-| [`platform/runs/backgroundRun.ts`](../src/server/platform/runs/backgroundRun.ts) | How a run lives and dies. Knows no kind by name. |
-| [`procedures/lib/backgroundRuns.ts`](../src/server/procedures/lib/backgroundRuns.ts) | The kinds there are, and `startBackgroundRun` / `stopBackgroundRun` / `resumeLapsedBackgroundRuns` bound to them. |
-| [`procedures/lib/backgroundSay.ts`](../src/server/procedures/lib/backgroundSay.ts) | The `say` a procedure gets in the background: a status line becomes the run's progress, text goes in the note, a panel move is dropped, a widget throws. |
-| [`agent/session/deliverBackgroundNotes.ts`](../src/server/agent/session/deliverBackgroundNotes.ts) | Writes finished runs' notes into the transcript. |
-
-**A run of its own.** It has its own `runId`, trace, `AbortController` and 10-minute limit, and takes only who and where (`userId`, `sessionId`, `timeZone`) from the chat run that started it. So Stop on the chat doesn't reach it, its spending is filed under its own id, and `/admin/runs` lists it as its own run with no user message. It watches the [spend ceiling](cost.md#per-account-budget-on-the-server-key) as a chat run does. A user has at most one run of a kind going, which a unique key decides (`runningKey`), not a check; asking for a second gets told about the first.
-
-**One note, and only between chat runs.** A note that landed inside a chat run could sit below the user's message, leaving Hank nothing to answer, or split a tool call from its result. So a run that finishes while the chat is busy leaves its note on its row, and it's written by whichever comes first:
-- the run itself, when it ends and finds the chat idle (`deliverBackgroundNotesIfIdle` → [`writeBetweenRuns`](../src/server/platform/agent/activeRuns.ts));
-- [`runUserMessage`](../src/server/agent/runtime/runUserMessage.ts), before its first row, and again before every terminal `done`, which is when the client reloads the chat;
-- the schedule below, for one nothing has written since.
-
-A chat run that starts while a note is being written waits for it (`betweenRunWritesDone`), so the note is wholly above the user's message. Claiming a note and writing it are one transaction, so it lands once however many of these ask.
-
-**However it ends, it says so.** Finished: the prose the procedure said, and a link chip. Stopped, out of free usage, or broken: the kind's `describeEnd`. A failure also carries a `run_error` block, the same expandable row a failed chat run leaves.
-
-**It survives a deploy.** The process running it renews a 60-second lease on the row every 20 seconds. Every minute each server looks for lapsed ones ([`backgroundRunSchedule.ts`](../src/server/procedures/lib/backgroundRunSchedule.ts), registered in [instrumentation.ts](../src/instrumentation.ts), production only) and takes them over with one conditional update, so one server wins. It's a lease and not a sweep at startup because a deploy has the old server and the new one up together. Every write a run makes to its row is conditional on its own `runId`, so a server that lost a run finds out at its next heartbeat, stops, and writes nothing more. A kind's body is therefore entered again with the same input and has to work out from the database how far it got. After three attempts a run ends as failed: work that keeps dying with its server may be what's killing it.
-
-**Hank knows it's going, and not what it found.** While something runs, a note after the conversation says what it is and what it was last doing ([`backgroundRunsContext.ts`](../src/server/agent/hank/backgroundRunsContext.ts)), with the rule that there are no results until the note is in the chat. That note is how he hears it finished, the same way the user does.
-
-**In-memory state is shared across the server's bundles.** `next build` compiles [instrumentation.ts](../src/instrumentation.ts) apart from the routes, so a module imported from both exists twice in one process, each with its own variables. Anything the two sides must agree on (which chats are busy, which runs are here, an account's running spend) is held through [`processSingleton`](../src/server/platform/processSingleton.ts).
-
 ## Messages sent while Hank works
 
 The composer stays live during a run, and what the user sends then doesn't wait for the run to end: it's put in front of Hank **at his next step**, the way Claude Code folds a queued message into the conversation between tool calls.
@@ -229,8 +192,7 @@ A **procedure** ([procedures/registry/](../src/server/procedures/registry/), one
 | `enrichCompanies/` | worker pool over the per-company chain (`enrichOne`: hunt `companyBasicInfo` → `readHuntedBoard` → `commitHuntedUrl` → `runVerifyCompanyLogo`). Identity only — the board is read once to prove it reads, but no roles are pulled in, nothing is prescanned, and no working status is written. `runChecklistAdd` = create stubs → this batch | `enrich_companies` | the discovery commit, company-walkthrough step 0a |
 | `scrapeJobsForCompany.ts` | gate → scrape + upsert + closure detection → prescan the delta → status | `scrape_jobs_for_company` | company-walkthrough stale-board refresh |
 | `findCompanies/` | load profile + résumé + watchlist → `findCompanies` sub-agent → candidates on the discovery panel | `find_companies`, `commit_profile` with `next: find_companies` (queue it) | — |
-| `findJobs.ts` | profile gate (search bar) → `JobSearch` row → start `jobSearch/` in the background, or say which search is already going | `find_jobs`, `commit_profile` with `next: find_jobs` (queue it) | — |
-| `jobSearch/` | The search itself, run [in the background](#background-work): rounds of `jobSearchTerms` → `searchJobPostings` → resolve + confirm postings (`runSearchRound`) → `runScan` on the search's scope, until enough survive → look up the companies behind the survivors (`runEnrichCompanies`) → `runShortlist` on the search's scope ([flows.md → Role search](flows.md#role-search--find_jobs)) | — | `findJobs.ts`, and the every-minute schedule when its server went away |
+| `findJobs/` | profile gate (search bar) → `JobSearch` row → rounds of `jobSearchTerms` → `searchJobPostings` → resolve + confirm postings (`runSearchRound`) → `runScan` on the search's scope, until enough survive → look up the companies behind the survivors (`runEnrichCompanies`) → `runShortlist` on the search's scope ([flows.md → Role search](flows.md#role-search--find_jobs)) | `find_jobs`, `commit_profile` with `next: find_jobs` (queue it) | — |
 | `commitJobSearch.ts` | `runCommitShortlist` on the search's scope (settle the board, add the companies behind the picks, enrich any the search hadn't looked up) → dashboard → the `just_added_picker` card of the picks (`show_whats_next` when nothing was picked), reporting `ended: "job_search"` | `commit_job_search` (queues it) | the search board's settle button |
 | `commitDiscovery.ts` | add the checked companies (`runChecklistAdd`), record the passes, put up the `just_added_picker` card of what was added | `commit_discovery` (queues it) | the panel's "Looks good" |
 | `whatsNext.ts` | rung-0 profile gate (`runProfileEnrichmentGate`, search bar) → the pure section loads; `runShowWhatsNext` renders it | `show_whats_next` (queues it) | finished walkthroughs, empty sends |
@@ -264,7 +226,7 @@ Every sub-agent is a [`SubAgentDef`](../src/server/subagents/lib/types.ts) run b
 | `applicationCriticSubAgent` | `deepseek-v4-pro` | `draftApplication/critiqueAndRevise` | Post-draft recruiter-lens review. See [flows.md](flows.md#post-draft-review-critique-and-revise-loop) |
 | `companyBasicInfoSubAgent` | `deepseek-flash` | `enrichCompanies/` | Find canonical careers URL + name + description |
 | `findCompaniesSubAgent` | `deepseek-flash` | `find_companies` | Grow-the-watchlist candidates from thesis + resume + watchlist signal + optional `direction` |
-| `jobSearchTermsSubAgent` | `deepseek-flash` | `runJobSearch` | Profile + direction → job titles and location phrases to search, past the titles this run already tried |
+| `jobSearchTermsSubAgent` | `deepseek-flash` | `runFindJobs` | Profile + direction → job titles and location phrases to search, past the titles this run already tried |
 | `searchJobPostingsSubAgent` | `deepseek-flash` | `runSearchRound` | Relays prebuilt `site:` queries to the hosted web search; the postings are read from the search results, never from its reply |
 | `memoryConsolidationSubAgent` | `deepseek-v4-pro` | `runConsolidateSessionMemory` | Push transcript facts into memory paths (returns writes; the caller applies them) |
 | `compactSummarySubAgent` | `deepseek-flash` | `runCompactSession` | Condense the about-to-be-truncated slice into the running summary |

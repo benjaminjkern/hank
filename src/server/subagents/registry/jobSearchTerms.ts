@@ -3,7 +3,7 @@
 // that role under, and where.
 //
 // The caller turns these into `site:` queries on the boards the readers know
-// (procedures/registry/jobSearch/), so a title here is matched against posting
+// (procedures/registry/findJobs/), so a title here is matched against posting
 // titles by a search engine. That is the whole reason this is a model call
 // rather than a copy of the user's words: "something in security, entry level"
 // is not a title anyone posts, and "SOC Analyst" / "Security Analyst" /

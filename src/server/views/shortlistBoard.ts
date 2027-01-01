@@ -20,7 +20,6 @@ import {
   STANCE_WORDS,
   type PlaceableRow,
 } from "@/server/entities/jobs/boardStance";
-import { getRunningJobSearch } from "@/server/entities/jobs/jobSearch";
 import {
   boardScopeWhere,
   isStanceable,
@@ -98,8 +97,6 @@ export async function loadShortlistBoard(
       : null;
   if (scope.kind === "company" && !company) return null;
 
-  const loadRunningSearch =
-    scope.kind === "search" ? getRunningJobSearch(userId) : null;
   const rows = await prisma.jobInteraction.findMany({
     // Considered roles, plus this round's closes. Skipping the decided tail in
     // the QUERY keeps a long-worked company cheap to load (a board showing 30
@@ -256,7 +253,6 @@ export async function loadShortlistBoard(
 
   return {
     scope: boardScope,
-    searching: (await loadRunningSearch) !== null,
     open,
     pendingCount,
     openThreadCount: 0,
@@ -289,7 +285,7 @@ export function renderShortlistBoardText(
   opts?: { full?: boolean },
 ): string {
   const lines: string[] = [
-    `Shortlist board — ${boardTitle(board)}${board.searching ? " (a role search is still adding to this one, so it can't be settled yet and what's here isn't the result)" : board.open ? " (negotiation open)" : ""}:`,
+    `Shortlist board — ${boardTitle(board)}${board.open ? " (negotiation open)" : ""}:`,
   ];
   for (const { tier, rows } of board.tiers) {
     const label = TIER_LABELS[tier];

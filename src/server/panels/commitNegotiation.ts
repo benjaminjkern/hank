@@ -74,7 +74,7 @@ async function settle(
       ? companyScope(submission.companyId)
       : SEARCH_SCOPE;
   const board = await loadShortlistBoard(ctx.userId, scope);
-  if (!board || board.searching || !settled(board)) return null;
+  if (!board || !settled(board)) return null;
   // The search's commit owns its write, exactly as when Hank queues it — the
   // watchlist adds and their lookups belong to the settle, not to this press.
   if (board.scope.kind === "search") return { kind: "commit_job_search" };

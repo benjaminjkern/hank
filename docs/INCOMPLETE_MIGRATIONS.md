@@ -21,6 +21,11 @@ These are refactors where the code moved but the rows didn't. Each is a "lazy ba
 - Draft usage tracking is gone entirely — the `*UsedAt` columns that replaced this event were themselves dropped in `20260729120000_drop_draft_used_at`. The events remain and nothing reads them.
 - **Remaining:** decide delete-vs-keep-as-history. If keep, this moves to section C (accepted history) and stops being a migration. If delete: remove the 485 rows → drop the enum value → remove from [schema.prisma:471](../prisma/schema.prisma#L471).
 
+### A5. `BackgroundRun` + `JobSearch.readCount` / `roundCount` — in the schema, nothing reads or writes them
+
+- `20261230120000_background_runs` is applied to prod, but the code that uses it was taken back out: it ran a role search after the chat's reply had ended, and the host can pause a server as soon as the reply does. The table and columns are kept because that feature is being reworked on the same schema. 0 `BackgroundRun` rows.
+- **Remaining:** land the reworked background search, which uses all three; or, if it's dropped, a migration removing them.
+
 ---
 
 ## B. Chat-history compat readers — mostly legitimate, but audit them

@@ -28,8 +28,7 @@ const Body = styled.p`
 const REFUSALS = {
   not_found: "This account is already gone.",
   is_admin: "Admin accounts can't be deleted here.",
-  run_active:
-    "Hank is still working on something for you. Try again once he's done, or stop him first.",
+  run_active: "Hank is in the middle of a reply. Try again once he's done.",
 };
 
 export function DeleteAccount({

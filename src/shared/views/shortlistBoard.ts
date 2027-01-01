@@ -73,8 +73,5 @@ export type ShortlistBoardScope =
 
 export type ShortlistBoardView = NegotiationState & {
   scope: ShortlistBoardScope;
-  // A role search is still adding to this board, so it can be marked up but not
-  // settled. Always false on a company's.
-  searching: boolean;
   tiers: ShortlistBoardTierRows[];
 };

@@ -278,7 +278,7 @@ function BudgetInput({
 const DELETE_REFUSALS = {
   not_found: "That account is already gone.",
   is_admin: "Remove their admin role first.",
-  run_active: "Hank is still working for them — try again in a few minutes.",
+  run_active: "Hank is mid-reply for them — try again in a minute.",
 };
 
 function UserRow({

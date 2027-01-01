@@ -12,10 +12,7 @@
 //     here until the run is between steps and takes it — see takeQueuedMessages)
 //   - GET /api/session (`runActive`, so a client with no live stream can tell a
 //     run is still draining)
-//   - whatever adds to a chat while nothing is running in it (a background run's
-//     note), which has to know nothing is — see writeBetweenRuns
 
-import { processSingleton } from "@/server/platform/processSingleton";
 import { newRunTreeId } from "@/server/platform/runs/ids";
 
 // A message the user sent while their run was still going. The run writes it
@@ -41,16 +38,7 @@ type ActiveRun = {
   queued: QueuedMessage[];
 };
 
-const activeRuns = processSingleton(
-  "activeRuns",
-  () => new Map<string, ActiveRun>(),
-);
-
-// Writes in progress to a chat no run was holding when they began, by session.
-const writesBetweenRuns = processSingleton(
-  "writesBetweenRuns",
-  () => new Map<string, Promise<void>>(),
-);
+const activeRuns = new Map<string, ActiveRun>();
 
 export function registerActiveRun(
   sessionId: string,
@@ -168,38 +156,4 @@ export function claimSessionForNewRun(sessionId: string): boolean {
   if (!run.controller.signal.aborted) return false;
   activeRuns.delete(sessionId);
   return true;
-}
-
-// Add to a chat's transcript from outside any run. False, writing nothing, when
-// a run holds the session: a row landing between a run's own rows can leave Hank
-// with nothing to answer, or split a tool call from its result.
-//
-// The write is on record before this returns to the event loop, and a run that
-// starts meanwhile waits for it (betweenRunWritesDone), so the row is either
-// wholly before that run or not written here at all.
-export async function writeBetweenRuns(
-  sessionId: string,
-  write: () => Promise<unknown>,
-): Promise<boolean> {
-  if (activeRuns.has(sessionId)) return false;
-  const before = writesBetweenRuns.get(sessionId) ?? Promise.resolve();
-  const writing = before.then(write);
-  const settled = writing.then(
-    () => {},
-    () => {},
-  );
-  writesBetweenRuns.set(sessionId, settled);
-  try {
-    await writing;
-    return true;
-  } finally {
-    if (writesBetweenRuns.get(sessionId) === settled) {
-      writesBetweenRuns.delete(sessionId);
-    }
-  }
-}
-
-// Awaited by a run once it holds the session, before it reads or writes a row.
-export async function betweenRunWritesDone(sessionId: string): Promise<void> {
-  await writesBetweenRuns.get(sessionId);
 }

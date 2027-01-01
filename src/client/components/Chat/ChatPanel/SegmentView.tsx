@@ -1,9 +1,8 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import styled, { css } from "styled-components";
+import styled from "styled-components";
 
 import type { Segment } from "@/client/chatStore";
-import { spinnerRing } from "@/client/components/ui/spinnerRing";
 import { splitFocusRefTokens } from "@/shared/focusRefToken";
 import type { FocusRefTokenPiece } from "@/shared/focusRefToken";
 import { splitJobRefTokens } from "@/shared/jobRefToken";
@@ -46,20 +45,34 @@ const StatusLine = styled.div<{ $running: boolean }>`
     box-sizing: border-box;
     width: 10px;
     height: 10px;
-    ${({ $running }) =>
+    ${({ $running, theme }) =>
       $running
-        ? css`
-            content: "";
-            ${spinnerRing}
-          `
-        : css`
-            content: "✓";
-            font-size: 11px;
-            font-weight: 700;
-            line-height: 10px;
-            text-align: center;
-            color: ${({ theme }) => theme.colors.accent};
-          `}
+        ? `
+    content: "";
+    border: 1.5px solid ${tint(theme.colors.accent, 30)};
+    border-top-color: ${theme.colors.accent};
+    border-radius: 50%;
+    animation: statusLineSpin 0.8s linear infinite;
+  `
+        : `
+    content: "✓";
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 10px;
+    text-align: center;
+    color: ${theme.colors.accent};
+  `}
+  }
+  @keyframes statusLineSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  /* Still reads as running when it holds still: a ring, not a check. */
+  @media (prefers-reduced-motion: reduce) {
+    &::before {
+      animation: none;
+    }
   }
 `;
 
@@ -90,9 +103,9 @@ export function SegmentView({
           p.kind === "focus-ref" ? (
             <FocusRefChip
               key={i}
-              {...("id" in p
-                ? { refKind: p.refKind, id: p.id }
-                : { refKind: p.refKind })}
+              {...(p.refKind === "discovery"
+                ? { refKind: p.refKind }
+                : { refKind: p.refKind, id: p.id })}
               label={p.label}
             />
           ) : (
@@ -131,9 +144,9 @@ export function SegmentView({
     ) : (
       <FocusRefChip
         key={p.key}
-        {...("id" in p
-          ? { refKind: p.refKind, id: p.id }
-          : { refKind: p.refKind })}
+        {...(p.refKind === "discovery"
+          ? { refKind: p.refKind }
+          : { refKind: p.refKind, id: p.id })}
         label={p.label}
       />
     );

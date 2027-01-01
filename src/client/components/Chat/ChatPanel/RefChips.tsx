@@ -3,7 +3,6 @@ import styled from "styled-components";
 import { pressable } from "@/client/components/ui/interaction";
 import type { PanelTarget } from "@/client/panelCache";
 import { panelLink } from "@/client/panelLink";
-import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
 import { tint } from "@/shared/theme";
 
 // Inline chip for a `<job-ref/>` token — clicking opens the job-detail view
@@ -50,12 +49,10 @@ export function JobRefChip({ jobId, label }: { jobId: string; label: string }) {
 //
 // This is the doorway BACK to a surface the user has navigated away from, which
 // is why the discovery list — reachable no other way, since it hangs off no
-// entity and lives in no menu — announces itself with one. The role search's
-// board is the same, and more so: it's built while the user is elsewhere, and
-// the link in its note is how they first get to it.
+// entity and lives in no menu — announces itself with one.
 type FocusRefChipProps = { label: string } & (
   | { refKind: "company" | "job" | "opportunity"; id: string }
-  | { refKind: "discovery" | "job_search" }
+  | { refKind: "discovery" }
 );
 
 export function FocusRefChip(props: FocusRefChipProps) {
@@ -75,8 +72,6 @@ function focusRefTarget(props: FocusRefChipProps): PanelTarget {
   switch (props.refKind) {
     case "discovery":
       return { mode: "discovery" };
-    case "job_search":
-      return { mode: "shortlist-board", scope: SEARCH_SCOPE };
     case "company":
       return { mode: "company-context", companyId: props.id };
     case "job":

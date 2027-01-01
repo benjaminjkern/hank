@@ -1,6 +1,6 @@
 // Search for open roles without picking companies first, and put what fits on
-// the role search's shortlist board. Runs in the background: find_jobs starts it
-// and the user keeps the chat (backgroundKind.ts is how its words come back).
+// the role search's shortlist board. Entered by `find_jobs` — Hank's tool;
+// `direction` is what the user asked for.
 //
 //   terms → search the job boards → confirm each posting is still listed →
 //   save the new ones on the search's board → pass on the obvious no's from
@@ -21,17 +21,15 @@
 // roles the user picks. The ones they hold stay on the search's board, and the
 // next search ranks them again beside what it finds.
 //
-// How far it got is on its JobSearch row, a round at a time, and everything it
-// found is in the database. So entering it again with the same id carries on
-// from the last round it finished (a server that went away mid-search), and a
-// search that ran out of time leaves its unread roles for the next one, which
-// reads them before it searches again.
+// A run that hits the time limit stops with what it has. Everything it did is
+// in the database, so the next search reads the leftover roles before it
+// searches again.
 
 import { statusEvent } from "@/server/contracts";
-import type { StepArgs } from "@/server/contracts";
+import type { StepArgs, StepOutcome } from "@/server/contracts";
 import { prisma } from "@/server/db/prisma";
 import {
-  loadJobSearchPosition,
+  createJobSearch,
   recordJobSearchRound,
 } from "@/server/entities/jobs/jobSearch";
 import {
@@ -41,6 +39,7 @@ import {
 import { JobInteractionStatus } from "@/server/generated/prisma/client";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runPreScan } from "@/server/procedures/registry/preScan";
+import { runProfileEnrichmentGate } from "@/server/procedures/registry/profileEnrichmentGate";
 import { runScan } from "@/server/procedures/registry/scan";
 import { runShortlist } from "@/server/procedures/registry/shortlist";
 import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
@@ -69,27 +68,52 @@ const MAX_ROUNDS = 4;
 // confirming take half a minute, and the full read wants the rest.
 const ROUND_BUDGET_MS = 120_000;
 
-export const runJobSearch = procedure(
-  "job_search",
-  async (
-    args: StepArgs & { jobSearchId: string; direction: string },
-  ): Promise<{ hasBoard: boolean }> => {
-    const { jobSearchId } = args;
-    await args.say(statusEvent("Working out what to search for…"));
-    const position = await loadJobSearchPosition(jobSearchId);
-    const searchedTitles = [...position.titles];
+// Said when the profile can't yet judge a role against: Hank asks for what's
+// missing, then searches.
+const PROFILE_GAP_NUDGE =
+  "(The user asked to search for roles, but their profile doesn't say enough yet to judge a role against — what they're after, where, and their floor. Ask for what's missing in one message and write it down. Then, if you're still setting up their profile, call commit_profile with what they asked for as the direction — the search starts when it passes; otherwise call find_jobs again.)";
+
+export const runFindJobs = procedure(
+  "find_jobs",
+  async (args: StepArgs & { direction: string }): Promise<StepOutcome> => {
+    // The search bar: roles get judged against what they're looking for.
+    const verdict = await runProfileEnrichmentGate({ ...args, bar: "search" });
+    if (!verdict.ready) {
+      return {
+        next: {
+          kind: "hank",
+          nudge: PROFILE_GAP_NUDGE,
+          profileGaps: {
+            missing: verdict.missing,
+            suggestedProbes: verdict.suggestedProbes,
+          },
+        },
+      };
+    }
+
+    const jobSearchId = await createJobSearch({
+      userId: args.userId,
+      sessionId: args.sessionId,
+      direction: args.direction,
+    });
+    await args.say(
+      statusEvent(
+        "Searching company job boards for you. This takes a couple of minutes: I check every posting is still open, then read the promising ones in full.",
+      ),
+    );
+
+    const searchedTitles: string[] = [];
     let pendingTitles: string[] = [];
     let locations: string[] = [];
     const seenPostings = new Set<string>();
-    let reads = position.readCount;
-    let matched = position.matchedCount;
-    let found = position.liveCount;
+    let reads = 0;
+    let matched = 0;
+    let found = 0;
     let searchFailed = false;
 
     /* eslint-disable no-await-in-loop -- each round searches past the titles the
        last one ran and reads within what the last one left of the budget */
-    for (let round = position.roundCount; round < MAX_ROUNDS; round++) {
-      args.signal?.throwIfAborted();
+    for (let round = 0; round < MAX_ROUNDS; round++) {
       if (matched >= TARGET_MATCHES || reads >= MAX_FULL_READS) break;
       if (args.deadlineAt && args.deadlineAt - nowMs() < ROUND_BUDGET_MS) {
         break;
@@ -160,11 +184,7 @@ export const runJobSearch = procedure(
         scope: SEARCH_SCOPE,
         limit: MAX_FULL_READS - reads,
       });
-      // Stopped partway through the reads: the round isn't finished, so it isn't
-      // recorded as one.
-      args.signal?.throwIfAborted();
-      const readCount = scan.matched + scan.skipped + scan.errors;
-      reads += readCount;
+      reads += scan.matched + scan.skipped + scan.errors;
       matched += scan.matched;
       await recordJobSearchRound(jobSearchId, {
         titles,
@@ -172,7 +192,6 @@ export const runJobSearch = procedure(
         postingCount: result.postingCount,
         liveCount: result.liveCount,
         matchedCount: scan.matched,
-        readCount,
       });
       if (scan.rateLimited || scan.timedOut) break;
       if (matched > 0 && matched < TARGET_MATCHES && round + 1 < MAX_ROUNDS) {
@@ -184,11 +203,10 @@ export const runJobSearch = procedure(
       }
     }
     /* eslint-enable no-await-in-loop */
-    args.signal?.throwIfAborted();
 
     // Something to rank, or a board already open (an earlier search's, or the
     // passes this one's read made): the ranker and the board take it from here.
-    const [scanned, onBoard, foundByThisSearch] = await Promise.all([
+    const [scanned, onBoard] = await Promise.all([
       prisma.jobInteraction.count({
         where: {
           userId: args.userId,
@@ -203,34 +221,17 @@ export const runJobSearch = procedure(
           ...onBoardWhere(),
         },
       }),
-      prisma.jobInteraction.count({
-        where: { userId: args.userId, jobSearchId },
-      }),
     ]);
-    // An open board this search had no part in. Said apart from the board's own
-    // introduction, which would credit this search with what's on it.
-    if (scanned === 0 && onBoard > 0 && foundByThisSearch === 0) {
-      await args.say({
-        type: "text",
-        text: describeNothingFound({ searchedTitles, found, searchFailed }),
-      });
-      await args.say({
-        type: "text",
-        text: "The board from your last search is still open, just as it was.",
-      });
-      return { hasBoard: true };
-    }
     if (scanned > 0 || onBoard > 0) {
       // A new ranking takes in what earlier searches held, so drop the ones
       // that came down first.
       const cameDown = scanned > 0 ? await recheckHeldRoles(args) : 0;
       if (cameDown > 0) {
-        // Text rather than a status line: roles the user was holding are gone
-        // from the board, and the note is where they find out why.
-        await args.say({
-          type: "text",
-          text: `${cameDown} role${cameDown === 1 ? "" : "s"} waiting in your role search ${cameDown === 1 ? "has" : "have"} come down since you last looked.`,
-        });
+        await args.say(
+          statusEvent(
+            `${cameDown} role${cameDown === 1 ? "" : "s"} waiting in your role search ${cameDown === 1 ? "has" : "have"} come down since you last looked.`,
+          ),
+        );
       }
       // After the recheck, so a company whose only role just came down isn't
       // looked up for nothing.
@@ -251,14 +252,14 @@ export const runJobSearch = procedure(
         scope: SEARCH_SCOPE,
         direction: args.direction,
       });
-      return { hasBoard: true };
+      return {};
     }
 
     await args.say({
       type: "text",
       text: describeNothingFound({ searchedTitles, found, searchFailed }),
     });
-    return { hasBoard: false };
+    return {};
   },
 );
 

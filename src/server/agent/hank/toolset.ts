@@ -80,7 +80,6 @@ import { showJobSearchTool } from "@/server/tools/registry/showJobSearch";
 import { showOpportunityTool } from "@/server/tools/registry/showOpportunity";
 import { showShortlistBoardTool } from "@/server/tools/registry/showShortlistBoard";
 import { showWhatsNextTool } from "@/server/tools/registry/showWhatsNext";
-import { stopJobSearchTool } from "@/server/tools/registry/stopJobSearch";
 import { untrackCompanyTool } from "@/server/tools/registry/untrackCompany";
 import { untrackJobTool } from "@/server/tools/registry/untrackJob";
 import { updateCompanyTool } from "@/server/tools/registry/updateCompany";
@@ -127,13 +126,11 @@ const HANK_TOOLS: AnyToolDef[] = [
   // direction; web search available) and puts a checklist of candidates on
   // screen. For companies the user NAMED, Hank uses create_companies instead.
   findCompaniesTool as AnyToolDef,
-  // Search for ROLES without picking companies first: starts the role search in
-  // the background, which reads the hits in full and puts what fits on the
-  // search's own shortlist board. stop_job_search ends one early (a mutation,
-  // not a handoff); show_job_search re-shows the board; commit_job_search
+  // Search for ROLES without picking companies first: hands off to the role
+  // search, which reads the hits in full and puts what fits on the search's own
+  // shortlist board. show_job_search re-shows that board; commit_job_search
   // settles it, which is when the picked roles' companies join the watchlist.
   findJobsTool as AnyToolDef,
-  stopJobSearchTool as AnyToolDef,
   showJobSearchTool as AnyToolDef,
   commitJobSearchTool as AnyToolDef,
   // Hand back so the "what's next" chooser comes up. handoff with no target:

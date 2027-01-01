@@ -1,8 +1,6 @@
 // Put a shortlist board on screen: the company walkthrough's Step 2, and the
-// last step of a role search (jobSearch/). A board is one company's roles or the
-// search's (BoardScope); everything below is the same for both but the words. A
-// search runs in the background, so its board isn't on the panel when these are
-// read: its words never say where on screen to look, and it adds the link.
+// last step of a role search (findJobs). A board is one company's roles or the
+// search's (BoardScope); everything below is the same for both but the words.
 //
 // The board is a persisted negotiation over JobInteraction stance columns: the
 // seed writes one stance per pool row, the user edits from the panel, Hank
@@ -52,7 +50,6 @@ export type ShortlistArgs = RunContext & {
 };
 
 function describeSeed(
-  scope: BoardScope,
   proposalNote: string | null,
   counts: BoardCounts,
   // Set when the ranker merged late arrivals into a board already on the
@@ -61,7 +58,6 @@ function describeSeed(
   mergedCount?: number,
 ): string {
   const parts: string[] = [];
-  if (scope.kind === "search") parts.push("Your role search is done.");
   if (mergedCount) {
     parts.push(
       mergedCount === 1
@@ -75,10 +71,8 @@ function describeSeed(
     ...(counts.borderline > 0 ? [`${counts.borderline} worth a look`] : []),
     ...(counts.closing > 0 ? [`${counts.closing} I'd pass on`] : []),
   ];
-  const board =
-    scope.kind === "search" ? "The board" : "The board on the right";
   parts.push(
-    `${board} has every role with where I landed and why — ${pieces.join(", ")}. Change anything you disagree with (or tell me and I'll move it), and when it looks right I'll lock it in.`,
+    `The board on the right has every role with where I landed and why — ${pieces.join(", ")}. Change anything you disagree with (or tell me and I'll move it), and when it looks right I'll lock it in.`,
   );
   return parts.join("\n\n");
 }
@@ -125,7 +119,7 @@ function describeNothingPicked(
         : `Nothing's closed yet. If I've got one wrong, mark it and I'll pull it back. Settling closes the passes and keeps the held ${kept === 1 ? "one" : "ones"} — then it's your call to work one of those or mark ${scope.companyName} caught up.`;
   return [
     lead,
-    `They're all on the ${scope.kind === "search" ? "board" : "right"} with my reasoning on each, strongest first — including the ones I ruled out early, so you can see what I passed over and why.${held}`,
+    `They're all on the right with my reasoning on each, strongest first — including the ones I ruled out early, so you can see what I passed over and why.${held}`,
     settle,
   ].join("\n\n");
 }
@@ -169,11 +163,11 @@ function describeReshow(board: ShortlistBoardView): string {
     `${picked} pick${picked === 1 ? "" : "s"}`,
     ...(borderline > 0 ? [`${borderline} still up in the air`] : []),
   ];
-  const left =
+  const which =
     board.scope.kind === "company"
-      ? `We left the shortlist at ${board.scope.companyName} open`
-      : "Your role search turned up nothing new worth adding. The board from before is still open";
-  return `${left} — ${pieces.join(" and ")} on the board. Take a look and tell me what to change, or say the word and I'll lock it in.`;
+      ? `the shortlist at ${board.scope.companyName}`
+      : "the board from your role search";
+  return `We left ${which} open — ${pieces.join(" and ")} on the board. Take a look and tell me what to change, or say the word and I'll lock it in.`;
 }
 
 export const runShortlist = procedure(
@@ -282,7 +276,6 @@ export const runShortlist = procedure(
       board && counts.picked === 0
         ? describeNothingPicked(board, counts, picks.proposalNote)
         : describeSeed(
-            scope,
             picks.proposalNote,
             counts,
             // Passes alone aren't a board that was already up: the first read

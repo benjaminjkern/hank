@@ -7,7 +7,6 @@ import { NEGOTIATION_PANELS, type NegotiationPanel } from "@/shared/panelMode";
 
 import { DropOverlay } from "../DropOverlay";
 
-import { BackgroundRunStrip } from "./BackgroundRunStrip";
 import { BudgetSpentNotice } from "./BudgetSpentNotice";
 import { ChatHero } from "./ChatHero";
 import { ComposerInputBar } from "./ComposerInputBar";
@@ -35,8 +34,6 @@ export function ChatPanel() {
   const streaming = useChatStore((s) => s.streaming);
   const streamInterrupted = useChatStore((s) => s.streamInterrupted);
   const serverRunActive = useChatStore((s) => s.serverRunActive);
-  const backgroundRuns = useChatStore((s) => s.backgroundRuns);
-  const stopBackgroundRun = useChatStore((s) => s.stopBackgroundRun);
   const stop = useChatStore((s) => s.stop);
   const send = useChatStore((s) => s.send);
   const queueMessage = useChatStore((s) => s.queueMessage);
@@ -198,11 +195,6 @@ export function ChatPanel() {
         streaming={streaming}
       />
       <Composer key="composer" $centered={isEmpty}>
-        <BackgroundRunStrip
-          backgroundRuns={backgroundRuns}
-          stopBackgroundRun={stopBackgroundRun}
-          readOnly={readOnly}
-        />
         {apiKeyBlocker === "budget_spent" && !readOnly ? (
           <BudgetSpentNotice />
         ) : (

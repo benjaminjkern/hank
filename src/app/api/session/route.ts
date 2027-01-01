@@ -8,7 +8,6 @@ import {
   isServerKeyBudgetSpent,
   loadServerKeyBudget,
 } from "@/server/platform/runs/serverKeyBudget";
-import { loadBackgroundRunStrip } from "@/server/views/backgroundRunStrip";
 import { loadChatTranscriptPage } from "@/server/views/chatTranscript";
 
 export const dynamic = "force-dynamic";
@@ -24,9 +23,6 @@ export async function GET(req: Request) {
   if (!session) notFound();
 
   const url = new URL(req.url);
-  // Read before the messages: a run missing from this list has left its note, so
-  // the messages read after it include that note.
-  const backgroundRuns = await loadBackgroundRunStrip(viewedUserId);
   const { messages, hasMore, isPaging } = await loadChatTranscriptPage(
     session.id,
     {
@@ -57,9 +53,6 @@ export async function GET(req: Request) {
     // registry, same process as the ALREADY_STREAMING guard — consistent by
     // construction.
     runActive: getActiveRun(session.id) !== null,
-    // What's running behind the chat, separate from a run in it: none of these
-    // holds the session, and the composer stays free.
-    backgroundRuns,
     messages,
     hasMore,
   });
