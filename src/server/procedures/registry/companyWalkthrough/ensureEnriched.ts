@@ -53,7 +53,20 @@ export async function ensureEnriched(
     companies: [{ companyId, slug: company.slug, name: displayName }],
   });
   const result = results[0];
-  if (!result) return { wrapped: false, companyId };
+
+  // A lookup that didn't finish says nothing about the company, so its status
+  // isn't touched: it stays where it was and the next walk is a clean retry.
+  const lookupFailed = async (error: string): Promise<EnsureEnrichedResult> => {
+    await args.say(
+      statusEvent(
+        `I hit a snag looking up ${displayName}'s job page just now — nothing's changed on your list, so give it another go in a bit.`,
+      ),
+    );
+    // The raw error (ATS slugs, 429s) is developer-speak and goes to the log.
+    console.warn(`[ensureEnriched] ${displayName} lookup failed: ${error}`);
+    return { wrapped: true };
+  };
+  if (!result) return await lookupFailed("out of time");
 
   const setAside = async (
     reason: CompanyBlockReason,
@@ -80,19 +93,7 @@ export async function ensureEnriched(
       return { wrapped: true };
 
     case "hunter_failed":
-      // A lookup that didn't finish says nothing about the company, so its
-      // status isn't touched: it stays where it was and the next walk is a
-      // clean retry. The raw error (ATS slugs, 429s) is developer-speak and
-      // goes to the log.
-      await args.say(
-        statusEvent(
-          `I hit a snag looking up ${displayName}'s job page just now — nothing's changed on your list, so give it another go in a bit.`,
-        ),
-      );
-      console.warn(
-        `[ensureEnriched] ${displayName} lookup failed: ${result.outcome.error}`,
-      );
-      return { wrapped: true };
+      return await lookupFailed(result.outcome.error);
 
     case "no_board": {
       // The chain already wrote BLOCKED with the reason — narrate and wrap. The

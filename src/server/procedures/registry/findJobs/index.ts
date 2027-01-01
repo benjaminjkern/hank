@@ -21,12 +21,18 @@
 // roles the user picks. The ones they hold stay on the search's board, and the
 // next search ranks them again beside what it finds.
 //
-// A run that hits the time limit stops with what it has. Everything it did is
-// in the database, so the next search reads the leftover roles before it
-// searches again.
+// A search can take longer than one run has, so before each stage it checks
+// there's time for it and otherwise leaves it to the next run, with where it had
+// got to (JobSearchUnderWay). One cut off outright loses little: the roles it
+// saved are on the search's board, and the next search reads them before it
+// ranks.
 
 import { statusEvent } from "@/server/contracts";
-import type { StepArgs, StepOutcome } from "@/server/contracts";
+import type {
+  JobSearchUnderWay,
+  StepArgs,
+  StepOutcome,
+} from "@/server/contracts";
 import { prisma } from "@/server/db/prisma";
 import {
   createJobSearch,
@@ -37,6 +43,7 @@ import {
   onBoardWhere,
 } from "@/server/entities/jobs/shortlistPool";
 import { JobInteractionStatus } from "@/server/generated/prisma/client";
+import { timeLeftMs } from "@/server/platform/agent/timeLeft";
 import { procedure } from "@/server/procedures/lib/procedure";
 import { runPreScan } from "@/server/procedures/registry/preScan";
 import { runProfileEnrichmentGate } from "@/server/procedures/registry/profileEnrichmentGate";
@@ -45,7 +52,6 @@ import { runShortlist } from "@/server/procedures/registry/shortlist";
 import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
 import { jobSearchTermsSubAgent } from "@/server/subagents/registry/jobSearchTerms";
 import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
-import { nowMs } from "@/shared/utils/now";
 import { joinList } from "@/shared/utils/text";
 
 import { loadJobSearchTermsInput } from "./loadJobSearchTermsInput";
@@ -67,6 +73,9 @@ const MAX_ROUNDS = 4;
 // A round needs this much of the run left to be worth starting: searching and
 // confirming take half a minute, and the full read wants the rest.
 const ROUND_BUDGET_MS = 120_000;
+// What looking the companies up, ranking and the board need. The lookups are
+// what varies: they're cut off if they run long (runEnrichCompanies).
+const RANKING_BUDGET_MS = 150_000;
 
 // Said when the profile can't yet judge a role against: Hank asks for what's
 // missing, then searches.
@@ -75,134 +84,99 @@ const PROFILE_GAP_NUDGE =
 
 export const runFindJobs = procedure(
   "find_jobs",
-  async (args: StepArgs & { direction: string }): Promise<StepOutcome> => {
-    // The search bar: roles get judged against what they're looking for.
-    const verdict = await runProfileEnrichmentGate({ ...args, bar: "search" });
-    if (!verdict.ready) {
-      return {
-        next: {
-          kind: "hank",
-          nudge: PROFILE_GAP_NUDGE,
-          profileGaps: {
-            missing: verdict.missing,
-            suggestedProbes: verdict.suggestedProbes,
+  async (
+    input: StepArgs & { direction: string; underWay?: JobSearchUnderWay },
+  ): Promise<StepOutcome> => {
+    const { underWay, ...args } = input;
+    if (!underWay) {
+      // The search bar: roles get judged against what they're looking for.
+      const verdict = await runProfileEnrichmentGate({
+        ...args,
+        bar: "search",
+      });
+      if (!verdict.ready) {
+        return {
+          next: {
+            kind: "hank",
+            nudge: PROFILE_GAP_NUDGE,
+            profileGaps: {
+              missing: verdict.missing,
+              suggestedProbes: verdict.suggestedProbes,
+            },
           },
-        },
-      };
+        };
+      }
     }
 
-    const jobSearchId = await createJobSearch({
-      userId: args.userId,
-      sessionId: args.sessionId,
-      direction: args.direction,
+    const search = underWay ?? (await openSearch(args));
+    const seenPostings = new Set(search.seenPostings);
+    // Leaves the rest to the next run, from the stage `search` is at.
+    const standDown = (): StepOutcome => ({
+      next: {
+        kind: "find_jobs",
+        direction: args.direction,
+        underWay: { ...search, seenPostings: [...seenPostings] },
+      },
     });
-    await args.say(
-      statusEvent(
-        "Searching company job boards for you. This takes a couple of minutes: I check every posting is still open, then read the promising ones in full.",
-      ),
-    );
-
-    const searchedTitles: string[] = [];
-    let pendingTitles: string[] = [];
-    let locations: string[] = [];
-    const seenPostings = new Set<string>();
-    let reads = 0;
-    let matched = 0;
-    let found = 0;
-    let searchFailed = false;
 
     /* eslint-disable no-await-in-loop -- each round searches past the titles the
        last one ran and reads within what the last one left of the budget */
-    for (let round = 0; round < MAX_ROUNDS; round++) {
-      if (matched >= TARGET_MATCHES || reads >= MAX_FULL_READS) break;
-      if (args.deadlineAt && args.deadlineAt - nowMs() < ROUND_BUDGET_MS) {
-        break;
+    while (search.stage !== "rank") {
+      if (search.stage === "search") {
+        if (
+          search.matched >= TARGET_MATCHES ||
+          search.reads >= MAX_FULL_READS ||
+          search.rounds >= MAX_ROUNDS
+        ) {
+          search.stage = "rank";
+          break;
+        }
+        if (timeLeftMs(args) < ROUND_BUDGET_MS) return standDown();
+        search.stage = (await searchForMore(args, search, seenPostings))
+          ? "read"
+          : "rank";
+        continue;
       }
-
-      if (pendingTitles.length === 0) {
-        const terms = await runSubAgent(
-          jobSearchTermsSubAgent,
-          await loadJobSearchTermsInput({
-            userId: args.userId,
-            jobSearchId,
-            direction: args.direction,
-            searchedTitles,
-          }),
-          args,
-        );
-        // No titles left to try — or none to start with, which the user
-        // hears about below.
-        if (!terms.ok) break;
-        pendingTitles = terms.output.titles;
-        if (terms.output.locations.length) locations = terms.output.locations;
-      }
-      const titles = pendingTitles.slice(0, TITLES_PER_ROUND);
-      pendingTitles = pendingTitles.slice(TITLES_PER_ROUND);
-      searchedTitles.push(...titles);
-
-      await args.say(
-        statusEvent(
-          `Looking for ${quoteList(titles)}${locations.length ? ` in ${joinList(locations, "or")}` : ""}…`,
-        ),
-      );
-      const result = await runSearchRound({
-        ...args,
-        jobSearchId,
-        queries: buildSearchQueries(titles, locations),
-        seenPostings,
-        saveLimit: MAX_FULL_READS - reads,
-      });
-      found += result.liveCount;
-      if (result.searchFailed) {
-        searchFailed = true;
-        await recordJobSearchRound(jobSearchId, { titles });
-        break;
-      }
-      // Judges what's new on the search's board from its metadata, so the
-      // obvious no's never cost a full read. A pass that fails judges nothing
-      // and everything goes to the full read.
-      const preScan =
-        result.saved > 0
-          ? await runPreScan({ ...args, scope: SEARCH_SCOPE })
-          : null;
-      // Its own counts, not this round's: it judges whatever on the board
-      // hasn't been, which can include an earlier search's unread saves.
-      const judged = preScan?.ok && preScan.mode === "ran" ? preScan : null;
-      await args.say(
-        statusEvent(
-          describeRound(result, {
-            passedOn: judged?.skippedJobs ?? 0,
-            reading: judged?.survivingJobs ?? result.saved,
-          }),
-        ),
-      );
 
       // Reads whatever is waiting on the search's board — this round's saves,
       // plus any an earlier search saved and never got to.
       const scan = await runScan({
         ...args,
         scope: SEARCH_SCOPE,
-        limit: MAX_FULL_READS - reads,
+        limit: MAX_FULL_READS - search.reads,
       });
-      reads += scan.matched + scan.skipped + scan.errors;
-      matched += scan.matched;
-      await recordJobSearchRound(jobSearchId, {
-        titles,
-        resultCount: result.resultCount,
-        postingCount: result.postingCount,
-        liveCount: result.liveCount,
+      const readNow = scan.matched + scan.skipped + scan.errors;
+      search.reads += readNow;
+      search.matched += scan.matched;
+      await recordJobSearchRound(search.jobSearchId, {
         matchedCount: scan.matched,
       });
-      if (scan.rateLimited || scan.timedOut) break;
-      if (matched > 0 && matched < TARGET_MATCHES && round + 1 < MAX_ROUNDS) {
+      if (scan.timedOut) {
+        if (readNow > 0) {
+          await args.say(
+            statusEvent(
+              `${readNow} of those ${scan.total} read so far, and ${search.matched} worth a closer look.`,
+            ),
+          );
+        }
+        return standDown();
+      }
+      search.stage = scan.rateLimited ? "rank" : "search";
+      if (
+        search.stage === "search" &&
+        search.matched > 0 &&
+        search.matched < TARGET_MATCHES &&
+        search.rounds < MAX_ROUNDS
+      ) {
         await args.say(
           statusEvent(
-            `${matched} worth a closer look so far — searching a little wider…`,
+            `${search.matched} worth a closer look so far — searching a little wider…`,
           ),
         );
       }
     }
     /* eslint-enable no-await-in-loop */
+    if (timeLeftMs(args) < RANKING_BUDGET_MS) return standDown();
 
     // Something to rank, or a board already open (an earlier search's, or the
     // passes this one's read made): the ranker and the board take it from here.
@@ -257,11 +231,118 @@ export const runFindJobs = procedure(
 
     await args.say({
       type: "text",
-      text: describeNothingFound({ searchedTitles, found, searchFailed }),
+      text: describeNothingFound(search),
     });
     return {};
   },
 );
+
+// Puts the search on record and says it's starting.
+async function openSearch(
+  args: StepArgs & { direction: string },
+): Promise<JobSearchUnderWay> {
+  const jobSearchId = await createJobSearch({
+    userId: args.userId,
+    sessionId: args.sessionId,
+    direction: args.direction,
+  });
+  await args.say(
+    statusEvent(
+      "Searching company job boards for you. This takes a couple of minutes: I check every posting is still open, then read the promising ones in full.",
+    ),
+  );
+  return {
+    jobSearchId,
+    stage: "search",
+    searchedTitles: [],
+    pendingTitles: [],
+    locations: [],
+    seenPostings: [],
+    rounds: 0,
+    reads: 0,
+    matched: 0,
+    found: 0,
+    searchFailed: false,
+  };
+}
+
+// One round's search: the next titles, the postings they turn up, and the
+// metadata pass over the new ones. Updates `search` as it goes. False when there
+// was nothing left to search for, or the search itself failed.
+async function searchForMore(
+  args: StepArgs & { direction: string },
+  search: JobSearchUnderWay,
+  seenPostings: Set<string>,
+): Promise<boolean> {
+  const { jobSearchId } = search;
+  if (search.pendingTitles.length === 0) {
+    const terms = await runSubAgent(
+      jobSearchTermsSubAgent,
+      await loadJobSearchTermsInput({
+        userId: args.userId,
+        jobSearchId,
+        direction: args.direction,
+        searchedTitles: search.searchedTitles,
+      }),
+      args,
+    );
+    // No titles left to try — or none to start with, which the user hears
+    // about at the end.
+    if (!terms.ok) return false;
+    search.pendingTitles = terms.output.titles;
+    if (terms.output.locations.length) {
+      search.locations = terms.output.locations;
+    }
+  }
+  const titles = search.pendingTitles.slice(0, TITLES_PER_ROUND);
+  search.pendingTitles = search.pendingTitles.slice(TITLES_PER_ROUND);
+  search.searchedTitles.push(...titles);
+  search.rounds++;
+
+  await args.say(
+    statusEvent(
+      `Looking for ${quoteList(titles)}${search.locations.length ? ` in ${joinList(search.locations, "or")}` : ""}…`,
+    ),
+  );
+  const result = await runSearchRound({
+    ...args,
+    jobSearchId,
+    queries: buildSearchQueries(titles, search.locations),
+    seenPostings,
+    saveLimit: MAX_FULL_READS - search.reads,
+  });
+  search.found += result.liveCount;
+  if (result.searchFailed) {
+    search.searchFailed = true;
+    await recordJobSearchRound(jobSearchId, { titles });
+    return false;
+  }
+  await recordJobSearchRound(jobSearchId, {
+    titles,
+    resultCount: result.resultCount,
+    postingCount: result.postingCount,
+    liveCount: result.liveCount,
+  });
+  // Judges what's new on the search's board from its metadata, so the obvious
+  // no's never cost a full read. A pass that fails judges nothing and
+  // everything goes to the full read.
+  const preScan =
+    result.saved > 0
+      ? await runPreScan({ ...args, scope: SEARCH_SCOPE })
+      : null;
+  // Its own counts, not this round's: it judges whatever on the board hasn't
+  // been, which can include an earlier search's unread saves.
+  const judged = preScan?.ok && preScan.mode === "ran" ? preScan : null;
+  await args.say(
+    statusEvent(
+      describeRound(result, {
+        passedOn: judged?.skippedJobs ?? 0,
+        reading: judged?.survivingJobs ?? result.saved,
+      }),
+    ),
+  );
+  return true;
+}
 
 function describeRound(
   r: {

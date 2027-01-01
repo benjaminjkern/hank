@@ -25,6 +25,7 @@ import { runSubAgent } from "@/server/subagents/lib/runSubAgent";
 import { companyBasicInfoSubAgent } from "@/server/subagents/registry/companyBasicInfo";
 import type { LogoVerifierResult } from "@/server/subagents/registry/logoVerifier";
 import { companyLogoUrl } from "@/shared/companyLogo";
+import { isUserAbortError } from "@/shared/utils/abort";
 
 import { applyLogoVerdict } from "./applyLogoVerdict";
 import { commitHuntedUrl, type CommittedCompany } from "./commitHuntedUrl";
@@ -152,10 +153,12 @@ async function runChain(
   // ── Logo: is the mark we'd render actually theirs? ──
   // Errors are swallowed and the verdict is stamped either way: "verified" means
   // the check RAN, so a company with no derivable logo doesn't re-check forever.
+  // Cut off by an abort, it didn't, and is left for the next time.
   let logoVerified = false;
   if (args.force || !logoVerifiedAt) {
     const candidate = companyLogoUrl(sourceUrl, logoUrl);
     let verdict: LogoVerifierResult | null = null;
+    let cutOff = false;
     if (candidate.length > 0) {
       try {
         verdict = await runVerifyCompanyLogo({
@@ -165,11 +168,19 @@ async function runChain(
           companyId,
         });
       } catch (err) {
-        console.warn(`[enrichCompanies] logo verify failed for ${name}:`, err);
+        cutOff = isUserAbortError(err);
+        if (!cutOff) {
+          console.warn(
+            `[enrichCompanies] logo verify failed for ${name}:`,
+            err,
+          );
+        }
       }
     }
-    await applyLogoVerdict({ companyId, verdict });
-    logoVerified = true;
+    if (!cutOff) {
+      await applyLogoVerdict({ companyId, verdict });
+      logoVerified = true;
+    }
   }
 
   return {

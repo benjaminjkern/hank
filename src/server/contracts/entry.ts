@@ -15,6 +15,11 @@ import type { Say } from "./events";
 // answer comes back as a new message and re-enters through an Entry, and every
 // procedure re-derives its position from the database rather than from a step
 // number. That is what keeps the queue from outliving the message.
+//
+// A message whose work outlasts one run is carried on in the next
+// (continuation.ts), and the Entry goes with it. `underWay` on a kind is what
+// that procedure can't re-derive: where it had got to when it stood down. Only
+// the procedure itself sets it, on the Entry it returns as its own `next`.
 export type Entry =
   // Walk one company's ladder. `direction` is a free-text steer for its
   // shortlist rung ("infra roles only"): present means a FRESH round on those
@@ -41,11 +46,11 @@ export type Entry =
   // replaces it — a fresh search is normally a fresh list).
   | { kind: "find_companies"; direction?: string; append?: boolean }
   // Settle the discovery list the user has been marking up.
-  | { kind: "commit_discovery" }
+  | { kind: "commit_discovery"; underWay?: DiscoveryCommitUnderWay }
   // Search for open roles across companies and put what fits on the role
   // search's shortlist board. `direction` is what the user asked for, in their
   // words or Hank's summary of them.
-  | { kind: "find_jobs"; direction: string }
+  | { kind: "find_jobs"; direction: string; underWay?: JobSearchUnderWay }
   // Settle the role search's board: decide its roles, and add the companies
   // behind the ones the user picked to their watchlist.
   | { kind: "commit_job_search" }
@@ -55,12 +60,65 @@ export type Entry =
   // Hank takes the next turn. Answering the user's own message carries no
   // `nudge`; anything else does — a synthetic opening instruction (never
   // persisted, parenthesized so he reads it as an instruction, not words to
-  // echo), because there is no user row for him to answer.
-  | { kind: "hank"; nudge?: string; profileGaps?: ProfileGaps };
+  // echo), because there is no user row for him to answer. `underWay`: he was
+  // partway through, and `since` is when he started (epoch ms).
+  | {
+      kind: "hank";
+      nudge?: string;
+      profileGaps?: ProfileGaps;
+      underWay?: { since: number };
+    };
 
 // The profile gate's read of what's thin (weakest slots + probe questions), so
 // Hank opens on the specifics instead of cold.
 export type ProfileGaps = { missing: string[]; suggestedProbes: string[] };
+
+// A company as the user knows it: the row and the name shown for it.
+export type NamedCompany = { companyId: string; name: string };
+
+// A name that matched more than one company, with the board each one has, for
+// the user to pick between.
+export type AmbiguousCompany = NamedCompany & {
+  candidates: Array<{
+    chosenUrl: string;
+    canonicalName: string;
+    shortDescription: string;
+  }>;
+};
+
+// A discovery commit partway through its lookups. The list itself is settled by
+// then, so nothing in the database still says which companies these are.
+export type DiscoveryCommitUnderWay = {
+  // On the watchlist, not looked up yet. `context` and `candidateUrl` are what
+  // the search knew about each, which is what tells it from its namesakes.
+  toLookUp: Array<
+    NamedCompany & { slug: string; context?: string; candidateUrl?: string }
+  >;
+  added: NamedCompany[];
+  ambiguous: AmbiguousCompany[];
+  // The names the user unchecked.
+  passed: string[];
+};
+
+// A role search partway through. `stage` is what it does next: search for more
+// titles, read the roles it saved, or rank what survived.
+export type JobSearchUnderWay = {
+  jobSearchId: string;
+  stage: "search" | "read" | "rank";
+  searchedTitles: string[];
+  // Titles still to search, and the places to search them in.
+  pendingTitles: string[];
+  locations: string[];
+  // Keys of the postings already looked at, so no round repeats one.
+  seenPostings: string[];
+  rounds: number;
+  // Postings read in full, and how many of them fit.
+  reads: number;
+  matched: number;
+  // Postings that came back still open.
+  found: number;
+  searchFailed: boolean;
+};
 
 // A stretch of work that ended this message, so the chat loop files away what it
 // revealed once the message is done.
@@ -69,7 +127,8 @@ export type Segment = "company" | "discovery" | "job_search";
 // How every step of a message ends: by naming what runs next, or by leaving the
 // user something to answer (no `next`). `ended` is a FACT about a write the step
 // made, not routing — it never decides what runs; the chat loop reads it after
-// the chain to run the wrap-up once. `stopped` means the user hit Stop.
+// the chain to run the wrap-up once. `stopped` means the user hit Stop. A step
+// that ran out of time names ITSELF as `next`, with what's left to do.
 export type StepOutcome = {
   next?: Entry;
   ended?: Segment;

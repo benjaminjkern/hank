@@ -1,5 +1,5 @@
-// The discovery commit's add: create stubs for the kept names, then
-// enrich them.
+// The discovery commit's add: create stubs for the kept names (openAddBatch),
+// then enrich them (runChecklistAdd), over as many runs as the batch needs.
 //
 // "Enrich" here is identity only — careers URL, canonical name, description,
 // logo. Roles are NOT pulled in: that happens the first time the user walks the
@@ -13,7 +13,11 @@
 // another widget under an unanswered one.
 
 import { statusEvent, widgetEvent } from "@/server/contracts";
-import type { Say } from "@/server/contracts";
+import type {
+  DiscoveryCommitUnderWay,
+  NamedCompany,
+  Say,
+} from "@/server/contracts";
 import { prisma } from "@/server/db/prisma";
 import { createCompanyStubs } from "@/server/entities/companies/createCompanyStubs";
 import { procedure } from "@/server/procedures/lib/procedure";
@@ -21,23 +25,15 @@ import type {
   PickedCompany,
   DisambiguationResolution,
 } from "@/server/widgets/parse";
+import { joinList } from "@/shared/utils/text";
 
 import { runEnrichCompanies } from "./enrichCompanies";
 
 import type { CompanyEnrichResult, WatchlistAddArgs } from "./types";
 
-// Shape the disambiguation widget renders + round-trips. `companyId` is the
-// stub (unresolved, NEW) the picker resolves on selection; each candidate
-// carries the verified board URL the hunter offered.
-type AmbiguousCompanyForPicker = {
-  companyId: string;
-  name: string;
-  candidates: Array<{
-    chosenUrl: string;
-    canonicalName: string;
-    shortDescription: string;
-  }>;
-};
+// One commit's companies, as far as they've got: still to look up, landed on the
+// watchlist, and matching more than one company.
+type AddBatch = Omit<DiscoveryCommitUnderWay, "passed">;
 
 // One user-facing line per finished company. Terminal outcomes stay plain — the
 // raw hunter reason (ATS slugs, 404s, fetch_url) is developer-speak.
@@ -64,30 +60,27 @@ function lineFor(result: CompanyEnrichResult): string | null {
   }
 }
 
-// A company that landed on the watchlist: the row the lookup ended on (which
-// differs from the stub when the stub was merged into an existing company) and
-// the name to show for it.
-export type AddedCompany = { companyId: string; name: string };
-
 // `awaitingDisambiguation` = a picker is on screen and owes an answer, so the
-// caller must not follow it with anything. `added` is the companies that
-// actually landed, in the order they were asked for — what the caller reports
+// caller must not follow it with anything. `batch.added` is the companies that
+// actually landed, each the row its lookup ended on (which differs from the stub
+// when the stub was merged into an existing company) — what the caller reports
 // back to the user, so a name that failed its lookup or was already on the list
-// isn't in it.
+// isn't in it. `batch.toLookUp` is what the run had no time for, and the picker
+// waits until it's empty.
 export type ChecklistAddResult = {
   awaitingDisambiguation: boolean;
-  added: AddedCompany[];
+  batch: AddBatch;
 };
 
 // The lookups finish in whatever order the pool gets to them; put the landed
 // ones back in the order they were asked for. One that was merged into an
 // existing company has an id the request never named, so it goes last.
 function inAskedOrder(
-  added: AddedCompany[],
+  added: NamedCompany[],
   asked: Array<{ companyId: string }>,
-): AddedCompany[] {
+): NamedCompany[] {
   const rank = new Map(asked.map((a, i) => [a.companyId, i]));
-  const at = (c: AddedCompany) => rank.get(c.companyId) ?? asked.length;
+  const at = (c: NamedCompany) => rank.get(c.companyId) ?? asked.length;
   return [...added].sort((a, b) => at(a) - at(b));
 }
 
@@ -109,61 +102,75 @@ function alreadyOnWatchlist(result: CompanyEnrichResult): boolean {
   );
 }
 
+// Put the kept names on the watchlist (dedupe-aware) and say which of them there
+// is anything to look up for. Each pick's disambiguation context (suggestion
+// reasoning) and captured board URL ride along for the URL hunter. Names already
+// on the list come back `existed` and are left out.
+export async function openAddBatch(
+  args: WatchlistAddArgs & { say: Say },
+  picks: PickedCompany[],
+): Promise<AddBatch> {
+  const stubs = await createCompanyStubs(
+    args.userId,
+    picks.map((p) => ({
+      name: p.name,
+      context: p.context,
+      candidateUrl: p.url,
+    })),
+  );
+  const toLookUp = stubs
+    .filter((s) => s.kind !== "existed")
+    .map((s) => ({
+      companyId: s.companyId,
+      slug: s.slug,
+      name: s.name,
+      context: s.context,
+      candidateUrl: s.candidateUrl,
+    }));
+  if (picks.length > 0 && toLookUp.length === 0) {
+    await args.say({
+      type: "text",
+      text:
+        picks.length === 1
+          ? `That one's already on your list.`
+          : `Those are already on your list.`,
+    });
+  }
+  return { toLookUp, added: [], ambiguous: [] };
+}
+
 export const runChecklistAdd = procedure(
   "checklist_add",
   async (
-    input: WatchlistAddArgs & { say: Say; picks: PickedCompany[] },
+    input: WatchlistAddArgs & {
+      say: Say;
+      batch: AddBatch;
+      // The last run looked up part of this batch.
+      resuming: boolean;
+    },
   ): Promise<ChecklistAddResult> => {
-    const { picks, ...args } = input;
-    // Create stubs first (dedupe-aware), then enrich the fresh ones. Each pick's
-    // disambiguation context (suggestion reasoning) + captured board URL ride
-    // through createCompanyStubs onto the outcome so the enrich step can forward
-    // them to the URL hunter. Names already on the list come back `existed` and
-    // are skipped.
-    const stubs = await createCompanyStubs(
-      args.userId,
-      picks.map((p) => ({
-        name: p.name,
-        context: p.context,
-        candidateUrl: p.url,
-      })),
-    );
-    const toEnrich = stubs
-      .filter((s) => s.kind !== "existed")
-      .map((s) => ({
-        companyId: s.companyId,
-        slug: s.slug,
-        name: s.name,
-        context: s.context,
-        candidateUrl: s.candidateUrl,
-      }));
-
-    if (toEnrich.length === 0) {
-      await args.say({
-        type: "text",
-        text:
-          picks.length === 1
-            ? `That one's already on your list.`
-            : `Those are already on your list.`,
-      });
-      return { awaitingDisambiguation: false, added: [] };
+    const { batch, resuming, ...args } = input;
+    if (batch.toLookUp.length === 0) {
+      return { awaitingDisambiguation: false, batch };
     }
 
-    const willRun = toEnrich.length;
+    const willRun = batch.toLookUp.length;
     await args.say(
       statusEvent(
-        `Looking up ${willRun} ${willRun === 1 ? "company" : "companies"} — I check each careers page, so give me a moment…`,
+        resuming
+          ? `Looking up the other ${willRun === 1 ? "one" : willRun}…`
+          : `Looking up ${willRun} ${willRun === 1 ? "company" : "companies"} — I check each careers page, so give me a moment…`,
       ),
     );
 
     // Companies the hunter couldn't disambiguate — collected here and surfaced as
     // ONE picker at the end of the batch rather than pausing mid-loop (the pool
     // can't put up a widget and wait per company).
-    const ambiguous: AmbiguousCompanyForPicker[] = [];
-    const landedCompanies: AddedCompany[] = [];
-    await runEnrichCompanies({
+    const ambiguous = [...batch.ambiguous];
+    const landedCompanies: NamedCompany[] = [];
+    const { notReached } = await runEnrichCompanies({
       ...args,
-      companies: toEnrich,
+      companies: batch.toLookUp,
       onProgress: async (ev) => {
         if (ev.type === "company_started") {
           await args.say(statusEvent(`Looking up ${ev.name}…`));
@@ -196,7 +203,20 @@ export const runChecklistAdd = procedure(
       },
     });
 
-    const added = inAskedOrder(landedCompanies, toEnrich);
+    const after: AddBatch = {
+      toLookUp: notReached,
+      added: [...batch.added, ...inAskedOrder(landedCompanies, batch.toLookUp)],
+      ambiguous,
+    };
+    if (notReached.length > 0) {
+      await args.say(
+        statusEvent(
+          `${willRun - notReached.length} of those done, ${notReached.length} to go.`,
+        ),
+      );
+      return { awaitingDisambiguation: false, batch: after };
+    }
+
     // Name collisions: surface the disambiguation picker (a genuine wait-for-user
     // question). Resolving it chains into runDisambiguationResolution.
     if (ambiguous.length > 0) {
@@ -212,9 +232,9 @@ export const runChecklistAdd = procedure(
           companies: ambiguous,
         }),
       );
-      return { awaitingDisambiguation: true, added };
+      return { awaitingDisambiguation: true, batch: after };
     }
-    return { awaitingDisambiguation: false, added };
+    return { awaitingDisambiguation: false, batch: after };
   },
 );
 
@@ -228,7 +248,7 @@ export const runDisambiguationResolution = procedure(
       say: Say;
       resolved: DisambiguationResolution[];
     },
-  ): Promise<AddedCompany[]> => {
+  ): Promise<NamedCompany[]> => {
     const { resolved, ...args } = input;
     const companies = await prisma.company.findMany({
       where: { id: { in: resolved.map((r) => r.companyId) } },
@@ -251,8 +271,8 @@ export const runDisambiguationResolution = procedure(
       }));
     if (toEnrich.length === 0) return [];
 
-    const added: AddedCompany[] = [];
-    await runEnrichCompanies({
+    const added: NamedCompany[] = [];
+    const { notReached } = await runEnrichCompanies({
       ...args,
       companies: toEnrich,
       onProgress: async (ev) => {
@@ -268,6 +288,12 @@ export const runDisambiguationResolution = procedure(
         await args.say({ type: "refresh_viewed_state" });
       },
     });
+    if (notReached.length > 0) {
+      await args.say({
+        type: "text",
+        text: `I ran out of time before setting up ${joinList(notReached.map((c) => c.name))} — ${notReached.length === 1 ? "it's" : "they're"} on your list, and I'll look ${notReached.length === 1 ? "it" : "them"} up when we get there.`,
+      });
+    }
     return inAskedOrder(added, toEnrich);
   },
 );

@@ -13,9 +13,9 @@
 
 export { runEnrichCompanies } from "./enrichCompanies";
 export {
+  openAddBatch,
   runChecklistAdd,
   runDisambiguationResolution,
-  type AddedCompany,
   type ChecklistAddResult,
 } from "./runChecklistAdd";
 export type {

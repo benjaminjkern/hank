@@ -10,7 +10,11 @@
 // run either way, so the next turn never trips the ALREADY_STREAMING guard.
 
 import { runUserMessage } from "@/server/agent/runtime/runUserMessage";
-import { sayTo } from "@/server/contracts";
+import {
+  decodeContinuation,
+  sayTo,
+  type Continuation,
+} from "@/server/contracts";
 import { stripFocusRefTokens } from "@/shared/focusRefToken";
 import type { WidgetKind } from "@/shared/widgetKinds";
 
@@ -63,10 +67,13 @@ export async function driveTurn(args: {
   // Mirror the /api/chat route's outer catch: a thrown pipeline error becomes a
   // visible error event (so the persona can see + halt on it), not a hard crash
   // of the harness.
-  try {
-    await runUserMessage({
+  let continuation: Continuation | undefined;
+  let unfinished: Continuation | null = null;
+  const run = () =>
+    runUserMessage({
       userId: args.userId,
-      userMessage: args.userMessage,
+      userMessage: continuation ? "" : args.userMessage,
+      continuation,
       panelPath: panelPathOf(args.panel),
       signal: args.signal,
       sessionIdOverride: args.sessionId,
@@ -111,6 +118,9 @@ export async function driveTurn(args: {
           case "error":
             error = { message: ev.message, code: ev.code };
             break;
+          case "continues":
+            unfinished = decodeContinuation(ev.continuation);
+            break;
           // tool_use_progress, tool_use_complete, done: not part of the visible
           // text reconstruction.
           default:
@@ -118,6 +128,14 @@ export async function driveTurn(args: {
         }
       }),
     });
+  try {
+    await run();
+    // As the app does: work that outlasts one run is one turn over several.
+    while (unfinished) {
+      continuation = unfinished;
+      unfinished = null;
+      await run();
+    }
   } catch (err) {
     eventTrace.push("THROW");
     error = {

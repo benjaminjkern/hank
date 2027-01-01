@@ -68,9 +68,14 @@ type BuildHankSystemArgs = {
   // The right panel's URL path when the user sent this message — what "this
   // one" means. Undefined from an old client or with the panel stowed.
   panelPath?: string;
-  // How long he's been working without a word to the user. Undefined until
-  // it's long enough to be worth breaking the silence.
-  silentForMs?: number;
+  // Set when he owes the user a word on how it's going.
+  progressReport?: ProgressReport;
+};
+
+export type ProgressReport = {
+  workingForMs: number;
+  // He hasn't said anything to them in that time.
+  silent: boolean;
 };
 
 // Rendered FIRST (ahead of the identity line) on every non-first turn so it
@@ -535,9 +540,9 @@ function hashSkeleton(variant: string, staticText: string): string {
 
 // Asks for a word on progress when a stretch of work has left the user looking at
 // a spinner. Carries on in the same turn: the point is to report, not to stop.
-function renderSilenceBlock(silentForMs: number): string {
-  const minutes = Math.round(silentForMs / 60_000);
-  return `# They've been waiting\nYou've been working for about ${minutes} minutes without saying anything to the user. Open this turn with one or two sentences: what's done so far, and what's still to do. Then carry on with the work in this same turn — don't stop to ask whether to keep going. If this turn finishes the job, just give them the result.`;
+function renderProgressBlock(report: ProgressReport): string {
+  const minutes = Math.max(1, Math.round(report.workingForMs / 60_000));
+  return `# They've been waiting\nYou've been working for about ${minutes} minute${minutes === 1 ? "" : "s"}${report.silent ? " without saying anything to the user" : ""}. Open this turn with one or two sentences: what's done so far, and what's still to do. Then carry on with the work in this same turn — don't stop to ask whether to keep going. If this turn finishes the job, just give them the result.`;
 }
 
 export function buildHankSystem(args: BuildHankSystemArgs): HankSystemPrompt {
@@ -579,7 +584,9 @@ export function buildHankSystem(args: BuildHankSystemArgs): HankSystemPrompt {
   if (args.discoveryList) {
     V("discoveryList", args.discoveryList);
   }
-  if (args.silentForMs) A("silence", renderSilenceBlock(args.silentForMs));
+  if (args.progressReport) {
+    A("progress", renderProgressBlock(args.progressReport));
+  }
   // What the right panel is showing, so "this one" resolves to it.
   const onScreen = renderOnScreenBlock(args.panelPath);
   if (onScreen) A("onScreen", onScreen);

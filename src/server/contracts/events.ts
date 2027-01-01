@@ -26,8 +26,8 @@ import type { WidgetKind } from "@/shared/widgetKinds";
 // narrate take `say` on their args and pass it straight through to whatever
 // they call, the same way they pass RunContext.
 //
-// The chat route's own `say` receives LoopEvent instead — the bare terminal
-// `done` exists only at that boundary.
+// The chat route's own `say` receives LoopEvent instead — how the run ended
+// (`done` / `continues`) exists only at that boundary.
 export type Say<E = StreamEvent> = (event: E) => Promise<void>;
 
 // A `say` for a consumer with nothing to wait on — an SSE writer, a collector:

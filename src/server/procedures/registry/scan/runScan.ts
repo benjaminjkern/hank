@@ -10,10 +10,10 @@
 //     backed off. Resumption is free: enrichment is cached on the Job and the
 //     match pass only touches unstanced NEW rows, so the next pass finishes the
 //     leftovers.
-//   - Approaching the run's `deadlineAt`, workers stop claiming new jobs and we
-//     return `timedOut` — same resumable shape as the rate-limit wall, so a
-//     board too big for one run ends with a clean partial instead of the cap
-//     ripping the fan-out mid-flight.
+//   - Approaching the run's `deadlineAt`, workers stop claiming new jobs, what's
+//     still in flight near the end is cut off, and we return `timedOut` — same
+//     resumable shape as the rate-limit wall, so a board too big for one run is
+//     read over several.
 //   - A per-job error (not a rate limit) is non-fatal: we leave that job NEW and
 //     a final sweep bumps it to SCANNED so the shortlist (which falls back to
 //     rawContent) still sees it — no job gets stranded in NEW limbo.
@@ -22,6 +22,7 @@ import { statusEvent, type StatusSay } from "@/server/contracts";
 import { prisma } from "@/server/db/prisma";
 import { boardScopeWhere } from "@/server/entities/jobs/shortlistPool";
 import { JobInteractionStatus } from "@/server/generated/prisma/client";
+import { timeLeftMs } from "@/server/platform/agent/timeLeft";
 import type { RunContext } from "@/server/platform/runContext";
 import { procedure } from "@/server/procedures/lib/procedure";
 import type { BoardScope } from "@/shared/shortlistBoardScope";
@@ -72,10 +73,13 @@ export const runScan = procedure(
   },
 );
 
-// Stop claiming new jobs this long before the run's deadline: enough for the
-// in-flight wave (a worker's enrich + match are two sequential calls) to land
-// and for the walkthrough to narrate the partial before the run is ended.
-const DEADLINE_MARGIN_MS = 60_000;
+// No job is started with less of the run left than this: enough for a worker's
+// two calls, enrich then match, to land.
+const LAST_START_MS = 60_000;
+// And what's still in flight with this much left is cut off, so one slow call
+// can't take the whole run past its deadline. A job cut off stays unread, for
+// the next pass.
+const CUTOFF_MS = 30_000;
 
 // How often a long scan says how far it's got.
 const PROGRESS_EVERY_MS = 60_000;
@@ -119,6 +123,16 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
     if (args.signal.aborted) controller.abort();
     else args.signal.addEventListener("abort", onAbort, { once: true });
   }
+  const cutoffTimer =
+    args.deadlineAt === undefined
+      ? undefined
+      : setTimeout(
+          () => {
+            result.timedOut = true;
+            controller.abort();
+          },
+          Math.max(0, timeLeftMs(args) - CUTOFF_MS),
+        );
 
   let lastProgressAt = nowMs();
   const sayProgress = async () => {
@@ -139,18 +153,14 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
     // `cursor++` is read-then-incremented with no await between, so it's a safe
     // atomic claim under the single-threaded event loop.
     while (!controller.signal.aborted) {
-      // Out of run budget → stop claiming; in-flight siblings finish and land.
-      // No abort: unlike a rate-limit wall there's nothing wrong with the work,
-      // we just can't START more of it and still end the run cleanly.
-      if (
-        args.deadlineAt !== undefined &&
-        nowMs() > args.deadlineAt - DEADLINE_MARGIN_MS
-      ) {
+      // Out of run budget → stop claiming; in-flight siblings have until the
+      // cutoff to finish and land.
+      if (cursor >= jobIds.length) return;
+      if (timeLeftMs(args) < LAST_START_MS) {
         result.timedOut = true;
         return;
       }
       const idx = cursor++;
-      if (idx >= jobIds.length) return;
 
       let outcome: ScanJobOutcome;
       try {
@@ -165,12 +175,9 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
           dryRun: args.dryRun,
         });
       } catch (err) {
-        // A sub-agent re-throws an abort so a user Stop reads as a real stop
-        // rather than a recoverable failure. Here the abort is usually OUR OWN —
-        // a sibling worker hit a rate-limit wall and tore the batch down — and
-        // the partial result still has to come back with `rateLimited` set, so
-        // this worker just stands down. A user Stop lands in the same place:
-        // scanning is resumable, and what already landed is worth returning.
+        // Usually OUR OWN abort — a sibling worker hit a rate-limit wall, or the
+        // run's time ran out — and the partial result still has to come back
+        // saying which, so this worker just stands down.
         if (isUserAbortError(err)) return;
         throw err;
       }
@@ -196,13 +203,20 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
     }
   };
 
-  await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, jobIds.length) }, () =>
-      worker(),
-    ),
-  );
-
-  if (args.signal) args.signal.removeEventListener("abort", onAbort);
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, jobIds.length) }, () =>
+        worker(),
+      ),
+    );
+  } finally {
+    clearTimeout(cutoffTimer);
+    args.signal?.removeEventListener("abort", onAbort);
+  }
+  // A Stop ends the caller too: a count of what got read before it would be
+  // narrated as the whole board. What landed is saved, and the next pass picks
+  // up from there.
+  args.signal?.throwIfAborted();
 
   // No company-feed event here: a skip is a PROPOSED pass, not a close — the
   // commit is what closes rows, and its SHORTLIST_RAN event carries the real
@@ -212,12 +226,11 @@ async function scan(args: ScanArgs): Promise<RunScanResult> {
     // Final sweep: ONLY when the pool was actually drained — promote any job
     // still in it (errored, or no body to match on) to SCANNED so the shortlist
     // rollup considers it instead of leaving it stranded. Eventless bump. A
-    // partial exit (rate-limit wall, run budget, Stop) must NOT sweep: the
+    // partial exit (rate-limit wall, run budget) must NOT sweep: the
     // leftovers were never read, and SCANNED would tell the shortlist they were.
     // Only the jobs this pass claimed: a capped pass leaves the rest of the
     // pool unread, and they must stay readable.
-    const drained =
-      !result.rateLimited && !result.timedOut && !controller.signal.aborted;
+    const drained = !result.rateLimited && !result.timedOut;
     if (drained) {
       await prisma.jobInteraction.updateMany({
         where: {

@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+
 import { auth } from "@/server/platform/auth/config";
 
 // Next.js 16 Proxy runs in the Node.js runtime by default, so the full
 // Auth.js config (with the Prisma adapter) works here — no separate edge
 // slice required. The session-cookie lookup hits the database via the
 // adapter and `req.auth` reflects the real signed-in user.
+
+// Next only picks this file up beside `app/`, so it lives in src/: anywhere
+// else it is silently ignored and nothing is gated.
 
 const PUBLIC_PATHS = [
   "/signin",
@@ -18,6 +22,9 @@ const PUBLIC_PATHS = [
   "/apple-icon.png",
   "/icon-192.png",
   "/icon-512.png",
+  // The picture a chat app or social site shows for a link to the app, fetched
+  // by its own crawler (app/opengraph-image.tsx).
+  "/opengraph-image",
 ];
 
 export default auth((req) => {

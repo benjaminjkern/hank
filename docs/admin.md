@@ -53,7 +53,7 @@ Routes that don't scope by `userId` at all need neither. There's no automated ch
 
 A read-only god-view (like `/admin/usage` — no impersonation threading) that reconstructs the full tree of an agent **run**: exactly what was passed to the model, model + params, every tool call's input/output, interim assistant content, and nested sub-agent interiors + I/O.
 
-**A "run"** = one `runUserMessage` call, identified by a `runId` minted at its top and stamped on every row it produces. The index (`/admin/runs`, filters `?user=` / `?session=` / `?run=`) lists recent runs; the drill-in `/admin/runs/[runId]` renders the collapsible tree ([RunTreeView.tsx](../src/app/admin/runs/%5BrunId%5D/RunTreeView.tsx)), assembled server-side from the tables below.
+**A "run"** = one `runUserMessage` call, identified by a `runId` minted at its top and stamped on every row it produces. A message whose work [outlasts one run](runtime.md#work-that-outlasts-one-run) is several runs in a row here, only the first of them holding the user's words. The index (`/admin/runs`, filters `?user=` / `?session=` / `?run=`) lists recent runs; the drill-in `/admin/runs/[runId]` renders the collapsible tree ([RunTreeView.tsx](../src/app/admin/runs/%5BrunId%5D/RunTreeView.tsx)), assembled server-side from the tables below.
 
 **What powers it (hybrid capture — most is reconstructable, the gaps are lightly instrumented):**
 

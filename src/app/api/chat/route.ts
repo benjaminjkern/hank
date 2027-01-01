@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { runUserMessage } from "@/server/agent/runtime/runUserMessage";
-import { sayTo } from "@/server/contracts";
+import { decodeContinuation, sayTo } from "@/server/contracts";
 import { rejectImpersonatedWrite } from "@/server/platform/admin/viewerScope";
 import { getCurrentUser } from "@/server/platform/auth/currentUser";
 import { classifyLlmError } from "@/server/platform/llm/classifyLlmError";
@@ -20,9 +20,15 @@ const Body = z.object({
   // The right panel's URL path (window.location.pathname), so Hank can resolve
   // "this one" to what's on screen. Optional for the same reason.
   panelPath: z.string().max(512).optional(),
+  // What the last run left to do, exactly as its `continues` event gave it. Sent
+  // in place of a message.
+  continuation: z.string().max(500_000).optional(),
 });
 
 export const dynamic = "force-dynamic";
+// No `maxDuration`: Vercel gives a route with a value of its own a function of
+// its own, and the stop, queue and session routes have to share this one's
+// process to see its runs (platform/agent/activeRuns.ts).
 
 export async function POST(req: Request) {
   const blocked = rejectImpersonatedWrite(req);
@@ -32,6 +38,13 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return new Response("invalid body", { status: 400 });
   }
+  const continuation =
+    parsed.data.continuation === undefined
+      ? undefined
+      : decodeContinuation(parsed.data.continuation);
+  if (continuation === null) {
+    return new Response("invalid continuation", { status: 400 });
+  }
 
   // Disconnect ≠ Stop (chat-round4). A client disconnect — backgrounded tab,
   // network blip, navigation away — must NOT kill in-flight work: a long
@@ -40,9 +53,10 @@ export async function POST(req: Request) {
   // bug). So we deliberately do NOT forward req.signal to the run. The
   // user's Stop button aborts intentionally through POST /api/chat/stop.
   // req.signal only flags the client as gone so we stop enqueueing while still
-  // DRAINING runUserMessage to completion. It always gets there: it ends a run
-  // that has stopped making progress, or gone on far too long, itself
-  // (platform/agent/runWatch.ts), so there's no timer here.
+  // DRAINING runUserMessage to completion. It always gets there: a run that
+  // outlasts its limit ends itself (platform/agent/runWatch.ts), so there's no
+  // timer here. Work that needs another run after this one goes only as far as
+  // this one without a client to ask for the next.
   let clientGone = req.signal.aborted;
   req.signal.addEventListener(
     "abort",
@@ -92,6 +106,7 @@ export async function POST(req: Request) {
         await runUserMessage({
           userId: user.id,
           userMessage: parsed.data.message,
+          continuation,
           attachmentIds: parsed.data.attachmentIds,
           timeZone: parsed.data.clientTimeZone,
           panelPath: parsed.data.panelPath,

@@ -17,15 +17,10 @@ import {
 import type { RunContext } from "@/server/platform/runContext";
 import { runEnrichCompanies } from "@/server/procedures/registry/enrichCompanies";
 import { SEARCH_SCOPE } from "@/shared/shortlistBoardScope";
-import { nowMs } from "@/shared/utils/now";
 
 // A search's pool runs to a few dozen companies and each lookup is mostly
 // waiting on a model, so more run at once here than in a watchlist add.
 const LOOKUP_CONCURRENCY = 8;
-// What the ranking and the board that follow need of the run's time. The
-// lookup is cut off when this is all that's left, and the companies it didn't
-// get to are ranked on their role alone.
-const RANKING_BUDGET_MS = 45_000;
 
 export type PoolCompany = {
   id: string;
@@ -61,19 +56,9 @@ export async function lookUpPoolCompanies(
   args: RunContext & { sessionId: string },
   companies: PoolCompany[],
 ): Promise<void> {
-  const timeLeft =
-    args.deadlineAt === undefined
-      ? null
-      : args.deadlineAt - RANKING_BUDGET_MS - nowMs();
-  if (timeLeft !== null && timeLeft <= 0) return;
-  const cutoff = timeLeft === null ? null : AbortSignal.timeout(timeLeft);
-  const signals = [args.signal, cutoff].filter(
-    (s) => s !== null && s !== undefined,
-  );
-
+  // The companies the run has no time for are ranked on their role alone.
   await runEnrichCompanies({
     ...args,
-    ...(signals.length > 0 ? { signal: AbortSignal.any(signals) } : {}),
     concurrency: LOOKUP_CONCURRENCY,
     companies: companies.map((c) => ({
       companyId: c.id,
