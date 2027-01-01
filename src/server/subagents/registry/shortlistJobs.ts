@@ -51,7 +51,10 @@ import { USER_FACING_VOICE } from "@/server/subagents/lib/voice";
 // V4 Flash 4/0/0 against self-contained fixtures (2026-06-19). V4 Flash was
 // retired 2026-09-10; this runs V4.1 Flash, not yet re-audited.
 const MODEL: LlmModel = "deepseek-flash";
-const MAX_TOKENS = 4096;
+// Room for the largest pool there is: a role search ranks up to 150 roles in one
+// call, and each takes a line of working and a verdict (about 100 to 200 tokens).
+// A reply cut off here ranks nothing.
+const MAX_TOKENS = 16384;
 
 // One role as the model sees it.
 export type ShortlistCandidate = RoleAttrs & {

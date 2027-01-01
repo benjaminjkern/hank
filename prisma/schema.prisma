@@ -74,6 +74,7 @@ model User {
   companySuggestions  CompanySuggestion[]
   jobSearches         JobSearch[]
   shortlistDecisions  ShortlistDecision[]
+  backgroundRuns      BackgroundRun[]
   feedback            Feedback[]
   reminders           Reminder[]
 }
@@ -653,6 +654,10 @@ model JobSearch {
   postingCount Int       @default(0)
   liveCount    Int       @default(0)
   matchedCount Int       @default(0)
+  // Where it is against its own limits: roles read in full, and rounds
+  // finished. A search picked up after a restart carries on from these.
+  readCount    Int       @default(0)
+  roundCount   Int       @default(0)
   createdAt    DateTime  @default(now())
   // When a commit settled the board its roles were on.
   settledAt    DateTime?
@@ -907,11 +912,50 @@ model ChatSession {
   startedAt               DateTime  @default(now())
   endedAt                 DateTime?
 
-  user         User          @relation(fields: [userId], references: [id])
-  messages     ChatMessage[]
-  attachments  Attachment[]
-  adminNotes   AdminNote[]
-  clientEvents ClientEvent[]
+  user           User            @relation(fields: [userId], references: [id])
+  messages       ChatMessage[]
+  attachments    Attachment[]
+  adminNotes     AdminNote[]
+  clientEvents   ClientEvent[]
+  backgroundRuns BackgroundRun[]
+}
+
+enum BackgroundRunStatus {
+  RUNNING
+  DONE
+  FAILED
+  STOPPED
+}
+
+// Work that outlives the chat message that started it. Holds no `next`: it
+// saves its results where they belong and leaves one note in the chat. Run by
+// platform/runs/backgroundRun.ts; see docs/runtime.md → Background work.
+model BackgroundRun {
+  id         String              @id @default(cuid())
+  userId     String
+  sessionId  String
+  kind       String // what runs it, and what resumes it after a restart
+  input      Json // that kind's own arguments
+  label      String // what the user sees it called
+  progress   String? // the last thing it said it was doing
+  status     BackgroundRunStatus @default(RUNNING)
+  // "{userId}:{kind}" while RUNNING, null after. Unique, so a user has at most
+  // one of a kind going however many requests race to start it.
+  runningKey String?             @unique
+  leaseUntil DateTime // renewed while alive; past it, another process may take over
+  attempt    Int                 @default(1)
+  runId      String // the /admin/runs id of the current attempt
+  note       Json? // the content blocks to leave in the chat
+  notedAt    DateTime? // when they were written there
+  startedAt  DateTime            @default(now())
+  finishedAt DateTime?
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status, leaseUntil])
+  @@index([sessionId, notedAt])
 }
 
 model ChatMessage {
